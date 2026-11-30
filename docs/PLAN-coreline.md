@@ -244,6 +244,9 @@ Each block reviewed on its own.
   and in an embedding page.
 - **R0e — labels hook:** every UI string of the shared modules through a `labels` object (English defaults), so
   Coreline can feed its i18n.
+- **R0f — permissions hook (done, 0.146.0):** `host.can(cap)` for `write` / `noteState` / `reviewState` (the owner's
+  decision: roles with per-field settings; Coreline ADR-0039 enforces them on the server, its GET returns `caps`),
+  re-read on `annotator.refreshCaps()`. ARCHITECTURE "Annotator store" → "Permissions (R0f)".
 - Write the embedding contract (host hooks, store, labels, CSS tokens, viewer interface) into ARCHITECTURE.md.
   FORMAT.md does not change.
 
@@ -320,5 +323,5 @@ Each block reviewed on its own.
 ## Open questions (ask when the stage comes)
 - R1: can a review sit on any file field (`media`, `attachment`), or only a Version's `media`? Proposed: any file
   field, keyed by record + field.
-- R2: who may change a note's state: anyone who can edit the Version, or only its author and leads?
+- R2: ~~who may change a note's state~~ Per role, per field (the owner, 2026-11; Coreline ADR-0039): the `noteState` capability (R0f).
 - R4: ~~does Sight upload new versions to Coreline?~~ Review only (0.135.0, as proposed; uploading stays out).

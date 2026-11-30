@@ -14,6 +14,38 @@ Entry format (heading must be exactly `## <version> — <YYYY-MM-DD> — <title>
 
 Add new entries directly below this line.
 
+## 0.146.0 — 2026-11-30 — R0f: the permissions hook (`host.can`, `refreshCaps`)
+- **What:** for Coreline's per-role review rights (ADR-0039; its GET returns `caps`), annotate.js asks an optional
+  `host.can(cap)`: `"write"` (draw, notes, replies, edit / delete, reference images, picture texts, screenshots, import,
+  carry-over, tracker sync), `"noteState"`, `"reviewState"`. No hook / any answer but `false` = allowed, so Sight (no
+  hook) is unchanged; a throw = refused. `annotator.refreshCaps()` re-reads them live; `annotator.can(cap)`.
+- **Where:** `annotate.js` (`can` / `allowed`, `commit(…, cap)` and the undo entry's `cap`, `revertDrag`, guards in
+  undo / redo, the drag / size-op / eraser ends, `toggle`, `renderPanel` / `repliesHtml` / `paintStatus`,
+  `onListClick` / `onListDblClick`, the editors, `showShot`'s plate, `renderVersions` / `carryOver`, `setStatus`,
+  `importFile`, `paintTrkBtns` / `trkSync`, `onRefDrop`, `addNote` / `addRefs` / `screenshot` / `paste` /
+  `duplicateSelection`, `setAsset`, `refreshCaps`; `.an-panel button:disabled`); `labels.js` (`msg.notAllowed`);
+  `tests/r0a_host.html?caps=1`, `tests/r0f_caps_e2e.cjs`, `tests/test_r0f_caps.py`. ARCHITECTURE "Annotator store" →
+  "Permissions (R0f)"; PLAN-coreline (R0f; the R2 note-state question answered).
+- **Notes:**
+  - Without `write` the panel is read-only (no edit / reply / delete buttons, composer hidden as drawing cannot start);
+    reading, picking a note, its frame still work. `noteState` / `reviewState` off = their buttons `disabled`.
+  - Every path refuses on its own too (a host that forgets `refreshCaps`): `commit` refuses before `mutate` and
+    returns false — callers restore their live preview before committing (finishEdit's emptied text now too), and
+    callers with follow-up state (addNote, addRefs, paste, duplicate) check the return.
+  - `refreshCaps` without `write` first blurs an open panel editor (repainting under it threw "node no longer a
+    child" — found by the new test), aborts a drag, leaves drawing, closes the attached-picture view.
+  - Import and tracker sync are gated on `write` alone (they may change note states). Previews cache and settings are
+    not gated. Queued rows are still sent (the server judges).
+- **Review:** a fresh agent found no change for Sight and no permission hole. It found: addNote ignoring a commit
+  refused mid-upload (stamped the previous undo step, lost the words); refreshCaps not repainting carry-over / import;
+  finishEdit emptying a live text before a refusable delete; paste / duplicate / addRefs leaving phantom selection /
+  clip; no `:disabled` style outside Sight; a misplaced comment; a vacuous composer check and a drag check that never
+  dragged. All fixed (tests strengthened: a refused typed note keeps its words, setAsset leaves drawing). The same
+  reviewer confirmed every fix and found nothing new (finishEdit's undo in Sight now restores the visible text —
+  better than the empty item before).
+- **Suite** (Linux, SIGHT_REQUIRE_E2E=1, psd-tools + usd-core, 16 tests): every R0 test passes, including the R0-0
+  tests (unchanged) and `test_r0f_caps` (59 checks, desktop + touch), except R0Export's PDF check (known).
+
 ## 0.145.3 — 2026-11-30 — R0e: the labels hook (every annotator / viewer string by key)
 - **What:** pure refactor, Sight looks and reads the same. Every user-facing string of `annotate.js` and
   `app/static/viewers/` (buttons, tooltips, menus, the `?` list, badges, toasts, aria labels, placeholders, the PDF's
@@ -422,34 +454,3 @@ Add new entries directly below this line.
 
     These tests launch Playwright's own Chromium (no H.264 on Windows). `test_review_all.test_pdf_all` and
     `test_sources` pass here.
-
-## 0.141.3 — 2026-11-26 — The drop-zone test reaches the real drag handler
-- **What:** `test_sources.DropFilesE2E` failed on a clean master with `dropKind is not defined` since 0.135.2. A stale
-  test, not an app bug: dropping files works. Only the test changed (and the version).
-- **Where:** `tests/drop_files_e2e.cjs`.
-- **Notes:**
-  - `dropKind()` lives in index.html's `<script type="module">`, so it is not on `window`. The app's own capture
-    `dragenter` / `dragover` handler (`onOsFileDrag`) calls it from the same module and works. The test called it
-    from `page.evaluate`, which cannot see module-scoped names.
-  - The test now dispatches fake drag events on `document.body`: a plain `Event` with `dataTransfer`, `clientX` and
-    `clientY` defined on it. It reads what the real handler did: `#srcDrop` hidden, `data-kind`, `data-hot`, and
-    `defaultPrevented`. It covers the same seven cases as before (octet-stream, empty type, image, a real file entry,
-    a folder entry, no items, a Sight-internal drag) and also pins the zone split (x 40 = library, x 900 = view) and
-    that the drag is accepted.
-  - Deliberately not done: exposing `dropKind` on `window` just for the test.
-  - A mutation that puts back the pre-0.135.2 rule (an entry-less item counts as a folder) fails the test.
-  - Checked by hand with Playwright on a temp library, using a real `DataTransfer` and `DragEvent`s. An untyped
-    `.mkv`, an octet-stream `.exr` and a `image/png` each got the overlay (kind `file`, zone by X). Each drop was
-    accepted and posted `/api/files/drop` with the matching `mode`.
-  - `test_sources.DropFoldersTest.test_file_uri_to_path` still fails on Linux: it expects a Windows path. It is
-    unrelated and was left as is.
-- **Review:** a fresh agent found no bugs. It ran seven mutations of the drag path and six were caught. The seventh,
-  `unknown` dropped from `dropKind`'s "file" condition, changes no behaviour because the `osFileDrag` fallback still
-  answers "file".
-  - It noted one gap: nothing pinned that the window listener is a capture one, so a child that stops `dragover`
-    cannot block the drop. Now covered by the `stopped` case: the probe is dispatched on a child that calls
-    `stopPropagation`. A non-capture `dragover` listener fails that case.
-
-  The same reviewer confirmed the fix and found nothing new.
-- **Suite:** `test_sources` passes apart from `test_file_uri_to_path`. Every R0 test passes with SIGHT_REQUIRE_E2E=1
-  (`test_r0_annotate`, `_lightbox`, `_review`, `_3d`). They need psd-tools and usd-core, installed here with pip.

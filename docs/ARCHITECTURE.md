@@ -563,6 +563,24 @@ the review page and the phone app), `vbar.*` / `vpos.*` / `vcache.*` / `view.*` 
 `tests/test_r0e_labels.py` checks that every key the code names exists and drives a host whose `t` answers «key».
 Not covered: what index.html draws around the viewers (the video bar's own DOM, the lightbox), `dictation.js`, the
 tracker adapters' own messages (`e.message`), RC's pattern names elsewhere (review page, phone app).
+**Permissions (R0f):** `host.can(cap)` → boolean (optional, asked at call time), for a host with per-role rights
+(Coreline ADR-0039 enforces them on its server; its GET returns `caps`). Caps: `"write"` (draw, notes, replies, edit /
+delete, reference images, picture texts, screenshots, `.srev` import, carry-over from the previous version, tracker
+sync), `"noteState"` (a note's state switches), `"reviewState"` (the file's review state). No hook, or any answer but
+`false`, = allowed (Sight passes none); a throwing hook = refused. Without `write`: drawing cannot be turned on
+(`toggle(true)` → false and a `msg.notAllowed` toast; the lightbox's `#annoBtn` is hidden), the panel is read-only (no
+edit / reply / delete buttons, no composer, double-click edits nothing, the attached picture's plate is not editable,
+no carry-over / import / tracker ▾) — reading, picking a note, its frame / view still work. Without `noteState` /
+`reviewState` their buttons render `disabled`. Every path refuses on its own too, whatever the UI shows: `commit(ids,
+mutate, merge, cap = "write")` refuses before `mutate` (callers restore their live preview before committing) and
+repaints; an undo / redo entry keeps its `cap` and is refused (left on its stack) without it; a move / handle / crop
+drag, a Ctrl + right-drag resize and the eraser put the drawings back; `setStatus`, `addNote`, `addRefs`, `screenshot`,
+`importFile`, `carryOver`, `trkSync` check first. The host calls `annotator.refreshCaps()` when its answers change (a
+role edited live): without `write` it ends an open panel editor (refused), aborts a drag, leaves drawing, closes the
+attached-picture view, and repaints the panel and buttons. `setAsset` leaves drawing when the new file's answer says
+no. `annotator.can(cap)` gives the annotator's view. Rows already in the write queue are still sent (the server
+judges them). Gated on `write` alone: a `.srev` import and a tracker sync, which may also change note states. Not gated:
+the stored note previews (`store.previews.put` / `prune`, a cache) and settings. `tests/test_r0f_caps.py` (`tests/r0a_host.html?caps=1`).
 Store members (`?` = optional: missing hides the control and skips the feature):
 - rows: `loadRows(scope "asset"|"board", id)` → rows; `writeRow(req, extra)` → a Response-like `{ok, status}`, with
   `req` = `{op: "create", id, body}` (the full row, an upsert) | `{op: "patch", id, body}` (only `obFields`: `data`,

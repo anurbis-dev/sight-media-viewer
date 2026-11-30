@@ -225,6 +225,7 @@ export const LABELS = Object.freeze({
   "ver.carried_one": "Copied {count} open note from {name}",
   "ver.carried_other": "Copied {count} open notes from {name}",
   "msg.stateFailed": "Could not save the review state",
+  "msg.notAllowed": "You do not have permission to change this",
   "state.review": "Needs review",
   "state.changes": "Changes requested",
   "state.approved": "Approved",
