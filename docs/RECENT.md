@@ -14,6 +14,17 @@ Entry format (heading must be exactly `## <version> — <YYYY-MM-DD> — <title>
 
 Add new entries directly below this line.
 
+## 0.146.2 — 2026-11-30 — Coreline gets Sight's review code when master changes
+- **What:** a push to master that touches files Coreline copies (`app/static/**/*.js`, `app/static/vendor/**`, `tests/fixtures/merge_cases.json`) now sends Coreline a `sight-updated` repository_dispatch.
+  - Coreline's `sync-sight.yml` then copies the files, runs Coreline's CI and merges the new pin when it is green.
+  - Coreline no longer syncs on a schedule; the owner wants a sync only when master changes.
+- **Where:** `.github/workflows/notify-coreline.yml` (new); `docs/PLAN-coreline.md` R6.
+- **Notes:**
+  - Needs the repository secret `CORELINE_DISPATCH_TOKEN`: a fine-grained token for `anurbis-dev/Coreline` with "Contents: Read and write". It expires, so note its expiry date.
+  - Without the secret the job only warns, and Coreline syncs only when someone starts its workflow by hand.
+  - A failed notification is not retried; start Coreline's "Sync Sight" workflow by hand.
+- **Review:** a fresh reviewer found no workflow bugs (path filters, JSON, token scope, a missing secret, push triggers). It flagged a stale "every 3 hours" line in PLAN-coreline and the missing RECENT / version bump; both are fixed here.
+
 ## 0.146.1 — 2026-11-30 — R0c: the 3D viewer is a module (viewers/model3d.js)
 - **What:** pure refactor, no behaviour change. The lightbox's 3D viewer (~1450 lines of index.html) moved into
   `app/static/viewers/model3d.js`, `createModel3d(host)`. It covers:
@@ -386,39 +397,3 @@ Add new entries directly below this line.
   (random hex + `Date.now` hex today): the ":" rule depends on it.
 - **Suite** (Linux, SIGHT_REQUIRE_E2E=1): `test_r0_lightbox`, `_annotate`, `_review`, `_views`, `test_r0a_store` pass, except
   R0Export's PDF check (fails the same way on origin/master here, see 0.141.5). `test_r0_review` re-run after the fixes.
-
-## 0.141.5 — 2026-11-26 — R0a block 1: the annotator talks to the server only through `host.store`
-- **What:** a refactor; Sight behaves the same. annotate.js has no `/api/…` URL, no `fetch()` of Sight's API, no
-  `localStorage` read of a setting and no `/static/` import left. It is the first block of R0a (docs/PLAN-coreline.md).
-- **Where:**
-  - new `app/static/sight-store.js` (`createSightStore({api})`): every call the annotator made, with the same URLs,
-    methods, headers and bodies: rows, review state, versions, fps (parsed from `/info` there), media URL,
-    playback conversion, shots, stored note previews, exports, import, the tracker link ▾, dictation.
-  - `annotate.js`:
-    - `host.store` is required;
-    - the queue sends through `OB.store.writeRow(req, extra)` (`obReq` now builds `{op, id, body}`);
-    - settings are read with `host.getSetting` (falls back to localStorage), the author comes from `host.author()`;
-    - imports are relative (`./keys.js`); also in `key-help.js` and `dictation.js`;
-    - trackers-core / shotgrid-core / dictation / video-playable are no longer imported here;
-    - optional store members, when missing, hide their control (exports, import, the mic, link ▾, versions).
-  - `index.html`: one `annotStore` and one `annotBase` (store, getSetting, putSetting, author) for all three
-    annotators; their `api` is gone.
-  - `docs/ARCHITECTURE.md`: "Annotator store" (the members and the queue's store contract).
-- **Notes:**
-  - One store per page: the write queue takes the first one and sets `RC.setImageSource(store.shotSrc)` (it was set at
-    module load). Adopted outbox writes still go out 1.5 s after the start (`obKick(1500)` on the first store).
-  - `getSetting` must stay a function declaration: S's initializer reads settings before the line it sits on.
-  - The pagehide beacon still calls `fetch(…, {keepalive: true})` synchronously inside the handler.
-  - The queue's error message is now `<op> <id>: <status>`; obDrain only tests its shape (an HTTP answer vs none).
-  - Not done here: the queue keyed per store, stamps in puts, "apply rows by id", CSS tokens (next R0a blocks).
-- **Review:** a fresh agent compared every replaced call with the old code. It found:
-  - (high) `getSetting` was a `const` declared after S's initializer, so every startup setting read hit the TDZ, was
-    swallowed by `readJSON`'s catch and returned the default (styles, stamp, panel state…), and the next style change
-    would have written the defaults back. The R0 settings test caught it too. Fixed (function declaration);
-  - (low) adopted writes went out at 0 ms instead of 1.5 s. Fixed.
-
-  The same reviewer confirmed both fixes and found nothing new.
-- **Suite** (Linux, SIGHT_REQUIRE_E2E=1, every test module): every R0 test passes except R0Export's PDF check, which
-  fails the same way on a clean origin/master here (the PDF build; `test_review_all.test_pdf_all` is the known twin).
-  Otherwise the known failures only: `test_pwa` ×4, `test_annot_tools.test_tools`, `test_review_page.test_cut_copy_paste`,
-  `test_sources.test_file_uri_to_path`. 2 skips by design (macOS / Windows launchers).

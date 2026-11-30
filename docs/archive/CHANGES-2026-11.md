@@ -2,6 +2,42 @@
 
 Older entries moved out of RECENT.md; newest first. Append-only history.
 
+## 0.141.5 — 2026-11-26 — R0a block 1: the annotator talks to the server only through `host.store`
+- **What:** a refactor; Sight behaves the same. annotate.js has no `/api/…` URL, no `fetch()` of Sight's API, no
+  `localStorage` read of a setting and no `/static/` import left. It is the first block of R0a (docs/PLAN-coreline.md).
+- **Where:**
+  - new `app/static/sight-store.js` (`createSightStore({api})`): every call the annotator made, with the same URLs,
+    methods, headers and bodies: rows, review state, versions, fps (parsed from `/info` there), media URL,
+    playback conversion, shots, stored note previews, exports, import, the tracker link ▾, dictation.
+  - `annotate.js`:
+    - `host.store` is required;
+    - the queue sends through `OB.store.writeRow(req, extra)` (`obReq` now builds `{op, id, body}`);
+    - settings are read with `host.getSetting` (falls back to localStorage), the author comes from `host.author()`;
+    - imports are relative (`./keys.js`); also in `key-help.js` and `dictation.js`;
+    - trackers-core / shotgrid-core / dictation / video-playable are no longer imported here;
+    - optional store members, when missing, hide their control (exports, import, the mic, link ▾, versions).
+  - `index.html`: one `annotStore` and one `annotBase` (store, getSetting, putSetting, author) for all three
+    annotators; their `api` is gone.
+  - `docs/ARCHITECTURE.md`: "Annotator store" (the members and the queue's store contract).
+- **Notes:**
+  - One store per page: the write queue takes the first one and sets `RC.setImageSource(store.shotSrc)` (it was set at
+    module load). Adopted outbox writes still go out 1.5 s after the start (`obKick(1500)` on the first store).
+  - `getSetting` must stay a function declaration: S's initializer reads settings before the line it sits on.
+  - The pagehide beacon still calls `fetch(…, {keepalive: true})` synchronously inside the handler.
+  - The queue's error message is now `<op> <id>: <status>`; obDrain only tests its shape (an HTTP answer vs none).
+  - Not done here: the queue keyed per store, stamps in puts, "apply rows by id", CSS tokens (next R0a blocks).
+- **Review:** a fresh agent compared every replaced call with the old code. It found:
+  - (high) `getSetting` was a `const` declared after S's initializer, so every startup setting read hit the TDZ, was
+    swallowed by `readJSON`'s catch and returned the default (styles, stamp, panel state…), and the next style change
+    would have written the defaults back. The R0 settings test caught it too. Fixed (function declaration);
+  - (low) adopted writes went out at 0 ms instead of 1.5 s. Fixed.
+
+  The same reviewer confirmed both fixes and found nothing new.
+- **Suite** (Linux, SIGHT_REQUIRE_E2E=1, every test module): every R0 test passes except R0Export's PDF check, which
+  fails the same way on a clean origin/master here (the PDF build; `test_review_all.test_pdf_all` is the known twin).
+  Otherwise the known failures only: `test_pwa` ×4, `test_annot_tools.test_tools`, `test_review_page.test_cut_copy_paste`,
+  `test_sources.test_file_uri_to_path`. 2 skips by design (macOS / Windows launchers).
+
 ## 0.141.4 — 2026-11-26 — R0-0 block 5: regression tests of the board, compare, sequence, exports, trackers and the look
 - **What:** the last block of the R0-0 safety net (docs/PLAN-coreline.md). No app code changed (only the version).
   It is also the first R0 run on Windows: blocks 1–4 pass there too, after the two environmental fixes below.
