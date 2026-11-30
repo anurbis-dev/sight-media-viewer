@@ -31,7 +31,7 @@ every viewer (lightbox, compare, sequence, board, 3D zoom) — done (stages 1–
    USDZ still converts, a PDF / PSD thumbnail is made by the worker processes in the frozen exe
    (`freeze_support`), and time the first start after a fresh build (Windows Defender scans every
    new DLL; the build has 14 fewer USD binding DLLs and no pydantic).
-4. **Numbers** — done for a source run (0.147.1, 2026-11-30, owner's Windows machine, copy of the real library:
+4. **Numbers** — done for a source run (0.148.1, 2026-11-30, owner's Windows machine, copy of the real library:
    1,135 assets, headless Edge, medians): process start → /api/health 546 ms, → first asset page 598 ms, → first
    card shown 818 ms; grid wheel scroll 16.7 ms frames (p95 16.8), 5 % frames with a blank card (max 3), 0 / 600
    drift; lightbox: open image 34 ms (cold 0.45–0.94 s — 32 MB / 27 Mpx PNGs, the browser's decode), next image

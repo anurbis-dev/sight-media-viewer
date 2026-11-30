@@ -3,7 +3,7 @@
      one annotator on a plain picture, with a fake store that records every call and keeps rows in memory.
      The query string sets the store: ?merges=1 (mergesOnServer), ?prefix=<queue prefix>, ?bare=1 (only the
      required members), ?frame=<px> (the frame #light that wide, R0d), ?narrowAt=<px> (host.narrowAt), ?t=mark (R0e: host.t answers «key» for every key; window.__t: [key, vars] asked;
-     window.__toasts: the host toasts). window.__log: [{m, a}] calls; window.__rows: id -> row; window.A: the annotator. -->
+     window.__toasts: the host toasts), ?caps=1 (host.can answers window.__caps[cap]: missing = undefined, "throw" throws). window.__log: [{m, a}] calls; window.__rows: id -> row; window.A: the annotator. -->
 <html><head><meta charset="utf-8"><title>r0a host</title>
 <style>
   html, body { margin: 0; height: 100%; background: #222; color: #ddd; font: 13px sans-serif; }
@@ -53,6 +53,7 @@ const A = window.A = createAnnotator({
   toast: (text) => { (window.__toasts = window.__toasts || []).push(String(text)); },
   ...(q.get("t") === "mark" ? { t: (k, v) => { (window.__t = window.__t || []).push([k, clone(v)]); return window.__tOff ? undefined : "«" + k + "»"; } } : {}),
   ...(q.has("narrowAt") ? { narrowAt: Number(q.get("narrowAt")) } : {}),
+  ...(q.get("caps") === "1" ? { can: (c) => { const v = (window.__caps || {})[c]; if (v === "throw") throw new Error("can: " + c); return v; } } : {}),
 });
 if (q.get("frame")) document.getElementById("light").style.right = "auto", document.getElementById("light").style.width = q.get("frame") + "px";
 const light = document.getElementById("light"), wrap = document.getElementById("wrap"), pic = document.getElementById("pic");

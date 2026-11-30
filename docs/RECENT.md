@@ -14,7 +14,7 @@ Entry format (heading must be exactly `## <version> — <YYYY-MM-DD> — <title>
 
 Add new entries directly below this line.
 
-## 0.147.2 — 2026-11-30 — Files dropped from the Windows desktop open again
+## 0.148.2 — 2026-11-30 — Files dropped from the Windows desktop open again
 - **What:** a file dragged off the desktop onto the window showed "Could not open the file". WebView2 gives the page
   no `File.path`, so `/api/files/drop` (and `/api/sources/drop`) resolve the dropped name against what is selected in
   the file manager — and `Shell.Application.Windows()` lists Explorer windows only, never the desktop. It looked like
@@ -30,7 +30,7 @@ Add new entries directly below this line.
   it ran the script with zero Explorer windows, with FindWindowSW failing, and checked dedupe / virtual `::{CLSID}`
   items (rejected by path_is_file).
 
-## 0.147.1 — 2026-11-30 — Benches run on a real Windows library and clean up after themselves
+## 0.148.1 — 2026-11-30 — Benches run on a real Windows library and clean up after themselves
 - **What:** the three benches (`tools/bench_startup.py`, `bench_grid.py`, `bench_lightbox.py`) now run on the owner's
   Windows library copy without workarounds. Results are in docs/PLAN.md ("Numbers"); they show no bottleneck. Fixed:
   - Output redirected to a file or pipe crashed on "→" (cp1251 console code page): benchlib forces UTF-8 on
@@ -54,7 +54,7 @@ Add new entries directly below this line.
   `Browser.close` could block 60 s on CDP's socket timeout; malformed settings.json crashed `full_screen_lightbox`),
   1 left as the residual above; the same reviewer confirmed all fixes.
 
-## 0.147.0 — 2026-11-30 — ShotGrid: "deleted" confirmed in the trash; phone: kept copy reused, newer upload offered
+## 0.148.0 — 2026-11-30 — ShotGrid: "deleted" confirmed in the trash; phone: kept copy reused, newer upload offered
 - **What:**
   - **Desktop.** A Version is "deleted on ShotGrid" only when ShotGrid says so. ShotGrid's Delete *retires* a record:
     it goes to the trash and can be revived there. A plain read sees active records only, so it answers 404
@@ -66,7 +66,7 @@ Add new entries directly below this line.
     Both lead to the delete / keep question. A 404 that is not ShotGrid's JSON (a proxy's or gateway's page), or a
     site refusing the option, is an ordinary error, not "deleted".
   - **Phone.** Tapping a Version whose copy is kept on the device opens it from there, with no download. This was
-    already true; 0.146.0 said otherwise by mistake (checked with a request counter: the reopen makes no request).
+    already true; 0.147.0 said otherwise by mistake (checked with a request counter: the reopen makes no request).
     New:
     - The tap asks IndexedDB for the file instead of trusting the list's `kept` flag.
     - `autoKeep` marks the review kept *before* the long write, so a meta put during it (thumbnail, fps, sound, a
@@ -122,7 +122,7 @@ Add new entries directly below this line.
     size is not known before the download.
   - An upload name with no extension is never marked, because the download adds one. This errs on the safe side.
 
-## 0.146.0 — 2026-11-30 — Tracker records open from the cache at once; notes locked until the tracker confirms
+## 0.147.0 — 2026-11-30 — Tracker records open from the cache at once; notes locked until the tracker confirms
 - **What:** opening a ShotGrid / Coreline Version that was opened before no longer waits on the site behind a misleading
   "Downloading …". The cached copy opens at once and the page says "Syncing <name> with ShotGrid…". While the site is
   asked whether the Version still exists and is the same upload, that file's notes panel is locked: it is covered,
@@ -155,11 +155,11 @@ Add new entries directly below this line.
   - The check (`?check=1`) exists because Windows cannot replace a file the server is still streaming. The page
     closes the copy before the real download, and `replace_retry` covers the last range response.
   - **Not done (owner to decide):**
-    - (Superseded by 0.147.0: a 404 is now confirmed with `options[return_only]=retired`.)
+    - (Superseded by 0.148.0: a 404 is now confirmed with `options[return_only]=retired`.)
     - A copy kept with *Keep, unlinked* stays in the hidden, evictable media cache. *Clear cache* or eviction can
       remove it.
     - `/api/file` has `max-age=60`, so a same-path re-download may show cached old bytes for up to a minute.
-    - (Wrong, corrected in 0.147.0: the phone already opened a kept copy without downloading.)
+    - (Wrong, corrected in 0.148.0: the phone already opened a kept copy without downloading.)
   - **Review (fresh agent):**
     - It found six confirmed bugs, all fixed:
       1. replacing a shown file on Windows;
@@ -173,6 +173,80 @@ Add new entries directly below this line.
     - The same reviewer confirmed every fix.
   - Windows-only test failures that were already there: `test_coreline ConfigTest.test_store` (chmod 0o600) and
     `test_trackers test_js_settings_form` (console encoding).
+## 0.146.1 — 2026-11-30 — R0c: the 3D viewer is a module (viewers/model3d.js)
+- **What:** pure refactor, no behaviour change. The lightbox's 3D viewer (~1450 lines of index.html) moved into
+  `app/static/viewers/model3d.js`, `createModel3d(host)`. It covers:
+  - dispose3d and the loaders (glTF with DRACO / meshopt, OBJ, FBX, STL, PLY, USD*, the .usdz → GLB conversion),
+    the parsed-model RAM cache, the splat sniff and companions;
+  - the light / floor / PCSS / sky-occlusion rig, shading, explode and animation;
+  - the fly camera rig with saved views and turns, bind3dZoom, renderStill;
+  - the annotator binding and boot3d.
+
+  Its server ties go through the store's new `model` namespace (sight-store.js): `resUrl` / `nameUrl` (/api/model-res),
+  `glbUrl` (/api/model-glb), `companions`, and `turns` / `setTurns` / `cam` / `setCam` (same keys `sight.v3dRot` /
+  `sight.v3dCams`, through `putSetting`, now passed to `createSightStore`). annotate.js `bind(viewer)` takes
+  `kind: "model3d"` (→ the unchanged `bind3d`). The 3D strings go through labels.js `m3d.*` (same English).
+- **Where:** `app/static/viewers/model3d.js` (new); `index.html` (`model3dHost`, `fillStage` → `mountModel3d`, the
+  imports, `flashV3DToast` stays); `sight-store.js`; `annotate.js` `bind`; `viewers/viewer.js` (kind `model3d`,
+  `viewerFor`); `labels.js`. `docs/ARCHITECTURE.md`, `docs/PLAN-coreline.md`.
+- **Notes:**
+  - `model3dHost` is defined after `annot` / `camKeys` / the 3D globals and before anything can open a model. The old
+    functions were hoisted; the destructured `const`s are not.
+  - The 3D globals index.html reads (v3dCam, v3dInspect, v3dAnim, onV3DRotate, onV3DEnvPresetChange, onV3DEnvFile)
+    stay in index.html. The module writes them through getter / setter properties on the host.
+  - three.js / Spark come in only through bare specifiers (the page's import map). The DRACO folder comes through
+    `import.meta.resolve("three/addons/libs/draco/gltf/")` and is the same URL as before.
+  - The model cache, the splat sniff cache and `threeCtls` are per factory instance. The decoders and the soft-shadow
+    shader patch are module-level.
+  - Left in index.html on purpose: the model inspector, the 3D settings panel, the 3D keys and the thumbnails.
+    The thumbnails use `loadModel` / `applyCompanions` / `isSplatAsset` / `getModelTurns` from the module.
+  - One tiny difference: the "open in an external viewer" placeholder now escapes the extension.
+- **Review:** a fresh agent diffed the moved code region by region against the old index.html and ran a free-variable
+  scan. It found no bug: the URLs are byte-identical, the keys are unchanged, there is no TDZ, the getters and setters
+  hit the same globals, and the module instances are shared. It found cosmetic leftovers: two comments split from
+  their functions, the threeCtls note cut short, and two unused exports. All were fixed, and the same reviewer
+  confirmed the fixes (no code line lost).
+- **Bench** (`tools/bench_lightbox.py`, this machine, 3 runs each, run alternately before (812522a) / after, medians):
+  open image 14 / 14 / 14 ms both; open video 48 both; frame step 31 both; close 245 / 245 / 245 before,
+  244 / 245 / 245 after. No change. An earlier after-run gave open image 19–20 ms while the reviewer was loading the
+  machine; the alternating runs show that was noise.
+- **Suite** (Windows, SIGHT_REQUIRE_E2E=1, ffmpeg from D:\AI_dev\.testbin, merged with R0f 0.146.0): every R0 test
+  passes (`test_r0_3d`, `_annotate`, `_lightbox`, `_review`, `_views`, `test_r0a_store`, `test_r0d_narrow`,
+  `test_r0e_labels`, `test_r0f_caps`, `test_merge_parity`; 20 tests). One earlier run of the set, before the merge,
+  failed `test_r0_annotate`'s `g_pic` geometry (a brush stroke ~5 % off its golden). That test does not touch 3D, and
+  run alone it passed 3 / 3 on this branch and on the base: flaky under load.
+
+## 0.146.0 — 2026-11-30 — R0f: the permissions hook (`host.can`, `refreshCaps`)
+- **What:** for Coreline's per-role review rights (ADR-0039; its GET returns `caps`), annotate.js asks an optional
+  `host.can(cap)`: `"write"` (draw, notes, replies, edit / delete, reference images, picture texts, screenshots, import,
+  carry-over, tracker sync), `"noteState"`, `"reviewState"`. No hook / any answer but `false` = allowed, so Sight (no
+  hook) is unchanged; a throw = refused. `annotator.refreshCaps()` re-reads them live; `annotator.can(cap)`.
+- **Where:** `annotate.js` (`can` / `allowed`, `commit(…, cap)` and the undo entry's `cap`, `revertDrag`, guards in
+  undo / redo, the drag / size-op / eraser ends, `toggle`, `renderPanel` / `repliesHtml` / `paintStatus`,
+  `onListClick` / `onListDblClick`, the editors, `showShot`'s plate, `renderVersions` / `carryOver`, `setStatus`,
+  `importFile`, `paintTrkBtns` / `trkSync`, `onRefDrop`, `addNote` / `addRefs` / `screenshot` / `paste` /
+  `duplicateSelection`, `setAsset`, `refreshCaps`; `.an-panel button:disabled`); `labels.js` (`msg.notAllowed`);
+  `tests/r0a_host.html?caps=1`, `tests/r0f_caps_e2e.cjs`, `tests/test_r0f_caps.py`. ARCHITECTURE "Annotator store" →
+  "Permissions (R0f)"; PLAN-coreline (R0f; the R2 note-state question answered).
+- **Notes:**
+  - Without `write` the panel is read-only (no edit / reply / delete buttons, composer hidden as drawing cannot start);
+    reading, picking a note, its frame still work. `noteState` / `reviewState` off = their buttons `disabled`.
+  - Every path refuses on its own too (a host that forgets `refreshCaps`): `commit` refuses before `mutate` and
+    returns false — callers restore their live preview before committing (finishEdit's emptied text now too), and
+    callers with follow-up state (addNote, addRefs, paste, duplicate) check the return.
+  - `refreshCaps` without `write` first blurs an open panel editor (repainting under it threw "node no longer a
+    child" — found by the new test), aborts a drag, leaves drawing, closes the attached-picture view.
+  - Import and tracker sync are gated on `write` alone (they may change note states). Previews cache and settings are
+    not gated. Queued rows are still sent (the server judges).
+- **Review:** a fresh agent found no change for Sight and no permission hole. It found: addNote ignoring a commit
+  refused mid-upload (stamped the previous undo step, lost the words); refreshCaps not repainting carry-over / import;
+  finishEdit emptying a live text before a refusable delete; paste / duplicate / addRefs leaving phantom selection /
+  clip; no `:disabled` style outside Sight; a misplaced comment; a vacuous composer check and a drag check that never
+  dragged. All fixed (tests strengthened: a refused typed note keeps its words, setAsset leaves drawing). The same
+  reviewer confirmed every fix and found nothing new (finishEdit's undo in Sight now restores the visible text —
+  better than the empty item before).
+- **Suite** (Linux, SIGHT_REQUIRE_E2E=1, psd-tools + usd-core, 16 tests): every R0 test passes, including the R0-0
+  tests (unchanged) and `test_r0f_caps` (59 checks, desktop + touch), except R0Export's PDF check (known).
 
 ## 0.145.3 — 2026-11-30 — R0e: the labels hook (every annotator / viewer string by key)
 - **What:** pure refactor, Sight looks and reads the same. Every user-facing string of `annotate.js` and

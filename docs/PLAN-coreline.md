@@ -228,7 +228,7 @@ Each block reviewed on its own.
     was already the video viewer (R0b-1); the sequence's and compare's media, conversion, scrub copy, RAM window, fps
     and row reads now go through the store, as the viewer's do. Compare keeps its own multi-clip clock and one element
     per layer (a mounted viewer per clip would bring its own zoom / pan, frame claim and decoders: a behaviour change).
-- **R0c — the 3D viewer as a module** (`model3d`) — **done, 0.145.4** (`app/static/viewers/model3d.js`): the 3D code of index.html (roughly :4941-6365 — `boot3d` :5667,
+- **R0c — the 3D viewer as a module** (`model3d`) — **done, 0.146.1** (`app/static/viewers/model3d.js`): the 3D code of index.html (roughly :4941-6365 — `boot3d` :5667,
   `dispose3d`, `gltfLoaderWithDecoders` with DRACO / meshopt, `makeModelManager`, `loadModel` / `loadModelCached` /
   `loadUsd`, splat sniffing, shading / lights / explode, `get/setModelTurns` / `get/setModelCam`; thumbnails
   :3049-3190 and the model inspector :9062 stay Sight's) onto `model3d-core.js`, behind the same interface (`bind3d`
@@ -244,6 +244,9 @@ Each block reviewed on its own.
   and in an embedding page.
 - **R0e — labels hook:** every UI string of the shared modules through a `labels` object (English defaults), so
   Coreline can feed its i18n.
+- **R0f — permissions hook (done, 0.146.0):** `host.can(cap)` for `write` / `noteState` / `reviewState` (the owner's
+  decision: roles with per-field settings; Coreline ADR-0039 enforces them on the server, its GET returns `caps`),
+  re-read on `annotator.refreshCaps()`. ARCHITECTURE "Annotator store" → "Permissions (R0f)".
 - Write the embedding contract (host hooks, store, labels, CSS tokens, viewer interface) into ARCHITECTURE.md.
   FORMAT.md does not change.
 
@@ -317,8 +320,31 @@ Each block reviewed on its own.
   - Ask then: which formats first (PDF only, or Fountain / Final Draft too)?
 - The phone app talking to Coreline (needs CORS or same-origin hosting).
 
+### R6 — a shared review package instead of a copy (when the boundary settles)
+Today Coreline keeps a byte-exact copy of Sight's review code, pinned to a Sight commit (Coreline ADR-0037). The copy is annotate.js, viewers/, labels.js and review-core.js, with every module they import, plus `tests/fixtures/merge_cases.json`.
+
+Once Coreline's ADR-0037 amendment is merged, a Coreline workflow moves the pin on its own (`sync-sight.yml`):
+- It checks every 3 hours, on demand, or on a `sight-updated` dispatch.
+- It keeps one `bot/sync-sight` pull request and squash-merges it when the whole CI is green.
+- It needs the Coreline repository's Actions setting that allows creating pull requests.
+
+The cleaner end state is one package that both apps depend on:
+- **What:** a `review-kit` repository or package (name to decide) holding the annotator, the viewer modules, the labels table, review-core and the merge cases (`tests/fixtures/merge_cases.json`, see FORMAT.md).
+- **Releases:** semver, a changelog, and its own tests (the R0 suites that do not need Sight's library, plus the merge parity cases).
+- **Sight:** loads it as a zero-build ES module folder at a pinned version, under `app/static/vendor/review-kit/` or as a git subtree.
+- **Coreline:** depends on it through npm or a git tag. Then `sync-sight.yml`, `tools/dev/sync-sight.mjs` and VERSION are retired, and `vendor-sight.test.js` is either retired or pointed at the package.
+
+When to do it, not before:
+- R0 is finished: R0c (3D) is merged, and R2 / R2b run on the copy.
+- The module boundary stopped moving for a while: no new host hooks, and no files leaving index.html into the shared set.
+- Sight's own code no longer reaches into the shared files' internals; it uses only the documented host contract (ARCHITECTURE "Annotator store", "Labels").
+
+R6 is outside the owner's standing commit / merge permission, which covers R0–R5. Before any work starts, ask the owner:
+- Is a separate repository acceptable, and under what name?
+- Should the package be published, as a private npm package or GitHub Packages, or only used through git tags?
+
 ## Open questions (ask when the stage comes)
 - R1: can a review sit on any file field (`media`, `attachment`), or only a Version's `media`? Proposed: any file
   field, keyed by record + field.
-- R2: who may change a note's state: anyone who can edit the Version, or only its author and leads?
+- R2: ~~who may change a note's state~~ Per role, per field (the owner, 2026-11; Coreline ADR-0039): the `noteState` capability (R0f).
 - R4: ~~does Sight upload new versions to Coreline?~~ Review only (0.135.0, as proposed; uploading stays out).
