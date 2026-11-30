@@ -22,11 +22,16 @@ export function notesSorted(rows, kind){
 }
 // The frame a time falls in. A stored frame time ((n + 0.01)·fd to 3 dp, see frameTime) can round
 // a hair below n·fd at 23.976 / 29.97 / 60 fps and up, so one is recognised as such and kept on
-// its frame; any other time is floored.
+// its frame; any other time is floored. A frame's bare start n·fd rounded to 3 dp (a caption key
+// "t:1.783" of a note pulled from ShotGrid before Sight 0.149.1 at 107/60) also counts as frame n.
 export function frameIndex(t, fps){
   const fd = 1 / (fps || 25), k = Math.round(t / fd - 0.01);
   // Only a time with exactly 3 decimals can be a stored one (a player's own time never is).
-  if (Math.abs(t * 1000 - Math.round(t * 1000)) < 1e-6 && Math.abs(t - Math.round((k + 0.01) * fd * 1000) / 1000) < 6e-4) return Math.max(0, k);
+  if (Math.abs(t * 1000 - Math.round(t * 1000)) < 1e-6){
+    if (Math.abs(t - Math.round((k + 0.01) * fd * 1000) / 1000) < 6e-4) return Math.max(0, k);
+    const b = Math.round(t / fd);
+    if (t < b * fd && b * fd - t < 5e-4 + 1e-9) return Math.max(0, b);   // (3-dp rounding moves at most 0.5 ms)
+  }
   return Math.floor(t / fd + 1e-6);
 }
 // A time as stored for its frame (a note's / drawing's ctx.t): the frame's start + a hair, 3 dp, so

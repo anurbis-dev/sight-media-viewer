@@ -1182,11 +1182,16 @@ export function createAnnotator(host){
   };
   // The frame t falls in. A stored time ((n + 0.01)·fd to 3 dp) can round a hair below n·fd at
   // 23.976 / 29.97 / 60 fps, so one is recognised and kept on its frame; others are floored (same
-  // rule as mobile/js/model.js frameIndex).
+  // rule as mobile/js/model.js frameIndex). A frame's bare start n·fd rounded to 3 dp (a caption key
+  // "t:1.783" of a note pulled from ShotGrid before 0.149.1 at 107/60 = 1.78333) also counts as frame n.
   function frameIndex(t){
     const fd = frameDur(), k = Math.round(t / fd - 0.01);
     // Only a time with exactly 3 decimals can be a stored one (a player's own time never is).
-    if (Math.abs(t * 1000 - Math.round(t * 1000)) < 1e-6 && Math.abs(t - Math.round((k + 0.01) * fd * 1000) / 1000) < 6e-4) return Math.max(0, k);
+    if (Math.abs(t * 1000 - Math.round(t * 1000)) < 1e-6){
+      if (Math.abs(t - Math.round((k + 0.01) * fd * 1000) / 1000) < 6e-4) return Math.max(0, k);
+      const b = Math.round(t / fd);
+      if (t < b * fd && b * fd - t < 5e-4 + 1e-9) return Math.max(0, b);   // (3-dp rounding moves at most 0.5 ms)
+    }
     return Math.floor(t / fd + 1e-6);
   }
   // Two stored times on the same frame (one may predate the known frame rate).

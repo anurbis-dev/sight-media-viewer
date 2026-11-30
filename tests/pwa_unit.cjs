@@ -68,6 +68,17 @@ const moovPayload = (...traks) => Buffer.concat(traks);
       assert.strictEqual(M.frameIndex(2.5 / fps, fps), 2);  // a raw time: floored
     }
   });
+  t("a frame's bare start rounded to 3 dp stays on that frame (ShotGrid notes before 0.149.1)", () => {
+    for (const fps of [23.976, 24, 25, 29.97, 30, 50, 59.94, 60, 120]){
+      for (let n = 0; n < 2000; n++){
+        const b = Math.round(n / fps * 1000) / 1000;   // 107/60 = 1.78333 -> 1.783 (below the boundary)
+        assert.strictEqual(M.frameIndex(b, fps), n, `fps ${fps} frame ${n} (${b})`);
+        assert.strictEqual(M.frameIndex(n / fps, fps), n);   // the raw boundary itself
+      }
+    }
+    assert.strictEqual(M.frameIndex(1.783, 60), 107);
+    assert.strictEqual(M.frameIndex(1.7835, 60), 107);   // a player's time (4 dp): floored as before
+  });
   t("note, reply, state, review state, tombstones", () => {
     const rows = [];
     const a = M.newNote({ text: "Sky", author: "Ann", ctx: { t: 1, hold: 0 } }, now);

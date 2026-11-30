@@ -424,7 +424,9 @@ var SightShotGrid = (function(){
         } catch (e){ res.errors.push(fname + ": " + e.message); }
       }
       var ctx = null;
-      if (frame != null) ctx = { t: Math.max(0, frame - (link.firstFrame != null && isFinite(link.firstFrame) ? link.firstFrame : 0)) / fps, hold: 0 };
+      // Stored like a note made on that frame here (FORMAT.md: the frame's start + a hair, 3 dp). The bare start
+      // n / fps sat on the frame boundary: rounded to 3 dp (caption keys, the timeline) it fell into frame n - 1.
+      if (frame != null) ctx = { t: Math.round((Math.max(0, frame - (link.firstFrame != null && isFinite(link.firstFrame) ? link.firstFrame : 0)) + 0.01) / fps * 1000) / 1000, hold: 0 };
 
       if (!loc){
         // a note written on ShotGrid: a new row with an id made from its ShotGrid id (the same on every client)
