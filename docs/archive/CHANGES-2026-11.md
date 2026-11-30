@@ -2,6 +2,24 @@
 
 Older entries moved out of RECENT.md; newest first. Append-only history.
 
+## 0.142.2 — 2026-11-27 — R0b-1: the viewer interface and the image / video viewer modules
+- **What:** pure refactor, no behaviour change. The lightbox's 2D player (`attachViewer`, ~460 lines of index.html)
+  moved into `app/static/viewers/`: `viewer.js` (the interface, PLAN-coreline decision 8), `view2d.js` (the shared core),
+  `image.js`, `video.js` (seek pump, scrub copy, transport). index.html's `attachViewer` is now the frame: it picks the
+  module and passes `viewerHost` (hooks into its globals). annotate.js got `bind(viewer)` → `bind2d`.
+- **Notes:** `light` is read at call time through `host.ctl()`. Listener order is kept on purpose (claims → early
+  seek listeners → load / ready → ResizeObserver → `wire()` → input → `annot.bind`). `opts.docSize` (a fixed native doc
+  box) is new and never passed by Sight. The video bar / scrub audio / RAM cache (R0b-2) and sequences / compare
+  driving viewers (R0b-3) are still in index.html (PLAN-coreline R0b).
+- **Review:** a fresh agent compared old and new line by line and found no bugs.
+- **Suite** (Windows, SIGHT_REQUIRE_E2E=1, 182 tests, 5 skipped): every R0 test passes; 11 known older failures
+  (the list in 0.141.4, one `test_pwa` case passed this time).
+- **Bench** (`tools/bench_lightbox.py`, this machine, 3 runs each, 23f6124 before / this block after, medians):
+  open image 19 / 19 / 19 ms before, 19 / 18 / 19 after; open video 51 / 51 / 50 both; frame step 32 / 32 / 33 before,
+  32 / 32 / 32 after. No change. (A first single before-run gave open image 13 ms; the base re-run shows that was noise.)
+- **Merge:** R0a blocks 1–5 (host.store, `--an-*` tokens) merged in first; annotate.js merged cleanly, `bind(viewer)` unchanged. The R0
+  suite and `test_r0a_store` pass on the merged code (one run had a transient `page: Worker terminate`; the re-run passed).
+
 ## 0.142.1 — 2026-11-26 — R0a block 5: the annotator's CSS reads host tokens through `--an-*`
 - **What:** a refactor; Sight looks the same. Every theme / layout token the annotator's stylesheet takes from the
   host goes through an `--an-<name>` property that falls back to Sight's name, so another host maps its own theme.

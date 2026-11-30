@@ -199,6 +199,17 @@ Add new entries directly below this line.
   - Windows-only test failures that were already there: `test_coreline ConfigTest.test_store` (chmod 0o600) and
     `test_trackers test_js_settings_form` (console encoding).
 
+## 0.146.2 — 2026-11-30 — Coreline gets Sight's review code when master changes
+- **What:** a push to master that touches files Coreline copies (`app/static/**/*.js`, `app/static/vendor/**`, `tests/fixtures/merge_cases.json`) now sends Coreline a `sight-updated` repository_dispatch.
+  - Coreline's `sync-sight.yml` then copies the files, runs Coreline's CI and merges the new pin when it is green.
+  - Coreline no longer syncs on a schedule; the owner wants a sync only when master changes.
+- **Where:** `.github/workflows/notify-coreline.yml` (new); `docs/PLAN-coreline.md` R6.
+- **Notes:**
+  - Needs the repository secret `CORELINE_DISPATCH_TOKEN`: a fine-grained token for `anurbis-dev/Coreline` with "Contents: Read and write". It expires, so note its expiry date.
+  - Without the secret the job only warns, and Coreline syncs only when someone starts its workflow by hand.
+  - A failed notification is not retried; start Coreline's "Sync Sight" workflow by hand.
+- **Review:** a fresh reviewer found no workflow bugs (path filters, JSON, token scope, a missing secret, push triggers). It flagged a stale "every 3 hours" line in PLAN-coreline and the missing RECENT / version bump; both are fixed here.
+
 ## 0.146.1 — 2026-11-30 — R0c: the 3D viewer is a module (viewers/model3d.js)
 - **What:** pure refactor, no behaviour change. The lightbox's 3D viewer (~1450 lines of index.html) moved into
   `app/static/viewers/model3d.js`, `createModel3d(host)`. It covers:
@@ -430,21 +441,3 @@ Add new entries directly below this line.
   `test_review_page.test_cut_copy_paste`, `test_review_all.test_pdf_all`).
 - **For the owner (Windows):** try the lightbox with the library alongside, dragged narrow, and a phone browser on
   the HTML review / Coreline later.
-
-## 0.142.2 — 2026-11-27 — R0b-1: the viewer interface and the image / video viewer modules
-- **What:** pure refactor, no behaviour change. The lightbox's 2D player (`attachViewer`, ~460 lines of index.html)
-  moved into `app/static/viewers/`: `viewer.js` (the interface, PLAN-coreline decision 8), `view2d.js` (the shared core),
-  `image.js`, `video.js` (seek pump, scrub copy, transport). index.html's `attachViewer` is now the frame: it picks the
-  module and passes `viewerHost` (hooks into its globals). annotate.js got `bind(viewer)` → `bind2d`.
-- **Notes:** `light` is read at call time through `host.ctl()`. Listener order is kept on purpose (claims → early
-  seek listeners → load / ready → ResizeObserver → `wire()` → input → `annot.bind`). `opts.docSize` (a fixed native doc
-  box) is new and never passed by Sight. The video bar / scrub audio / RAM cache (R0b-2) and sequences / compare
-  driving viewers (R0b-3) are still in index.html (PLAN-coreline R0b).
-- **Review:** a fresh agent compared old and new line by line and found no bugs.
-- **Suite** (Windows, SIGHT_REQUIRE_E2E=1, 182 tests, 5 skipped): every R0 test passes; 11 known older failures
-  (the list in 0.141.4, one `test_pwa` case passed this time).
-- **Bench** (`tools/bench_lightbox.py`, this machine, 3 runs each, 23f6124 before / this block after, medians):
-  open image 19 / 19 / 19 ms before, 19 / 18 / 19 after; open video 51 / 51 / 50 both; frame step 32 / 32 / 33 before,
-  32 / 32 / 32 after. No change. (A first single before-run gave open image 13 ms; the base re-run shows that was noise.)
-- **Merge:** R0a blocks 1–5 (host.store, `--an-*` tokens) merged in first; annotate.js merged cleanly, `bind(viewer)` unchanged. The R0
-  suite and `test_r0a_store` pass on the merged code (one run had a transient `page: Worker terminate`; the re-run passed).

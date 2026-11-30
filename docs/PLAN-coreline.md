@@ -324,7 +324,7 @@ Each block reviewed on its own.
 Today Coreline keeps a byte-exact copy of Sight's review code, pinned to a Sight commit (Coreline ADR-0037). The copy is annotate.js, viewers/, labels.js and review-core.js, with every module they import, plus `tests/fixtures/merge_cases.json`.
 
 Once Coreline's ADR-0037 amendment is merged, a Coreline workflow moves the pin on its own (`sync-sight.yml`):
-- It checks every 3 hours, on demand, or on a `sight-updated` dispatch.
+- It runs when Sight's master changes (`.github/workflows/notify-coreline.yml` sends a `sight-updated` dispatch; needs the secret `CORELINE_DISPATCH_TOKEN`) or on demand; no schedule.
 - It keeps one `bot/sync-sight` pull request and squash-merges it when the whole CI is green.
 - It needs the Coreline repository's Actions setting that allows creating pull requests.
 

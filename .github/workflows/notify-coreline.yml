@@ -1,0 +1,31 @@
+name: Notify Coreline
+
+# Coreline keeps a byte-exact copy of Sight's review code (docs/PLAN-coreline.md; Coreline ADR-0037). When master
+# changes a file Coreline may vendor, this asks Coreline's sync-sight.yml to run (a `sight-updated`
+# repository_dispatch); that workflow copies the files, runs Coreline's CI and merges the pin when it is green.
+# Needs the secret CORELINE_DISPATCH_TOKEN: a fine-grained token for the repository anurbis-dev/Coreline with
+# "Contents: Read and write" (required to send a repository_dispatch). Without it this job only warns.
+on:
+  push:
+    branches: [master]
+    paths:
+      - "app/static/**/*.js"
+      - "app/static/vendor/**"
+      - "tests/fixtures/merge_cases.json"
+
+permissions: {}
+
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Send sight-updated to Coreline
+        env:
+          TOKEN: ${{ secrets.CORELINE_DISPATCH_TOKEN }}
+        run: |
+          if [ -z "$TOKEN" ]; then echo "::warning::CORELINE_DISPATCH_TOKEN is not set; Coreline was not notified"; exit 0; fi
+          curl -fsS -X POST https://api.github.com/repos/anurbis-dev/Coreline/dispatches \
+            -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github+json" \
+            -d "{\"event_type\":\"sight-updated\",\"client_payload\":{\"sha\":\"${GITHUB_SHA}\"}}"
+          echo "Coreline notified for ${GITHUB_SHA}"
