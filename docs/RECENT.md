@@ -14,6 +14,43 @@ Entry format (heading must be exactly `## <version> — <YYYY-MM-DD> — <title>
 
 Add new entries directly below this line.
 
+## 0.145.1 — 2026-11-30 — R0e: the labels hook (every annotator / viewer string by key)
+- **What:** pure refactor, Sight looks and reads the same. Every user-facing string of `annotate.js` and
+  `app/static/viewers/` (buttons, tooltips, menus, the `?` list, badges, toasts, aria labels, placeholders, the PDF's
+  meta / exported picture names, copied text) is looked up by key in the new `app/static/labels.js` (`LABELS`: Sight's
+  English, ~590 keys). A host passes `host.t(key, vars)` (Coreline's i18n); Sight passes nothing.
+- **Where:** `labels.js` (`LABELS`, `makeLabels` → `t` / `th` / `has`, `defaultLabel`, `defaultT`); `annotate.js`
+  (`T` / `TH` / `hasLabel` / `optName` in `createAnnotator`; the TOOLS / P / HOLDS / BODIES / DASHES / PATTERN_OPTS /
+  FONTS tables now hold keys, resolved at render; `OBT()` for the module-level queue badge); `key-help.js`
+  (`closeTitle` / `closeLabel`); `caption-plate.js` (`opts.t`, own `PLATE_TEXT`); `viewers/viewer.js` (`viewerT`,
+  `escHtml`), `view2d.js`, `video-bar.js`, `video-cache.js`, `scrub-audio.js`. Tests: `tests/test_r0e_labels.py` +
+  `tests/r0e_labels_e2e.cjs`; `tests/r0a_host.html?t=mark`. ARCHITECTURE "Annotator store" → "Labels (R0e)" (rules, key groups).
+- **Notes:**
+  - Plurals: `<key>_one` / `<key>_other`, asked by the base key with `vars.count`. Strings that were glued from parts
+    are whole sentences per case now (`notes.hintVideo`, `eye.show.guides`, `views.restoreAllHidden`, …).
+  - `th`: the text is escaped, string vars go in raw (callers escape or pass `<b>…</b>`); number vars as text. A host's
+    answer must be plain text. The host is asked only for keys the table knows; non-string / throw = English.
+  - `keyTable` groups are the translated `help.group.*` texts (the `?` list merges by label + group; the video-only
+    key filter compares with `T("help.group.video")`). A host giving two groups the same text would merge them.
+  - `caption-plate.js` keeps its own English copy (`PLATE_TEXT`, a test checks it equals labels.js): review.py
+    `plate_js()` and the PWA inline it as a plain script, so it must not import labels.js.
+  - Not covered: index.html around the viewers (lightbox, the video bar's DOM), `dictation.js`, tracker adapters'
+    own messages, review-core's names on the review page / phone. The `prop.*.title` keys of numeric props are never
+    shown (numbers always show `props.numTitle`, as before).
+- **Review:** a fresh agent compared every hunk with its default and found no change in Sight. It found: a ZIP toast
+  inserting two host-translated vars unescaped (fixed: `esc`); English left in exported picture titles / ZIP file
+  names (now `report.notePic` / `report.noteShot`); the key test missing run-time keys (now listed) and the stamp
+  popover check able to pass on an empty popover (now counts its nodes). The same reviewer then checked the fixes:
+  it confirmed all four and found nothing new (it noted the run-time key list is hand-kept: a new type / font /
+  pattern needs a line there).
+- **Suite** (Linux, SIGHT_REQUIRE_E2E=1): every R0 test passes (`test_r0_lightbox` / `test_r0_3d` with psd-tools /
+  usd-core) except R0Export's PDF check (known); `test_r0a_store`, `test_r0d_narrow`, `test_r0e_labels` and the R0-0
+  text snapshot pass. Older annotation / review / tracker / cache tests: only the known failures
+  (`test_annot_tools.test_tools`, `test_review_page.test_cut_copy_paste`, `test_review_all.test_pdf_all`). The suite
+  also caught a `const esc` shadowing in video-bar's position menu (TDZ); fixed, the reviewer confirmed it.
+- **For the owner (Windows):** nothing to see; worth a glance at tooltips, the `?` list, the export menu and the
+  video bar's position menu (right-click the frame counter).
+
 ## 0.145.0 — 2026-11-27 — Lightbox RAM cache default Auto, no 2048 MB cap
 - **What:** Settings → RAM cache is empty = Auto (as much as the machine holds, keeping 2 GB free — the same
   rule as a tracker's media cache). Type a size in MB only to cap it. The old 32–2048 MB slider ceiling is gone;
@@ -453,25 +490,3 @@ Add new entries directly below this line.
 - **Where:** `app/static/video-cache-bar.js` (`cacheBarHtml`), `index.html` (`loadScrubCopy` from `onReady`, `seekVideo`, `endScrub`), `compare.js` (the lane uses the same painter), `MANUAL.md`, `docs/ARCHITECTURE.md`.
 - **Notes:** the copy is asked only when the file already has a picture (`videoWidth`) and is at least 3 s. The proxy is created with no `src`; a drag sets it, and after the full file presents the frame `src` is cleared, so a hidden copy does not hold a hardware decoder. Until the copy can show a frame the full file is still seeked, so the picture does not sit still for the whole encode. Two slow seeks during a drag still ask, if the open-time ask did not run. `endScrub` queues the full-file seek before `settleScrub`: the timeline calls `seekVideo` while the drag is still on, and a picture drag only calls `endScrub`. The solo RAM budget and `stream()` are unchanged. `start`/`end` without a `spans` array draws nothing.
 - **Review:** pending.
-
-## 0.141.0 — 2026-11-26 — Tracker grid keeps what it downloaded
-- **What:** a ShotGrid or Coreline project you already opened comes back at once, and only Versions that changed on the site are updated in place. Switching project or type no longer clears the grid and asks for every page again. The source row shimmers while Sight is connecting and turns red when the site does not answer; it stays until you disconnect it. A window full of thumbnails no longer makes the packaged app quit and show "Failed to fetch".
-- **Where:** `app/static/tracker-view.js` (merge by id), `tracker-source.js` (the view cache, IndexedDB `sight-tracker-views`), `shotgrid-core.js` / `coreline-core.js` (`since`, retired), `index.html` (paint the cache, three thumbnail sockets, the source row), `app/server.py` (the event stream keeps the window alive), `Sight.py`.
-- **Notes:** the cache key is tracker + project + type + entity + status + search + filter, not the ticked fields — a new field is read onto the rows already stored. A read keeps the view it started with, and one view's delta and next page run one after another, so a switch cannot file rows under the wrong key or drop a page. A row older than the pages loaded so far is not pulled up into them. A retired read that echoes the active rows removes nothing. A site that refuses "changed since" (HTTP 400) keeps the cached rows. The event stream refreshes the packaged watchdog every second, because Chromium allows six connections to localhost and the thumbnails used to hold all of them. A thumbnail waits until its tile is in the document, then takes one of three slots.
-- **Review:** pending.
-
-## 0.140.1 — 2026-11-26 — Guides: 2- and 3-point lines meet, not at the picture's corners
-- **What:** 2- and 3-point guides no longer fan across the four corners of the picture. Inside the file that fan was
-  the same even star for every point, so the lines ran parallel and never met. Outside, the outermost lines ran
-  through the picture's corners, as if the corners were vanishing points. Lines now pass through the other vanishing
-  points and through two station rows they share, inside or outside the picture.
-- **Where:** `app/static/guides.js` (`linesForPoints`, `linkedLines`, `stationRows`; `drawPersp` uses them);
-  `tests/guides_persp_e2e.cjs`; `MANUAL.md`, `docs/ARCHITECTURE.md`.
-- **Notes:** 1-point is unchanged (a star inside the picture, the picture's corner angle outside). The station rows
-  sit inside the picture, off the horizon and off the handles. A station line that would pass through a picture
-  corner is skipped when the line is aimed at that corner (about a degree), including when the corner lies behind
-  the sample. A handle near a corner keeps the rest of its fan. Lines through the other vanishing points are never merged.
-  Samples the points can share are drawn by all of them; a point that has run out of spread does not shorten the
-  others, and each point still fills its own count. A handle outside the picture is drawn out to the end of its
-  own lines; two handles whose joining line misses the picture are still joined.
-- **Review:** a fresh reviewer found three holes: a handle a few pixels from a media corner lost every station line (every ray counted as hitting that corner); point 3 dropped the line through the second horizon handle when the two handles subtended under 0.012 rad; above the old 34-sample grid the slider count was not drawn and the three points diverged. Fixed: a corner counts only when the line is aimed at it (about a degree); lines through the other vanishing points are never merged; 81 samples per row, then each point fills its own count after the shared ones. The same reviewer then found two more: a corner behind the sample still lay on the full chord, and a far handle's angle gap capped every fan. Fixed by testing the whole line, and by a 5e-4 rad duplicate gap so one point cannot shorten the others. It then found the corner-exemption disk was too small, so a handle just outside it collapsed again. Fixed by the angle test above. The same reviewer confirmed that and found no new correctness bug. A handle a few pixels from a corner can still have one chord end within a pixel of that corner; the rest of the fan stays.

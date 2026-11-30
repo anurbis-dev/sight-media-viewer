@@ -542,6 +542,26 @@ gets `padding-bottom: var(--an-ph)`, so a flex / grid host lays its player out a
 (`padding-right`, the bar and toast offsets, `--an-right`) are guarded by `:where(:not(.an-narrow))`, so wide is
 unchanged. The lightbox's 3D controls on its bottom edge are lifted by `translate`. Give an embedding host a definite height
 (a host whose height follows its content grows with the padding and settles over a few frames).
+**Labels (R0e):** every user-facing string of annotate.js and `app/static/viewers/` (buttons, tooltips, menus, the
+`?` list, badges, toasts, aria labels, placeholders, the report's / copied text's words) is looked up by a stable key in
+`app/static/labels.js` (`LABELS`: key → Sight's English; exported, so a host can build its en.json from it).
+`host.t(key, vars)` (optional, read at call time) answers a string with the vars filled in, or anything else to fall
+back to English; it is asked only for keys the table knows, must return plain text (the annotator escapes it), and a
+throw falls back too. Rules: `{name}` placeholders; a plural is `<key>_one` / `<key>_other`, asked for by the base key
+with `vars.count` (the host picks its own forms; the English default uses `Intl.PluralRules("en")`); strings built
+from parts are whole sentences per case (e.g. `notes.hintVideo` / `notes.hint3d`, `eye.show.guides`), never English
+glued at run time. In HTML the annotator uses `th(key, vars)`: the text is escaped, a string var is inserted as given
+(the annotator escapes it or passes markup such as `<b>name</b>`). Key groups: `tool.*` / `toolName.*`, `prop.*`
+(`.title`), `opt.*`, `pattern.*`, `font.*`, `props.*`, `bar.*`, `panel.*`, `ex.*`, `rs.*`, `state.*`, `compose.*`,
+`note.*`, `notes.*`, `filter.*`, `reply.*`, `event.*`, `views.*`, `pic.*`, `prev.*`, `ver.*`, `trk.*`, `stamp.*`,
+`help.*` (the `?` list; `help.group.*` its headings), `msg.*` / `shot.*` / `ref.*` / `imp.*` / `bundle.*` / `eye.*` /
+`onion.*` (toasts), `report.*` / `text.*` (the PDF's meta, copied text), `queue.*` (the write queue's badge: the first
+annotator's labels), `plate.*` (caption-plate.js, which keeps its own English copy: it is inlined as a plain script by
+the review page and the phone app), `vbar.*` / `vpos.*` / `vcache.*` / `view.*` (the viewers: their host's
+`t`, Sight's `viewerHost` passes none). A key never changes meaning: a new text is a new key.
+`tests/test_r0e_labels.py` checks that every key the code names exists and drives a host whose `t` answers «key».
+Not covered: what index.html draws around the viewers (the video bar's own DOM, the lightbox), `dictation.js`, the
+tracker adapters' own messages (`e.message`), RC's pattern names elsewhere (review page, phone app).
 Store members (`?` = optional: missing hides the control and skips the feature):
 - rows: `loadRows(scope "asset"|"board", id)` → rows; `writeRow(req, extra)` → a Response-like `{ok, status}`, with
   `req` = `{op: "create", id, body}` (the full row, an upsert) | `{op: "patch", id, body}` (only `obFields`: `data`,
