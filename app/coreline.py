@@ -37,7 +37,7 @@ import urllib.request
 from pathlib import Path
 
 from .shotgrid import _opener_for, canonical_site, site_url, valid_site
-from .trackers import TrackerError, host_of, tracker_key
+from .trackers import TrackerError, host_of, newest_marked, replace_retry, tracker_key
 
 TIMEOUT_S = 120
 MAX_BODY = 512 * 1048576
@@ -439,14 +439,21 @@ class CorelineService:
         if not ok():
             raise ClError(507, msg)
 
-    def fetch_media(self, mid: tuple[str, int, str], root: Path | None = None, can_open=None) -> tuple[Path, dict]:
+    def fetch_media(self, mid: tuple[str, int, str], root: Path | None = None, can_open=None,
+                    check_only: bool = False) -> tuple[Path | None, dict]:
         """Downloads a Version's media into the media cache: the original when Coreline keeps it and Sight can open
-        it, else the `web` rendition. Reused while it is the same file. Returns (path, record) — the record as
+        it, else the `web` rendition. Reused while it is the same file (check_only: (None, record) instead of a
+        download, as ShotGridService.fetch_media). Returns (path, record) — the record as
         /api/records gives it, plus `field`, `file` (the file's size / kind / fps / duration, no URLs), `source`
         ("original" | "web") and `scaled` (the web rendition's size differs from the original's: FORMAT.md doc units
         are the original's pixels, so the page does not sync this file)."""
         t, i, f = mid
-        rec = self.record(mid)
+        try:
+            rec = self.record(mid)
+        except ClError as e:
+            if e.status == 404:
+                raise ClError(404, "This Version was deleted on Coreline", gone=True) from None
+            raise
         desc = self.describe(mid)
         if not desc or not desc.get("id"):
             raise ClError(404, "This Version has no media")
@@ -487,10 +494,36 @@ class CorelineService:
             st = path.stat()
             os.utime(path, (time.time(), st.st_mtime))
             return path, out
+        if check_only:
+            return None, out
         d.mkdir(parents=True, exist_ok=True)
         self._stream_to(url, path, int(desc.get("size") or 0) if source == "original" else 0)
         side.write_text(mark, encoding="utf-8")
         return path, out
+
+    def _cached(self, mid: tuple[str, int, str], root: Path | None) -> list[Path]:
+        t, i, f = mid
+        tag = f"__c{i}" if (t, f) == ("version", "media") else f"__c{t}-{i}-{f}"
+        d = (root or self.media_dir()) / self._host_dir("x").name
+        own = re.compile(rf".*{re.escape(tag)}(\.web)?\.[^.]+", re.S)   # the tag ends the name (bar .web and the extension)
+        try:
+            return [p for p in d.glob(f"*{tag}.*") if own.fullmatch(p.name) and p.is_file()]
+        except OSError:
+            return []
+
+    def cached_media(self, mid: tuple[str, int, str], root: Path | None = None) -> Path | None:
+        return newest_marked(self._cached(mid, root), ".clsrc")
+
+    def forget_media(self, mid: tuple[str, int, str], root: Path | None = None) -> list[Path]:
+        out = []
+        for p in self._cached(mid, root):
+            for q in (p, p.with_name(p.name + ".clsrc")):
+                try:
+                    q.unlink()
+                    out.append(q)
+                except FileNotFoundError:
+                    pass
+        return out
 
     def _stream_to(self, url: str, path: Path, size_hint: int = 0) -> None:
         """Streams a signed media link to `path` (via .part), making room first; a redirect (object storage) is
@@ -528,7 +561,7 @@ class CorelineService:
                         got += len(chunk)
                         if not size and got % (256 * 1048576) < 1048576:
                             self.make_room(256 * 1048576, keep=tmp)
-            os.replace(tmp, path)
+            replace_retry(tmp, path)
         except (urllib.error.URLError, http.client.HTTPException, TimeoutError, OSError) as e:
             raise ClError(502, f"download failed ({type(e).__name__})") from None
         finally:

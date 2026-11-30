@@ -130,7 +130,8 @@ function createFakeShotGrid(opts){
       return json(201, { data: out(r, fieldsOpt.length ? fieldsOpt : null) });
     }
     const id = Number(parts[2]), rec = db[type].get(id);
-    if (!rec) return json(404, { errors: [{ title: "Record not found" }] });
+    // a retired (deleted) record answers 404 like a missing one, unless options[return_only]=retired asks for those
+    if (!rec || !!rec.retired !== (qs.get("options[return_only]") === "retired")) return json(404, { errors: [{ title: "Record does not exist" }] });
     if (parts[3] === "_upload"){
       if (method === "GET"){
         const up = "u" + nextId++;

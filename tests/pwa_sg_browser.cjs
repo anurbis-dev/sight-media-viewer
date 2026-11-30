@@ -143,8 +143,57 @@ const FILTER = "sight-review:sgfilter@" + new URL(site).host;   // the quick fil
   const home = async () => { await p.goto(base); await p.waitForSelector(".sgb-tile[data-ver='78']"); };
   await home();
   assert.ok(await p.evaluate(() => document.querySelector(".sgb-tile[data-ver='78']").classList.contains("has")), "linked Version outlined");
+  const movieReqs = [], movieUrl = async () => (await (await fetch(site + "/__fake/db")).json()).Version.find((v) => v.id === 78).sg_uploaded_movie.url;
+  let watchUrl = await movieUrl();
+  ctx.on("request", (r) => { if (r.url() === watchUrl) movieReqs.push(r.url()); });
   await p.tap(".sgb-tile[data-ver='78']");
-  await p.waitForFunction((k) => window.__sightReview.R && window.__sightReview.R.meta.key === k, key, { timeout: 10000 });
+  await p.waitForFunction((k) => window.__sightReview.R && window.__sightReview.R.meta.key === k && window.__sightReview.R.file, key, { timeout: 10000 });
+  assert.deepStrictEqual(movieReqs, [], "a kept copy opens from the device: nothing downloaded");
+  const linkOf = () => p.evaluate(async ([k, tk]) => (await window.__sightReview.DB.get("reviews", k)).trk[tk], [key, KEY]);
+  const mark0 = (await linkOf()).media;
+  assert.ok(mark0, "the upload the kept copy is, kept with the link");
+  // the list's kept flag reset by a stale write (the copy is still stored): still opened from the device
+  // (changed on the home screen, then reloaded: an open review writes its own meta when the page goes)
+  await home();
+  await p.evaluate(async (k) => { const D = window.__sightReview.DB; const m = await D.get("reviews", k); m.kept = false; await D.put("reviews", m); }, key);
+  await home(); await p.tap(".sgb-tile[data-ver='78']");
+  await p.waitForFunction((k) => window.__sightReview.R && window.__sightReview.R.meta.key === k && window.__sightReview.R.file, key, { timeout: 10000 });
+  assert.deepStrictEqual(movieReqs, [], "asked of the store, not the flag");
+  // a copy kept before uploads were told apart (no mark): opened, and marked as the current upload
+  await home();
+  await p.evaluate(async ([k, tk]) => { const D = window.__sightReview.DB; const m = await D.get("reviews", k); delete m.trk[tk].media; await D.put("reviews", m); }, [key, KEY]);
+  assert.strictEqual((await linkOf()).media, undefined);
+  await home(); await p.tap(".sgb-tile[data-ver='78']");
+  for (let i = 0; i < 50 && !(await linkOf()).media; i++) await p.waitForTimeout(200);
+  assert.deepStrictEqual([movieReqs, (await linkOf()).media], [[], mark0], "an unmarked kept copy: no download, marked");
+  // a newer upload on the site: asked; "Open the copy here" keeps the old one, "Download it" replaces it
+  const png2 = "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEklEQVR4nGM8ISfHwMDAxAAGAA0EAQijE05aAAAAAElFTkSuQmCC";
+  await fetch(site + "/__fake/set", { method: "POST", body: JSON.stringify({ type: "Version", id: 78, file: { name: "sh020_anim_v001.png", base64: png2, type: "image/png", id: 9078 } }) });
+  watchUrl = await movieUrl();
+  await home(); await p.tap(".sgb-tile[data-ver='78']");
+  await p.waitForSelector('.sheet button:has-text("Download it")');
+  await p.tap('.sheet button:has-text("Open the copy here")');
+  await p.waitForFunction((k) => window.__sightReview.R && window.__sightReview.R.meta.key === k && window.__sightReview.R.file, key, { timeout: 10000 });
+  assert.deepStrictEqual([movieReqs, (await linkOf()).media], [[], mark0], "the copy here: nothing downloaded, still the old upload");
+  const size0 = await p.evaluate(() => window.__sightReview.R.file.size);
+  // the question closed without an answer (its backdrop): nothing opens, and the tiles still answer
+  await home(); await p.tap(".sgb-tile[data-ver='78']");
+  await p.waitForSelector('.sheet button:has-text("Download it")');
+  await p.mouse.click(5, 5);   // (the backdrop, above the mid sheet)
+  await p.waitForSelector(".sheet", { state: "detached" });
+  await p.waitForTimeout(300);
+  assert.strictEqual(await p.evaluate(() => !!window.__sightReview.R && !!window.__sightReview.R.shown), false, "dismissed: no review opened");
+  await p.tap(".sgb-tile[data-ver='78']");
+  await p.tap('.sheet button:has-text("Download it")');
+  await p.waitForFunction((n) => window.__sightReview.R && window.__sightReview.R.file && window.__sightReview.R.file.size !== n, size0, { timeout: 15000 });
+  assert.strictEqual(await p.locator('.sheet:has-text("A different file?")').count(), 0, "chosen once: no second question");
+  assert.strictEqual(movieReqs.length, 1, "the newer upload downloaded once");
+  await p.waitForFunction(async ([k, n]) => { const f = await window.__sightReview.DB.get("files", k); return f && f.blob.size !== n; }, [key, size0], { timeout: 10000 });
+  assert.strictEqual((await linkOf()).media, "9078", "marked as the new upload");
+  assert.strictEqual(await count(), n0, "the same review");
+  await home(); await p.tap(".sgb-tile[data-ver='78']");
+  await p.waitForFunction((k) => window.__sightReview.R && window.__sightReview.R.meta.key === k && window.__sightReview.R.file, key, { timeout: 10000 });
+  assert.strictEqual(movieReqs.length, 1, "then opened from the device again");
   // its media forgotten on the device: the same review opens with the downloaded proxy (no second, empty review);
   // a double tap downloads once
   await p.evaluate(async (k) => { const D = window.__sightReview.DB; await D.del("files", k); const m = await D.get("reviews", k); m.kept = false; await D.put("reviews", m); }, key);

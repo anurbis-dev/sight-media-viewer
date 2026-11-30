@@ -228,7 +228,7 @@ Each block reviewed on its own.
     was already the video viewer (R0b-1); the sequence's and compare's media, conversion, scrub copy, RAM window, fps
     and row reads now go through the store, as the viewer's do. Compare keeps its own multi-clip clock and one element
     per layer (a mounted viewer per clip would bring its own zoom / pan, frame claim and decoders: a behaviour change).
-- **R0c — the 3D viewer as a module** (`model3d`): the 3D code of index.html (roughly :4941-6365 — `boot3d` :5667,
+- **R0c — the 3D viewer as a module** (`model3d`) — **done, 0.145.4** (`app/static/viewers/model3d.js`): the 3D code of index.html (roughly :4941-6365 — `boot3d` :5667,
   `dispose3d`, `gltfLoaderWithDecoders` with DRACO / meshopt, `makeModelManager`, `loadModel` / `loadModelCached` /
   `loadUsd`, splat sniffing, shading / lights / explode, `get/setModelTurns` / `get/setModelCam`; thumbnails
   :3049-3190 and the model inspector :9062 stay Sight's) onto `model3d-core.js`, behind the same interface (`bind3d`

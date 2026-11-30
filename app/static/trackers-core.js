@@ -55,6 +55,7 @@
 //   deviceNote(cfg) -> text              the entry's note ("as reviewer"), like the server's /api/trackers note
 //   pictureUrl(rec, which) -> url|null   which = "image" | "filmstrip": what the device downloads for a tile
 //   mediaSource(rec, {still}) -> {url, name, type}|null   the playable media to download (still: a still is wanted)
+//                                         mark: which upload it is (optional; a kept copy with another mark is older)
 //   download(client, url) -> Blob
 //
 // Several sites of one kind (0.110): each is its own tracker (its own key, sidebar row, link ▾, settings block, phone

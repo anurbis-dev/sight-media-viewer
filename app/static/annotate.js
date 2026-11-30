@@ -3532,6 +3532,7 @@ export function createAnnotator(host){
         <button type="button" class="an-ib" data-act="export" title="${TH("panel.export.title")}">${TH("panel.export")}</button>
         <button type="button" class="an-ib" data-act="close" title="${TH("panel.close.title")}">${ICON.close}</button>
       </div>
+      <div class="an-lock" hidden></div>
       <div class="an-menu" hidden>
         <button type="button" data-ex="pdf">${TH("ex.pdf")}</button>
         <button type="button" data-ex="html" title="${TH("ex.html.title")}">${TH("ex.html")}</button>
@@ -3690,10 +3691,37 @@ export function createAnnotator(host){
     syncPanel();
   }
   const readable = () => host.readPanel !== false;
+  // A tracker check in flight for a file, or its outcome still to settle (setLock, from index.html openTrkItem): per
+  // file id; while that file is open the drawing mode stays off and the panel is covered. `actions` make the banner
+  // a question, and the panel opens to ask it (it can be closed; C / the notes button bring it back).
+  const LOCKS = new Map();
+  const lockOf = () => (S.asset ? LOCKS.get(S.asset.id) : null) || null;
+  const locked = () => !!lockOf();
   const panelShown = () => !!S.ui && supported() && (readable() ? S.readOn : S.on && S.panelOn);
+  function setLock(aid, text, actions){
+    if (text) LOCKS.set(aid, { text, actions: actions || null });
+    else LOCKS.delete(aid);
+    if (locked()){
+      if (S.on) toggle(false);
+      S.ui?.querySelectorAll(".an-menu").forEach((m) => { m.hidden = true; });
+      if (actions?.length && readable() && aid === S.asset?.id) S.readOn = true;   // (not stored: the reader's own choice stays)
+    }
+    syncPanel();
+  }
+  function paintLock(){
+    const el = S.ui?.querySelector(".an-lock");
+    if (!el) return;
+    const L = lockOf(), acts = L?.actions || [];
+    S.ui.classList.toggle("an-locked", !!L);
+    el.hidden = !L;
+    el.innerHTML = !L ? "" : `<p>${esc(L.text)}</p>` + (acts.length ? `<div class="an-lock-acts">${acts.map((a, i) =>
+      `<button type="button" class="an-ib" data-lockact="${i}">${esc(a.label)}</button>`).join("")}</div>` : "");
+    el.querySelectorAll("[data-lockact]").forEach((b) => b.addEventListener("click", (e) => { e.stopPropagation(); acts[+b.dataset.lockact]?.run(); }));
+  }
   function syncPanel(){
     const show = panelShown();
     if (S.ui){ S.ui.hidden = !show; S.ui.classList.toggle("an-read", !S.on); }
+    paintLock();
     paintBadge();
     S.light?.classList.toggle("an-panel-on", show);
     if (show && S.light){
@@ -5705,6 +5733,7 @@ export function createAnnotator(host){
   function toggle(force){
     const want = force ?? !S.on;
     if (want && !supported()){ toast(TH("msg.unsupported")); return false; }
+    if (want && locked()){ toast(esc(lockOf().text)); return false; }
     if (want === S.on) return true;
     S.on = want;
     if (want){ S.tool = "brush"; S.crop = null; }
@@ -6035,7 +6064,7 @@ export function createAnnotator(host){
     looseSig = null;
     S.fps = 25; S.fpsKnown = false;
     S.lastSig = "";
-    if (!supported() && S.on) toggle(false);
+    if (S.on && (!supported() || locked())) toggle(false);   // (a file still locked by a tracker check: no drawing)
     paintBadge();
     paintBar();
     renderProps();
@@ -6119,11 +6148,13 @@ export function createAnnotator(host){
     startTick();
   }
   // A viewer module (app/static/viewers/viewer.js): its surface, media and geometry. The 2D kinds go through
-  // bind2d (the board and compare still hand it their own view objects); 3D keeps bind3d until R0c.
+  // bind2d (the board and compare still hand it their own view objects); the 3D viewer (viewers/model3d.js) carries
+  // bind3d's hooks itself (aid, host = its surface, capture, getCam / setCam, …).
   function bind(viewer){
     if (!viewer) return;
     if (viewer.kind === "image" || viewer.kind === "video")
       bind2d({ wrap: viewer.surface, media: viewer.media, isVid: viewer.kind === "video", geom: viewer.geom, unturn: viewer.unturn });
+    else if (viewer.kind === "model3d") bind3d(viewer);
   }
   // The viewer's view moved. A board keeps its drawings on show with the mode off, so its layer follows too.
   function viewChanged(){
@@ -6174,6 +6205,8 @@ export function createAnnotator(host){
       noteIds: [...S.items.values()].filter((it) => it.kind === "note").map((it) => it.id),
     }),
     isOn: () => S.on, resetPrefs,
+    // lock(assetId, text, [{label, run}]) covers the notes panel of that file and keeps drawing off; lock(assetId) lifts it.
+    lock: setLock,
     // The eye's state, shared with the lightbox guides (guides.js hides with it); setHidden(false) shows both again.
     hidden: () => !!S.hidden,
     setHidden: (v) => { if (!!v !== !!S.hidden && S.asset) toggleHidden(); },
@@ -6429,6 +6462,12 @@ function injectStyles(){
 .an-redit { margin-top: 6px; min-height: 30px; }
 .an-compose { border-top: 1px solid var(--an-border, var(--border)); padding: 8px 10px 10px; display: flex; flex-direction: column; gap: 6px; }
 .an-panel.an-read .an-compose { display: none; }
+.an-lock { padding: 10px 12px; border-bottom: 1px solid var(--an-border, var(--border)); background: var(--an-surface2, rgba(127,127,127,.12)); line-height: 1.4; }
+.an-lock[hidden] { display: none; }
+.an-lock p { margin: 0; }
+.an-lock-acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.an-lock-acts .an-ib { padding: 0 10px; color: var(--an-fg, var(--fg)); border: 1px solid var(--an-border, var(--border)); }
+.an-panel.an-locked > :not(.an-ph):not(.an-lock), .an-panel.an-locked .an-ph > button:not([data-act=close]), .an-panel.an-locked .an-trks { pointer-events: none; opacity: .45; }
 .an-pend { display: flex; gap: 4px; flex-wrap: wrap; }
 .an-pend[hidden] { display: none; }
 .an-pshot { position: relative; }

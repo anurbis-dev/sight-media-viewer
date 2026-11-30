@@ -115,8 +115,8 @@ class KeyTest(unittest.TestCase):
 require(process.argv[2]); const T = require(process.argv[1]); const A = T.adapter('shotgrid');
 const st = {configured: true, site: 'https://s.example', script: 'sight', hasKey: true, sudo: true, logins: {Ann: 'ann'},
   statusMap: {open: 'o'}, cacheLimitGB: 5, cacheDir: '/x', ident: 'x'};
-const v = {id: 7, code: 'sh010', image: 'https://i/7.jpg', filmstrip_image: null, entity: {name: 'sh010'},
-  sg_uploaded_movie: {url: 'https://m/7.mov', name: 'sh010.mov', content_type: 'video/quicktime'}};
+const v = {id: 7, code: 'sh010', image: 'https://i/7.jpg', filmstrip_image: null, entity: {name: 'sh010'}, updated_at: '2026-11-30T09:00:00Z',
+  sg_uploaded_movie: {id: 31, url: 'https://m/7.mov', name: 'sh010.mov', content_type: 'video/quicktime'}};
 console.log(JSON.stringify({
   sight: T.formFields(A, 'sight').map((f) => [f.name, f.type, f.part || '']),
   phone: T.formFields(A, 'phone').map((f) => f.name),
@@ -147,8 +147,9 @@ console.log(JSON.stringify({
                                        "sight-review:sg.project", "sight-review-sgthumbs", "https://sg-thumb.invalid/"])
         self.assertEqual(got["clean"], "https://studio.example")
         self.assertEqual(got["pic"], ["https://i/7.jpg", None])
-        self.assertEqual(got["media"], [{"url": "https://m/7.mov", "name": "sh010.mov", "type": "video/quicktime"},
-                                        {"url": "https://i/7.jpg", "name": "sh010.jpg", "type": "image/jpeg"}])
+        # mark: the upload's attachment id; the Version's picture has none (updated_at moves with any edit)
+        self.assertEqual(got["media"], [{"url": "https://m/7.mov", "name": "sh010.mov", "type": "video/quicktime", "mark": "31"},
+                                        {"url": "https://i/7.jpg", "name": "sh010.jpg", "type": "image/jpeg", "mark": ""}])
         self.assertEqual((got["sub"], got["note"]), ("sh010", ["as reviewer", ""]))
         self.assertTrue(got["hint"][0].startswith(" — the site may not answer"))
         self.assertEqual(got["hint"][1:], ["", ""])

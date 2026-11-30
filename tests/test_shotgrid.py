@@ -210,6 +210,13 @@ class SightPathTest(unittest.TestCase):
                 code = e.code
             self.assertEqual(code, want, headers)
 
+    def test_sg_local_first_in_the_browser(self):
+        if subprocess.run([NODE, "-e", "require('playwright')"], capture_output=True, cwd=ROOT / "tests").returncode:
+            self.skipTest("Playwright is not available")
+        r = subprocess.run([NODE, str(ROOT / "tests" / "sg_local_e2e.cjs"), f"http://127.0.0.1:{self.port}", self.site],
+                           capture_output=True, text=True, timeout=180, cwd=ROOT / "tests")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
     def test_sg_view_in_the_browser(self):
         if subprocess.run([NODE, "-e", "require('playwright')"], capture_output=True, cwd=ROOT / "tests").returncode:
             self.skipTest("Playwright is not available")
@@ -241,6 +248,93 @@ class SightPathTest(unittest.TestCase):
         self.assertEqual(a1["version"]["code"], "sh020_anim_v001")
         a3 = json.loads(urllib.request.urlopen(urllib.request.Request(base + "/api/sg/open/79", method="POST", headers={"X-Sight": "1"})).read())
         self.assertTrue(a3["asset"]["name"].endswith(".jpg"), "no uploaded movie: the Version's picture")
+
+    def test_local_copy_then_deleted_on_the_site(self):
+        base = f"http://127.0.0.1:{self.port}/api/trackers/shotgrid"
+        png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+
+        def fake(path, body):
+            req = urllib.request.Request(self.site + path, method="POST", data=json.dumps(body).encode())
+            return json.loads(urllib.request.urlopen(req).read())
+
+        def post(path):
+            req = urllib.request.Request(base + path, method="POST", headers={"X-Sight": "1"})
+            try:
+                r = urllib.request.urlopen(req)
+                return r.status, json.loads(r.read())
+            except urllib.error.HTTPError as e:
+                return e.code, json.loads(e.read() or b"{}")
+
+        fake("/__fake/add", {"type": "Version", "id": 90, "code": "sh090_v001", "project": {"type": "Project", "id": 70, "name": "Demo"},
+                             "sg_uploaded_movie": {**fake("/__fake/add", {"type": "Attachment", "filename": "x", "file": {"name": "sh090_v001.png", "base64": png, "type": "image/png"}})["this_file"], "name": "sh090_v001.png"}})
+        self.assertEqual(post("/local/90"), (200, {"asset": None}), "never opened: nothing cached, no tracker call")
+        st, o1 = post("/open/90")
+        self.assertEqual(st, 200)
+        self.assertTrue(o1["fresh"], "first open downloads")
+        st, o2 = post("/open/90")
+        self.assertFalse(o2["fresh"], "a reopen reuses the file")
+        st, loc = post("/local/90")
+        self.assertEqual(loc["asset"]["id"], o1["asset"]["id"], "the cached copy, found without the site")
+        f90 = Path(o1["asset"]["path"])
+        decoy = f90.with_name("comp__v90.v2__v77.png")   # another Version's file whose stem holds "__v90."
+        decoy.write_bytes(b"x")
+        decoy.with_name(decoy.name + ".sgsrc").write_text("m", encoding="utf-8")
+        os.utime(decoy, (time.time() + 60, time.time() + 60))
+        self.assertEqual(post("/local/90")[1]["asset"]["id"], o1["asset"]["id"], "a stem holding the tag is not this Version's")
+        st, chk = post("/open/90?check=1")
+        self.assertEqual(chk["asset"]["id"], o1["asset"]["id"], "check: the cached copy is current")
+        side = f90.with_name(f90.name + ".sgsrc")
+        mark = side.read_text(encoding="utf-8")
+        side.write_text("an older upload", encoding="utf-8")
+        mt = f90.stat().st_mtime
+        st, chk = post("/open/90?check=1")
+        self.assertEqual((st, chk.get("stale")), (200, True), "check: a newer upload is reported, not downloaded")
+        self.assertEqual(f90.stat().st_mtime, mt, "nothing replaced by a check")
+        side.write_text(mark, encoding="utf-8")
+        fake("/__fake/del", {"type": "Version", "id": 90})   # ShotGrid's Delete: retired (in the trash)
+        st, gone = post("/open/90")
+        self.assertEqual((st, gone.get("gone")), (404, True), "a Version deleted on the site says so")
+        self.assertIn("trash", gone["errors"][0]["title"], "found among the retired Versions (options[return_only]=retired)")
+        fake("/__fake/add", {"type": "Version", "id": 89, "code": "sh089_v001", "project": {"type": "Project", "id": 70, "name": "Demo"}})
+        fake("/__fake/del", {"type": "Version", "id": 89, "purge": True})
+        st, purged = post("/open/89?check=1")
+        self.assertEqual((st, purged.get("gone")), (404, True), "emptied from the trash: gone as well")
+        self.assertIn("no longer exists", purged["errors"][0]["title"])
+        from app.shotgrid import SgError, ShotGridService as Svc
+        svc = Svc(self.lib.root)
+        calls = []
+
+        def proxy_404(method, path, body=None):   # a 404 that is not ShotGrid's own JSON (a proxy's / gateway's page)
+            calls.append(path)
+            e = SgError(404, "ShotGrid answered 404")
+            e.site = False
+            raise e
+        svc.api = proxy_404
+        with self.assertRaises(SgError) as cm:
+            svc.fetch_media(90, check_only=True)
+        self.assertFalse(cm.exception.gone, "a 404 that is not ShotGrid's answer proves nothing")
+        self.assertEqual(len(calls), 1, "and asks nothing more")
+
+        def retired_refused(method, path, body=None):   # ShotGrid's 404, then a site refusing the option (400)
+            calls.append(path)
+            e = SgError(404 if "return_only" not in path else 400, "x")
+            e.site = True
+            raise e
+        svc.api = retired_refused
+        with self.assertRaises(SgError) as cm:
+            svc.fetch_media(90, check_only=True)
+        self.assertEqual((cm.exception.status, cm.exception.gone), (404, False), "unconfirmed: the first error stands")
+        st, nomedia = post("/open/79")
+        self.assertFalse(nomedia.get("gone"), "an existing Version is never gone")
+        st, f = post("/forget/90")
+        self.assertEqual(f["removed"], [o1["asset"]["id"]])
+        self.assertFalse(Path(o1["asset"]["path"]).exists(), "the cached file is deleted")
+        self.assertFalse(Path(o1["asset"]["path"] + ".sgsrc").exists(), "and its upload mark")
+        self.assertIsNone(self.lib.get_asset(o1["asset"]["id"]), "and its library entry")
+        self.assertTrue(decoy.exists(), "another Version's file stays")
+        decoy.with_name(decoy.name + ".sgsrc").unlink()
+        decoy.unlink()
+        self.assertEqual(post("/local/90"), (200, {"asset": None}))
 
     def test_tracker_ui_only_while_connected(self):
         # docs/PLAN-trackers.md stage 5a: the page starts with ShotGrid disconnected (no key), connects / disconnects live

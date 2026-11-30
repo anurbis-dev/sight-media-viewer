@@ -2,6 +2,216 @@
 
 Older entries moved out of RECENT.md; newest first. Append-only history.
 
+## 0.141.7 — 2026-11-26 — R0a block 3: stamps in every row write; undo stamped now for a merging store
+- **What:** every row write the annotator queues carries its stamps; Sight's server ignores them, so Sight behaves
+  the same. For a store that merges on the server (`store.mergesOnServer`, Coreline) an undo / redo of a note is
+  written stamped now, so the merge keeps it. Sight keeps today's undo (old stamps restored).
+- **Where:** `annotate.js`:
+  - `S.createdAt` (id → created_at: from the loaded rows, else the first write here; kept through `obOverlay` for a
+    create still queued); `rowBody` sends it;
+  - `obPut` sets the copy's `updated_at` = the entry's `at`; `obFields` sends it; a delete request carries `at`;
+  - `undoStamp` (from `applyStates`, only with `mergesOnServer`).
+
+  Tests: `tests/r0a_store_e2e.cjs` "stamps", "undo" and the queued-create case (fake host, both store kinds).
+  `docs/ARCHITECTURE.md` "Annotator store": stamps, `mergesOnServer`.
+- **Notes:**
+  - Sight's `Library.add_annotation` / `update_annotation` / `batch_update_annotations` read only
+    `_ANNOTATION_FIELDS`, which has no stamps. The golden geometry test already leaves stamps out. Each outbox entry
+    and keepalive request grows by about 50 bytes.
+  - Old outbox entries (no stamps) are still sent as they are. A merging store would take `now` for them; Coreline
+    has no old entries (its own queue prefix).
+  - `undoStamp` stamps each part by the rule `mergeRows` judges it by. Stamping only `edited_at` (the first cut) made
+    an undone Resolve or reply come back after the merge and let an old text overwrite a newer one. State entries
+    of the thread (`statusEvent`) are never tombstoned: one an undo drops is kept (so the history still shows it).
+  - `loadRows` must give ms numbers: a store that returns ISO dates would lose `created_at` (contract in
+    ARCHITECTURE).
+- **Review:** a fresh agent found no Sight regression. It found:
+  - (real, merging stores only) undo stamped only `edited_at`, so undoing a state change or a reply did nothing after
+    the merge and could overwrite a concurrent text edit. Fixed (`undoStamp`, with tests of Resolve, a reply, redo);
+  - (low) `created_at` given as a non-number is dropped. Documented (ms numbers);
+  - (low) `obOverlay` assumes the server's `updated_at`. Documented;
+  - test gaps: the overlay's `created_at`, redo. Added.
+
+  The same reviewer confirmed every fix and found nothing new that is wrong. Its leftovers, all for merging stores
+  only: the content compare used `JSON.stringify` (key order counted) — now `RC.same`; not done: after an undone
+  Resolve the thread still shows "Resolved" while the note is open (Sight's undo drops the entry; a "Reopened" entry
+  could be added), and a reply brought back by undo / redo shows "· edited".
+- **Suite** (Linux, SIGHT_REQUIRE_E2E=1): `test_r0_lightbox`, `_annotate`, `_review`, `_views` pass except R0Export's
+  PDF check (as on origin/master here, see 0.141.5); `test_r0a_store` passes (39 checks).
+
+## 0.141.6 — 2026-11-26 — R0a block 2: the write queue is keyed by the store
+- **What:** the annotator's durable write queue keeps its localStorage keys under the store's own prefix, so a
+  page of another host (Coreline: one prefix per host and user) never replays Sight's queue or another user's.
+  Sight keeps its keys: `sight-annot-outbox:v2:<window>`, plus the old v1 key. Behaviour of Sight is unchanged.
+- **Where:**
+  - `annotate.js`: `obStart(store)` from the first `createAnnotator` (the window key, adopting closed windows'
+    queues, the 1.5 s drain, `RC.setImageSource`); `OB.prefix` / `OB.legacy` / `OB.key` from `store.queue`.
+  - `sight-store.js`: `queue: {prefix: "sight-annot-outbox:v2:", legacy: ["sight-annot-outbox:v1"]}`.
+  - New `tests/r0a_host.html` (a host page that is not Sight, with a fake store that records every call),
+    `tests/r0a_store_e2e.cjs`, `tests/test_r0a_store.py`. Later R0a blocks add their checks there.
+  - `docs/ARCHITECTURE.md` "Annotator store": `queue`.
+- **Notes:**
+  - The page listeners (pagehide beacon, visibilitychange, pageshow, the 5 s / 60 s timers) stay registered at
+    import, guarded until a store started the queue. Do not move them into `obStart`: index.html's own pagehide
+    (settings, keepalive) would then run first and could take the page's keepalive budget before the beacon.
+  - A prefix must end with ":"; a key is adopted only when what follows the prefix holds no ":" (a window id), so
+    a longer prefix of another user (`…:u1:x:`) is never taken. Hosts encode the parts they put in a prefix.
+  - One store object per page: a second `createAnnotator` with another store throws (index.html passes one
+    `annotStore`). No `store.queue` = `annot-outbox:<store.kind>:`.
+  - Adopting other windows' keys now happens at the first `createAnnotator` (after index.html's settings fetch),
+    not at import; nothing is sent earlier than before.
+- **Review:** a fresh agent found no regression for Sight. It found:
+  - (medium) a prefix that begins another user's prefix would adopt that user's queue. Fixed (the ":" rule above,
+    with a test);
+  - (low) a second store with the same prefix was silently accepted. Fixed (identity check, with a test).
+
+  The same reviewer confirmed both fixes and found nothing new. It noted that window ids must never hold ":"
+  (random hex + `Date.now` hex today): the ":" rule depends on it.
+- **Suite** (Linux, SIGHT_REQUIRE_E2E=1): `test_r0_lightbox`, `_annotate`, `_review`, `_views`, `test_r0a_store` pass, except
+  R0Export's PDF check (fails the same way on origin/master here, see 0.141.5). `test_r0_review` re-run after the fixes.
+
+## 0.141.5 — 2026-11-26 — R0a block 1: the annotator talks to the server only through `host.store`
+- **What:** a refactor; Sight behaves the same. annotate.js has no `/api/…` URL, no `fetch()` of Sight's API, no
+  `localStorage` read of a setting and no `/static/` import left. It is the first block of R0a (docs/PLAN-coreline.md).
+- **Where:**
+  - new `app/static/sight-store.js` (`createSightStore({api})`): every call the annotator made, with the same URLs,
+    methods, headers and bodies: rows, review state, versions, fps (parsed from `/info` there), media URL,
+    playback conversion, shots, stored note previews, exports, import, the tracker link ▾, dictation.
+  - `annotate.js`:
+    - `host.store` is required;
+    - the queue sends through `OB.store.writeRow(req, extra)` (`obReq` now builds `{op, id, body}`);
+    - settings are read with `host.getSetting` (falls back to localStorage), the author comes from `host.author()`;
+    - imports are relative (`./keys.js`); also in `key-help.js` and `dictation.js`;
+    - trackers-core / shotgrid-core / dictation / video-playable are no longer imported here;
+    - optional store members, when missing, hide their control (exports, import, the mic, link ▾, versions).
+  - `index.html`: one `annotStore` and one `annotBase` (store, getSetting, putSetting, author) for all three
+    annotators; their `api` is gone.
+  - `docs/ARCHITECTURE.md`: "Annotator store" (the members and the queue's store contract).
+- **Notes:**
+  - One store per page: the write queue takes the first one and sets `RC.setImageSource(store.shotSrc)` (it was set at
+    module load). Adopted outbox writes still go out 1.5 s after the start (`obKick(1500)` on the first store).
+  - `getSetting` must stay a function declaration: S's initializer reads settings before the line it sits on.
+  - The pagehide beacon still calls `fetch(…, {keepalive: true})` synchronously inside the handler.
+  - The queue's error message is now `<op> <id>: <status>`; obDrain only tests its shape (an HTTP answer vs none).
+  - Not done here: the queue keyed per store, stamps in puts, "apply rows by id", CSS tokens (next R0a blocks).
+- **Review:** a fresh agent compared every replaced call with the old code. It found:
+  - (high) `getSetting` was a `const` declared after S's initializer, so every startup setting read hit the TDZ, was
+    swallowed by `readJSON`'s catch and returned the default (styles, stamp, panel state…), and the next style change
+    would have written the defaults back. The R0 settings test caught it too. Fixed (function declaration);
+  - (low) adopted writes went out at 0 ms instead of 1.5 s. Fixed.
+
+  The same reviewer confirmed both fixes and found nothing new.
+- **Suite** (Linux, SIGHT_REQUIRE_E2E=1, every test module): every R0 test passes except R0Export's PDF check, which
+  fails the same way on a clean origin/master here (the PDF build; `test_review_all.test_pdf_all` is the known twin).
+  Otherwise the known failures only: `test_pwa` ×4, `test_annot_tools.test_tools`, `test_review_page.test_cut_copy_paste`,
+  `test_sources.test_file_uri_to_path`. 2 skips by design (macOS / Windows launchers).
+
+## 0.141.4 — 2026-11-26 — R0-0 block 5: regression tests of the board, compare, sequence, exports, trackers and the look
+- **What:** the last block of the R0-0 safety net (docs/PLAN-coreline.md). No app code changed (only the version).
+  It is also the first R0 run on Windows: blocks 1–4 pass there too, after the two environmental fixes below.
+- **Where:** `tests/test_r0_views.py` runs four page scripts. Each script's header lists its checks:
+  - `r0_board_e2e.cjs`: the board's annotator (Shift+A, the button, Esc). A stroke and a note are board rows in world
+    units, drawn on a moved and zoomed camera, and the camera moves them. The item keys are held back while drawing;
+    with it off, plain A frames. Undo / redo, the notes button, the library split (Tab, ◧). Touch: a tap, a two-finger
+    pan + pinch, a finger stroke.
+  - `r0_compare_e2e.cjs`: compare from the selection (the button, K). Layouts 1–4, Swipe, Difference, ↑ / ↓, H, the
+    chips. A stroke and a note made in compare go to the selected file; the note keeps `data.compare`, and K in the
+    lightbox brings that session back. A card dropped from the split onto the lightbox joins the set (⧉ counts 2).
+    The sequence: bar, title, ← / →, ⏮ / ⏭, Shift+L, a click on the track. Touch: long press, the touch bar's Compare
+    and Play in sequence, the buttons.
+  - `r0_export_e2e.cjs`: from Export ▾, PDF, web page (opened in a browser), `.srev` (format, asset id and name,
+    author, rows, points in picture px) and Copy as text. An edited `.srev` imported back (a reply, a new note), then
+    again (nothing doubled). The ShotGrid link ▾ against `sg_fake_server.cjs`: the pick view, project, search, link,
+    Sync now ("1 sent", `data.sg`), Unlink. Touch.
+  - `r0_ui_e2e.cjs`: Interface Scale 0.75 / 1 / 1.75 (`--ui-k`), the bars' sizes and their placement on screen. The
+    Light theme, kept across a reload, then Graphite. A text snapshot, `tests/r0_ui_snapshot.json`, of the top bars,
+    the lightbox / video / sequence / compare bars, the annotator's bar, the review panel and every mode's `?` list.
+    Touch at 1.75×.
+- **Notes:**
+  - **Windows (environmental, tests only):**
+    - Playwright's own Chromium on Windows has no H.264, so every MP4 stayed black and blocks 1–4 failed at
+      `waitMedia`. `r0_lib.cjs` now launches Edge on win32 (`channel: "msedge"`, the browser Sight.py opens there);
+      `SIGHT_PW_CHANNEL` overrides it (`""` = Playwright's Chromium).
+    - `run_page` decoded node's output with the ANSI code page and crashed on some bytes; it now reads UTF-8.
+    - With both fixes, blocks 1–4 pass on Windows unchanged: no font or file-order differences showed.
+  - Tools on this machine: ffmpeg is `imageio_ffmpeg`'s binary (already in `~/.sight/runtime`), put on PATH as
+    `D:\AI_dev\.testbin\ffmpeg.exe`. The `playwright` npm package (1.56.1, matching the cached browsers) lives in
+    `D:\AI_dev\node_modules`, outside the repo; node finds it by walking up from `tests/`.
+  - R0Export patches `app.review.export_dir` to a temp folder and `app.server.reveal_paths` to a no-op, so nothing
+    lands in the real Downloads and no Explorer window opens. Class cleanups undo the patches and stop the fake ShotGrid
+    even if set-up fails.
+  - Pinned as they are, not bugs:
+    - a board opens with the library beside it (`canvasSplit` on);
+    - Stack with Swipe on (the default) is written `"swipe"` in a note's `compare`;
+    - the review panel is not zoomed by the Interface Scale (320 px at every scale);
+    - at 1.75× the annotator toolbar and the compare bar wrap onto more lines (only "at least scaled" is checked).
+  - The snapshot leaves out file names, times, the RAM figure and the dictation chip (it shows the browser's
+    language). Rewrite it with `SIGHT_R0_UPDATE_SNAPSHOT=1` only on purpose. R0e must leave it unchanged.
+  - The tracker link ▾ on Coreline is still covered by `cl_view_e2e`, and the SG ▾ show / hide by `trackers_e2e`. The
+    ZIP export is covered by `test_review_all`.
+  - Board touch: a tap on the annotate button right after a finger stroke brings no click. This is PLAN.md "Found by
+    the R0-0 regression tests" item 6, already known; the script waits 0.6 s.
+- **Review:** a fresh agent reviewed the block and ran four app-code mutations:
+  - compare's `noteExtra` returning null: caught;
+  - board rows in viewport px: caught only by the camera check;
+  - the `.srev` author dropped: not caught;
+  - plain A toggling the board annotator: not caught.
+
+  It found five problems, all fixed:
+  - the px checks were circular: page px came from the annotation layer's own transform. Now they come from the card
+    box, the compare `<img>` and the lightbox media box, and the board strokes are drawn on a moved and zoomed camera;
+  - the `.srev` author and asset id were not checked;
+  - "plain A frames" was not checked;
+  - the second import waited a fixed 1.5 s; it now waits for the `/api/review/import` response;
+  - R0Export could leak its patches and the fake ShotGrid if set-up failed.
+
+  The same reviewer re-ran the mutations and confirmed every fix. Each mutation is now caught by a named check: the viewport-px
+  board rows by the four world-units checks too.
+- **Suite** (Windows, SIGHT_REQUIRE_E2E=1, 182 tests, 5 skipped by design): every R0 test passes (blocks 1–5).
+  12 older tests fail. None is from this block, which changes no app code:
+  - the R0Export flake found by this run is fixed: the picture re-fits a moment after the panel shows, so the script
+    now waits 0.6 s of stillness before aiming;
+  - known before: `test_pwa` ×4, `test_annot_tools.test_tools`, `test_review_page.test_cut_copy_paste`;
+  - Windows-only, in older tests, environmental:
+    - `test_coreline.ConfigTest.test_store` expects POSIX mode 0o600 (NTFS gives 0o666);
+    - `test_review_page.test_two_clips`, `test_pwa.test_bundle` and `test_trackers.test_js_settings_form` read node's
+      output with the ANSI code page, so "—" / "·" arrive garbled (the same fix as `run_page`'s would do);
+    - `test_pwa.test_touch` and `test_export_extent.test_page` were not looked into.
+
+    These tests launch Playwright's own Chromium (no H.264 on Windows). `test_review_all.test_pdf_all` and
+    `test_sources` pass here.
+
+## 0.141.3 — 2026-11-26 — The drop-zone test reaches the real drag handler
+- **What:** `test_sources.DropFilesE2E` failed on a clean master with `dropKind is not defined` since 0.135.2. A stale
+  test, not an app bug: dropping files works. Only the test changed (and the version).
+- **Where:** `tests/drop_files_e2e.cjs`.
+- **Notes:**
+  - `dropKind()` lives in index.html's `<script type="module">`, so it is not on `window`. The app's own capture
+    `dragenter` / `dragover` handler (`onOsFileDrag`) calls it from the same module and works. The test called it
+    from `page.evaluate`, which cannot see module-scoped names.
+  - The test now dispatches fake drag events on `document.body`: a plain `Event` with `dataTransfer`, `clientX` and
+    `clientY` defined on it. It reads what the real handler did: `#srcDrop` hidden, `data-kind`, `data-hot`, and
+    `defaultPrevented`. It covers the same seven cases as before (octet-stream, empty type, image, a real file entry,
+    a folder entry, no items, a Sight-internal drag) and also pins the zone split (x 40 = library, x 900 = view) and
+    that the drag is accepted.
+  - Deliberately not done: exposing `dropKind` on `window` just for the test.
+  - A mutation that puts back the pre-0.135.2 rule (an entry-less item counts as a folder) fails the test.
+  - Checked by hand with Playwright on a temp library, using a real `DataTransfer` and `DragEvent`s. An untyped
+    `.mkv`, an octet-stream `.exr` and a `image/png` each got the overlay (kind `file`, zone by X). Each drop was
+    accepted and posted `/api/files/drop` with the matching `mode`.
+  - `test_sources.DropFoldersTest.test_file_uri_to_path` still fails on Linux: it expects a Windows path. It is
+    unrelated and was left as is.
+- **Review:** a fresh agent found no bugs. It ran seven mutations of the drag path and six were caught. The seventh,
+  `unknown` dropped from `dropKind`'s "file" condition, changes no behaviour because the `osFileDrag` fallback still
+  answers "file".
+  - It noted one gap: nothing pinned that the window listener is a capture one, so a child that stops `dragover`
+    cannot block the drop. Now covered by the `stopped` case: the probe is dispatched on a child that calls
+    `stopPropagation`. A non-capture `dragover` listener fails that case.
+
+  The same reviewer confirmed the fix and found nothing new.
+- **Suite:** `test_sources` passes apart from `test_file_uri_to_path`. Every R0 test passes with SIGHT_REQUIRE_E2E=1
+  (`test_r0_annotate`, `_lightbox`, `_review`, `_3d`). They need psd-tools and usd-core, installed here with pip.
+
 ## 0.141.2 — 2026-11-26 — R0-0 block 4: regression tests of the 3D viewer
 - **What:** the fourth block of the R0-0 safety net (docs/PLAN-coreline.md): the lightbox's 3D viewer as it is
   before R0c. No app code changed (only the version).

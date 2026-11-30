@@ -420,7 +420,8 @@
   replies and pictures written in Coreline in and sends the ones written here — the drawings themselves, not
   pictures of them; deletes travel too, and the later edit wins. A local file can be linked too: CL ▾ → pick the
   project and the Version. A Version whose original Coreline no longer keeps opens as its smaller web preview, which
-  cannot be synced (its pixels do not match the original's). Sight does not upload new Versions. Desktop only (not
+  cannot be synced (its pixels do not match the original's). A Version opened before opens at once from the cache,
+  with the notes locked until Coreline confirms it, as with ShotGrid (below). Sight does not upload new Versions. Desktop only (not
   the phone app). Details: `docs/CORELINE.md`.
 - **You (reviewer name, tracker logins)** — the round person button (your initials once you have a name) at the top
   of the sidebar, and the same button in the review panel's header: your reviewer name (stored with every note) and
@@ -436,7 +437,11 @@
   video's tile to play through its frames (on a touch screen: drag a finger sideways over its picture). Double-click
   a Version (Space, or *Open* in the inspector) to open it: its playable copy is downloaded into Sight's cache and
   opens in the preview with its review linked (*SG ▾ → Sync now*); ← / → in the preview step to the next Version
-  (downloading it). Settings → Trackers → ShotGrid → *Media cache limit* caps that cache (per site) (empty = Auto: as much as the disk
+  (downloading it). A Version opened before opens at once from the cache while Sight asks ShotGrid whether it still
+  exists and is the same upload ("Syncing with ShotGrid…"); until ShotGrid answers, the notes panel is locked and
+  drawing cannot be turned on. A newer upload replaces the copy and reopens. A Version deleted on ShotGrid (in its
+  trash, or emptied from it): the notes panel asks to *Delete local copy* or *Keep, unlinked* (the file stays as a plain local file, no longer linked
+  to ShotGrid). If ShotGrid cannot be reached, the panel stays locked with *Try again*. Settings → Trackers → ShotGrid → *Media cache limit* caps that cache (per site) (empty = Auto: as much as the disk
   holds, 2 GB kept free; the oldest opened go first) and *Clear cache* empties it. Any library row in the sidebar
   returns to the library.
 - **Filter** — the funnel next to the search box narrows what the grid shows by fields: *+ Condition* adds a row
@@ -466,7 +471,9 @@
   how many conditions apply; *Fields* picks what the tiles show, and a finger dragged sideways over a video's tile plays through its frames. Thumbnails
   are kept on the device and only downloaded again when the Version changes. Tap a Version: its review opens (one
   you already have is outlined), or its playable copy is downloaded, kept on the device and opened as a review that
-  is linked to the Version — *Export and more → ShotGrid… → Sync now* exchanges the notes.
+  is linked to the Version — *Export and more → ShotGrid… → Sync now* exchanges the notes. A Version whose copy is
+  kept on the device opens from there, with nothing downloaded; if ShotGrid has a newer upload of it, the app asks:
+  *Download it* (replaces the copy, the notes stay) or *Open the copy here*.
 - **Phone app (Sight Review)** — review pictures, videos and 3D models on a phone or tablet, offline, without
   Sight: open the app's link (GitHub Pages of this repository) in Safari → Share → *Add to Home
   Screen* (Android: *Install app*); it then starts like an app and works without network. Reviews

@@ -31,6 +31,12 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 
+# Windows: a redirected stdout (a pipe, a file, a background run) uses the ANSI code page (cp1251 on a Russian
+# system), which has no "→" — the benches died on their first result line. UTF-8 always, never a crash on a glyph.
+for _stream in (sys.stdout, sys.stderr):
+    if hasattr(_stream, "reconfigure"):
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+
 
 def free_port() -> int:
     with socket.socket() as s:
@@ -203,7 +209,9 @@ class CDP:
     def eval(self, expr: str, await_promise: bool = True):
         r = self.send("Runtime.evaluate", expression=expr, awaitPromise=await_promise, returnByValue=True)
         if "exceptionDetails" in r:
-            raise RuntimeError(r["exceptionDetails"].get("text"))
+            d = r["exceptionDetails"]
+            # "text" alone is just "Uncaught": the thrown error's own message is in exception.description.
+            raise RuntimeError(d.get("exception", {}).get("description") or d.get("text"))
         return r.get("result", {}).get("value")
 
 
@@ -223,7 +231,9 @@ class Browser:
             if time.time() > deadline:
                 raise TimeoutError("browser did not start")
             time.sleep(0.05)
-        self.port = int(port_file.read_text().split()[0])
+        port_line, *rest = port_file.read_text().split()
+        self.port = int(port_line)
+        self.ws_path = rest[0] if rest else None  # the browser target (/devtools/browser/<id>), for close()
 
     def page(self) -> CDP:
         targets = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{self.port}/json/list").read())
@@ -234,12 +244,37 @@ class Browser:
         return cdp
 
     def close(self) -> None:
-        self.proc.terminate()
+        # Not a bare terminate(): on Windows that ends the browser process only, and its renderer / GPU / utility
+        # children lived on holding the profile (2026-11-30: 201 msedge.exe and 4.6 GB of sight-bench-browser-*
+        # in %TEMP%). The browser is asked to quit (it takes its children along); if it does not, its process tree
+        # is killed by the handle's pid while the parent still lives (never by a command-line pattern, see above).
+        if self.ws_path:
+            c = None
+            try:
+                c = CDP(f"ws://127.0.0.1:{self.port}{self.ws_path}")
+                c.sock.settimeout(5)  # a hung browser must not hold close() for CDP's 60 s
+                c.send("Browser.close")
+            except Exception:
+                pass  # the browser drops the socket as it quits, often before it answers
+            finally:
+                if c:
+                    c.sock.close()
         try:
             self.proc.wait(timeout=10)
         except subprocess.TimeoutExpired:
+            if sys.platform == "win32":
+                subprocess.run(["taskkill", "/T", "/F", "/PID", str(self.proc.pid)], capture_output=True)
             self.proc.kill()
-        shutil.rmtree(self.profile, ignore_errors=True)
+            try:
+                self.proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                pass  # close() runs in the benches' finally: raising here would skip stopping Sight
+        # Children close their files a moment after the browser exits: retry instead of leaving the profile behind.
+        for _ in range(20):
+            shutil.rmtree(self.profile, ignore_errors=True)
+            if not os.path.exists(self.profile):
+                break
+            time.sleep(0.25)
 
 
 def wait_js(cdp: CDP, cond: str, timeout: float = 30.0) -> float:

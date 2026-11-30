@@ -228,7 +228,8 @@ export function setReviewLink(meta, key, entry){
 export function linkReview(meta, key, link){
   const cur = reviewLink(meta, key), A = adapterOf(TRK()?.split(key)?.kind);
   const same = !!(cur && A && String(A.linkId(cur.link)) === String(A.linkId(link)));
-  setReviewLink(meta, key, { link, state: same ? cur.state || {} : {} });
+  // (media: the upload the kept copy is — the tracker page's newer-upload check; another record starts without one)
+  setReviewLink(meta, key, Object.assign({ link, state: same ? cur.state || {} : {} }, same && cur.media ? { media: cur.media } : {}));
 }
 // The ⋯ menu's note for a tracker: the linked media entity's name, else what the item does.
 export function reviewLinkLabel(meta, t){
@@ -358,8 +359,12 @@ export async function trackerSync(ctx, t){
 // adapter) over the project's media entities, newest first, as a grid of thumbnails. Thumbnails are cached in Cache
 // Storage by record id + its "changed" stamp (a newer record replaces it), so the grid draws again without downloading.
 // A tap opens the record: its review on this device if there is one with the media kept, else its playable media (the
-// adapter's mediaSource) is downloaded and opened as a review linked to it.
-// ctx: {el, btn, toast, busy, sheet, reviews(): [meta], openReview(key), openFile(file, {key, link})}; t: the tracker
+// adapter's mediaSource) is downloaded and opened as a review linked to it. A kept copy is opened without asking the
+// tracker: the grid's record already says which upload is current (mediaSource's mark, kept in the link entry as
+// `media`); a newer one is offered for download, the kept copy otherwise opens.
+// ctx: {el, btn, toast, busy, sheet, ask({title, text, ok, cancel}) -> bool, reviews(): [meta], openReview(key, file),
+//      openFile(file, {key, link}), hasFile(key) -> bool (its media kept on the device), markMedia(file|null, trackerKey, mark, reviewKey)
+//      (the open review's link entry: the upload its file is)}; t: the tracker
 const PAGE = 60;
 function loadJson(k, ok){ try { const v = JSON.parse(localStorage.getItem(k) || "null"); return ok(v) ? v : null; } catch { return null; } }
 function saveJson(k, v){ try { localStorage.setItem(k, JSON.stringify(v)); } catch {} }
@@ -659,10 +664,31 @@ export function trackerBrowser(ctx, box, t){
   }
   async function open1(v){
     const m = linkedReview(v);
-    if (m && m.kept){ await ctx.openReview(m.key); return; }
     // a linked review of a still takes the record's picture when its upload is a movie (an uploaded still is kept)
     const src = A.mediaSource(v, { still: !!(m && m.asset && m.asset.kind === "image") });
     const name0 = A.recordName(v);
+    const had = m && (reviewLink(m, t.key) || {}).media, mark = src && src.mark;
+    // The review takes the download without "A different file?" when the user chose it: a newer upload (below), or
+    // the upload the review was last given (its kept copy forgotten on the device since).
+    let sure = !!(mark && had === mark);
+    // Its media kept on the device: opened from there. Asked of the store, not the list's `kept` flag (a meta written
+    // while the copy was being stored could have reset it: the copy is there, the tile would download it again).
+    if (m && await ctx.hasFile(m.key)){
+      const newer = !!(mark && had && had !== mark);
+      // (the sheet closed without an answer: nothing opens — `opening` is let go)
+      const want = newer ? await ctx.ask({ title: "A newer upload", ok: "Download it", cancel: "Open the copy here", dismissed: null,
+        text: `${A.name} has a newer upload of ${name0 || "this " + one} than the copy on this device. The notes stay with the review; drawings made on the old one may not fit the new one.` }) : false;
+      if (want === null) return;
+      if (!want){
+        await ctx.openReview(m.key);
+        // A copy kept before uploads were told apart: taken as the current upload — only when it is the tracker's file
+        // by its name (a review of a desktop original, linked by hand, is not: no mark, so never "newer" or "sure").
+        if (mark && !had && src && String(m.asset && m.asset.name || "").toLowerCase() === String(src.name).toLowerCase())
+          await ctx.markMedia(null, t.key, mark, m.key);
+        return;
+      }
+      sure = true;
+    }
     if (!src){ toast(`This ${one} has no media to play on the phone`, 4000); return; }
     const b = ctx.busy("Downloading " + (name0 || "the " + one) + "…");
     try {
@@ -672,8 +698,9 @@ export function trackerBrowser(ctx, box, t){
       const file = new File([blob], name, { type: blob.type || src.type });
       b.done();
       // the review this record already has (its media not on the device): that one, not a second empty one
-      if (m) await ctx.openReview(m.key, file);
+      if (m) await ctx.openReview(m.key, file, sure);
       else await ctx.openFile(file, { key: t.key, link: A.linkOf(host, v) });
+      if (src.mark) await ctx.markMedia(file, t.key, src.mark);   // (only when this file is the one the review opened with)
     } catch (e){ b.done(); toast(`Could not download the ${one}: ` + errText(e) + hint(e), 6000); }
   }
 

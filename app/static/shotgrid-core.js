@@ -684,13 +684,17 @@ var SightShotGrid = (function(){
     c = c || {};
     return createClient({ site: c.site, script: c.script, key: c.key, via: c.proxy ? proxyPrefix(c.proxy) : "" });
   }
-  // the uploaded movie when it is one (a still is wanted: the Version's picture instead), else the picture
+  // the uploaded movie when it is one (a still is wanted: the Version's picture instead), else the picture.
+  // mark: which upload it is — the uploaded movie's attachment id ("" without one, and for the Version's picture: its
+  // updated_at changes with any edit of the Version, and its link is signed anew on every read). A copy kept with another
+  // mark is an older upload; "" is never compared (Sight's own cache, app/shotgrid.py fetch_media, falls back to
+  // updated_at: a silent re-download there, a question here).
   function mediaSource(v, o){
     var up = v.sg_uploaded_movie && typeof v.sg_uploaded_movie === "object" ? v.sg_uploaded_movie : null;
     var upVideo = up && (/^video\//.test(up.content_type || "") || /\.(mov|mp4|m4v|webm|mkv|avi)$/i.test(up.name || ""));
     var mov = up && !(o && o.still && upVideo) ? up : null;
-    if (mov && mov.url) return { url: mov.url, name: mov.name || (v.code + ".mp4"), type: mov.content_type || "video/mp4" };
-    return typeof v.image === "string" && v.image ? { url: v.image, name: (v.code || "version") + ".jpg", type: "image/jpeg" } : null;
+    if (mov && mov.url) return { url: mov.url, name: mov.name || (v.code + ".mp4"), type: mov.content_type || "video/mp4", mark: mov.id != null && mov.id !== "" ? String(mov.id) : "" };
+    return typeof v.image === "string" && v.image ? { url: v.image, name: (v.code || "version") + ".jpg", type: "image/jpeg", mark: "" } : null;
   }
   // The phone's names for its ShotGrid settings and caches (kept from before the adapter: nothing to migrate).
   var PHONE_KEYS = { connection: "sight-review:sg", filter: "sight-review:sgfilter", fields: "sight-review:sgfields", where: "sight-review:sgwhere",

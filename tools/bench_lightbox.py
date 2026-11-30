@@ -19,6 +19,7 @@ machines.
 from __future__ import annotations
 
 import argparse
+import json
 import shutil
 import subprocess
 import sys
@@ -66,8 +67,37 @@ NAME = "document.querySelector('.light .light-bar .t')?.textContent"
 
 
 def card_center(page, aid: str):
-    return page.eval(f"""(() => {{ const c = document.querySelector('.card[data-id="{aid}"]'); c.scrollIntoView({{block: 'center'}});
-      const r = c.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }})()""", await_promise=False)
+    # The grid is virtualised: after the opens, steps and scrollIntoView calls before this one, a tile picked from the
+    # first screen may be out of the rendered window (no element at all). Every picked tile is on the first screen, so
+    # scrolling back to the top brings it back.
+    return page.eval(f"""(async () => {{
+      const q = () => document.querySelector('.card[data-id="{aid}"]');
+      const frame = () => new Promise((ok) => requestAnimationFrame(ok));
+      if (!q()){{ document.querySelector('.grid').scrollTop = 0; await frame(); await frame(); }}
+      const c = q();
+      if (!c) throw new Error("tile {aid} is not on the grid");
+      c.scrollIntoView({{block: 'center'}});
+      const r = c.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }})()""")
+
+
+def full_screen_lightbox(home: Path) -> None:
+    """Turns "the library beside the lightbox" (Tab, state.lightSplit) off in a copied home. With it on, keys go to the
+    pane under the cursor and the double-click leaves the cursor over the narrowed grid: Esc cleared the library's
+    selection instead of closing the lightbox, and the timings would mix both layouts."""
+    f = home / "settings.json"
+    if not f.exists():
+        return
+    try:  # as tolerant as Sight itself: a malformed file just leaves the layout alone
+        s = json.loads(f.read_text(encoding="utf-8"))
+        raw = s["ui"]["sight.layout"]
+        layout = json.loads(raw)
+    except (ValueError, KeyError, TypeError):
+        return
+    if isinstance(layout, dict) and layout.get("lightSplit"):
+        layout["lightSplit"] = False
+        s["ui"]["sight.layout"] = json.dumps(layout)
+        f.write_text(json.dumps(s), encoding="utf-8")
+        print("(the library beside the lightbox is on in this home: measured with it off)")
 
 
 def video_frame_promise(page) -> None:
@@ -129,6 +159,7 @@ def main() -> None:
             "frame step", "close")
     res: dict[str, list[float]] = {k: [] for k in keys}
     with B.isolated_home(args.home) as home:
+        full_screen_lightbox(home)
         proc, base, _ = B.start_sight(home, args.exe)
         browser = None
         try:

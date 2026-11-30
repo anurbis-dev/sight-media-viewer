@@ -2417,9 +2417,14 @@ class Library:
             else:
                 gone.append(r["id"])
         self.executemany("UPDATE assets SET status='ready' WHERE id=?", revived)
-        self.executemany("DELETE FROM collection_assets WHERE asset_id=?", [(a,) for a in gone])
-        self.executemany("DELETE FROM assets WHERE id=?", [(a,) for a in gone])
-        for aid in gone:
+        self.drop_entries(gone)
+        return {"removed": len(gone), "revived": len(revived), "moved": moved, "skipped": skipped, "ids": gone}
+
+    def drop_entries(self, ids: list[str]) -> None:
+        """Index entries (and their thumbnails) removed; the files and the annotations rows are not touched."""
+        self.executemany("DELETE FROM collection_assets WHERE asset_id=?", [(a,) for a in ids])
+        self.executemany("DELETE FROM assets WHERE id=?", [(a,) for a in ids])
+        for aid in ids:
             self._forget_thumb(aid)
             for p in (
                 self.thumbs / f"{aid}.jpg", self.thumbs / f"{aid}.png",
@@ -2432,7 +2437,6 @@ class Library:
                     p.unlink(missing_ok=True)
                 except OSError:
                     pass
-        return {"removed": len(gone), "revived": len(revived), "moved": moved, "skipped": skipped, "ids": gone}
 
     def scan_source(self, sid: str) -> None:
         rows = self.query("SELECT path FROM sources WHERE id=?", (sid,))

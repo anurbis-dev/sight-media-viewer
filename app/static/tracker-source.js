@@ -341,6 +341,19 @@ export function createTrackerSource(opts){
       if (!snap) return Promise.resolve({ items: [], more: false, page: 0 });
       return enqueueKey(snap.k, () => syncSnap(snap));
     },
+    // A record the tracker said is deleted, out of this view now (a "changed since" read sees a deletion only where
+    // the site reports retired rows).
+    drop(a){
+      const snap = viewSnap();
+      if (!snap) return Promise.resolve(null);
+      return enqueueKey(snap.k, async () => {
+        const v = await loadView(snap);
+        if (!v) return null;
+        const idOf = (r) => A.recordId(r), stampOf = (r) => String(A.recordStamp(r) || ""), timeOf = (r) => A.recordTime(r) || 0;
+        const next = applyDelta(v, { upserts: [], removed: [idOf(a.trk)] }, idOf, stampOf, timeOf);
+        return asItems(next.changed ? viewPut(snap.k, next) : v);
+      });
+    },
     // The following page, stored with the ones already shown. Nothing already stored is asked for again.
     more(){
       const snap = viewSnap();
@@ -409,11 +422,13 @@ export function createTrackerSource(opts){
       host.addEventListener("pointerup", end); host.addEventListener("pointercancel", end);
     },
     // Opens a record: {asset, record} once its media is a library file and its review is linked (to this tracker).
-    async open1(a){
+    // check: confirm the cached copy only — {stale: true} when a download is needed (nothing downloaded yet).
+    async open1(a, check){
       const id = A.recordId(a.trk);
-      const r = await fetch(`${base}/open/${encodeURIComponent(id)}`, { method: "POST", headers: { "X-Sight": "1" } });
+      const r = await fetch(`${base}/open/${encodeURIComponent(id)}${check ? "?check=1" : ""}`, { method: "POST", headers: { "X-Sight": "1" } });
       const j = await r.json().catch(() => null);
-      if (!r.ok) throw new Error(j?.errors?.[0]?.title || `HTTP ${r.status}`);
+      if (!r.ok) throw Object.assign(new Error(j?.errors?.[0]?.title || `HTTP ${r.status}`), { gone: !!j?.gone });
+      if (j.stale) return { stale: true };
       const rec = j.record || j.version;
       const link = A.linkOf(A.siteHost(T.site), rec);   // (the same host as the review panel's links: no re-link, no lost sync state)
       const cur = await (await fetch(`${base}/link/${encodeURIComponent(j.asset.id)}`)).json().catch(() => null);
@@ -421,7 +436,23 @@ export function createTrackerSource(opts){
       if (!cur?.link || String(A.linkId(cur.link)) !== String(id) || cur.link.site !== link.site){
         await fetch(`${base}/link/${encodeURIComponent(j.asset.id)}`, { method: "PUT", headers: { "content-type": "application/json", "X-Sight": "1" }, body: JSON.stringify({ link }) });
       }
-      return { asset: j.asset, record: rec };
+      return { asset: j.asset, record: rec, fresh: !!j.fresh };
+    },
+    // The file an earlier open left in the media cache (no tracker call), or null.
+    async local1(a){
+      const r = await fetch(`${base}/local/${encodeURIComponent(A.recordId(a.trk))}`, { method: "POST", headers: { "X-Sight": "1" } });
+      return r.ok ? (await r.json().catch(() => null))?.asset || null : null;
+    },
+    // A file's link to this tracker dropped (a record deleted there whose local copy is kept).
+    async unlink1(assetId){
+      const r = await fetch(`${base}/link/${encodeURIComponent(assetId)}`, { method: "DELETE", headers: { "X-Sight": "1" } });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    },
+    // A record deleted on the tracker: its cached file, library entry and link go.
+    async forget1(a){
+      const r = await fetch(`${base}/forget/${encodeURIComponent(A.recordId(a.trk))}`, { method: "POST", headers: { "X-Sight": "1" } });
+      const j = await r.json().catch(() => null);
+      if (!r.ok) throw new Error(j?.errors?.[0]?.title || `HTTP ${r.status}`);
     },
   };
 

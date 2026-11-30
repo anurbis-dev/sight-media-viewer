@@ -31,7 +31,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-from .trackers import TrackerError, _canon_hostname, canonical_hostname, host_of, tracker_key
+from .trackers import TrackerError, _canon_hostname, canonical_hostname, host_of, newest_marked, replace_retry, tracker_key
 
 TIMEOUT_S = 120
 MAX_BODY = 512 * 1048576
@@ -355,8 +355,11 @@ class ShotGridService:
         except ValueError:
             j = {}
         if status >= 400:
-            err = (j.get("errors") or [{}])[0] if isinstance(j, dict) else {}
-            raise SgError(status if status < 500 else 502, err.get("title") or f"ShotGrid answered {status}")
+            errs = j.get("errors") if isinstance(j, dict) else None
+            err = errs[0] if isinstance(errs, list) and errs and isinstance(errs[0], dict) else {}
+            e = SgError(status if status < 500 else 502, err.get("title") or f"ShotGrid answered {status}")
+            e.site = bool(err)   # ShotGrid's own JSON error (its "errors" list), not a proxy's / gateway's page
+            raise e
         return j
 
     def version(self, vid: int, fields: list[str]) -> dict:
@@ -481,13 +484,19 @@ class ShotGridService:
         if not ok():
             raise SgError(507, "Not enough room for this Version's media (ShotGrid cache limit or free disk space)")
 
-    def fetch_media(self, vid: int, root: Path | None = None, can_open=None) -> tuple[Path, dict]:
+    def fetch_media(self, vid: int, root: Path | None = None, can_open=None, check_only: bool = False) -> tuple[Path | None, dict]:
         """Downloads a Version's web proxy (uploaded movie, else its picture) into the media cache (`root`: the cache
         source's own path as the library spells it); reuses the file there while it is the same upload. `can_open(name)`
-        refuses a type Sight cannot open before anything is downloaded. Returns (path, version record)."""
+        refuses a type Sight cannot open before anything is downloaded. Returns (path, version record); check_only:
+        (None, record) instead of a download (the page first lets go of a copy it shows: Windows cannot replace it)."""
         fields = ["code", "project", "entity", "sg_task", "sg_first_frame", "frame_range", "sg_status_list",
                   "sg_uploaded_movie", "image", "updated_at"]
-        v = self.version(vid, fields)
+        try:
+            v = self.version(vid, fields)
+        except SgError as e:
+            if e.status == 404 and getattr(e, "site", False):
+                self._raise_if_gone(vid)
+            raise
         up = v.get("sg_uploaded_movie")
         if isinstance(up, dict) and up.get("url"):
             url, name = up["url"], up.get("name") or f"{v.get('code') or vid}.mp4"
@@ -516,10 +525,50 @@ class ShotGridService:
             st = path.stat()
             os.utime(path, (time.time(), st.st_mtime))   # last opened (atime): kept longest; mtime as is (no re-thumbnail)
             return path, v
+        if check_only:
+            return None, v
         d.mkdir(parents=True, exist_ok=True)
         self._stream_to(url, path)
         side.write_text(mark, encoding="utf-8")
         return path, v
+
+    def _raise_if_gone(self, vid: int) -> None:
+        """After ShotGrid's own 404 on a Version: SgError(gone=True) when it was deleted there, else returns.
+        Deleting on ShotGrid retires the record (its trash; it can be revived). A read asks for active records only
+        (REST `options[return_only]`, default "active"), so a retired Version answers 404 "Record does not exist" —
+        the same as an id that never was. The same read with `return_only=retired` tells them apart: 200 = deleted
+        (in the trash). A second 404 from ShotGrid = not there at all (emptied from the trash): gone as well. Any other
+        answer (a site that refuses the option, no access, a proxy's page) proves nothing: the first error stands."""
+        try:
+            d = self.api("GET", f"/entity/versions/{int(vid)}?fields=id&options[return_only]=retired").get("data") or {}
+        except SgError as e:
+            if e.status == 404 and getattr(e, "site", False):
+                raise SgError(404, "This Version no longer exists on ShotGrid", gone=True) from None
+            return
+        if str(d.get("id")) == str(int(vid)):
+            raise SgError(404, "This Version was deleted on ShotGrid (it is in the site's trash)", gone=True) from None
+
+    def _cached(self, vid: int, root: Path | None) -> list[Path]:
+        d = (root or self.media_dir()) / self._host_dir("x").name
+        own = re.compile(rf".*__v{int(vid)}\.[^.]+", re.S)   # the tag ends the name (a stem may hold "__v5." itself)
+        try:
+            return [p for p in d.glob(f"*__v{int(vid)}.*") if own.fullmatch(p.name) and p.is_file()]
+        except OSError:
+            return []
+
+    def cached_media(self, vid: int, root: Path | None = None) -> Path | None:
+        return newest_marked(self._cached(vid, root), ".sgsrc")
+
+    def forget_media(self, vid: int, root: Path | None = None) -> list[Path]:
+        out = []
+        for p in self._cached(vid, root):
+            for q in (p, p.with_name(p.name + ".sgsrc")):
+                try:
+                    q.unlink()
+                    out.append(q)
+                except FileNotFoundError:
+                    pass
+        return out
 
     def _stream_to(self, url: str, path: Path) -> None:
         """Streams a download to `path` (via .part), making room for its announced size first and as it grows.
@@ -558,7 +607,7 @@ class ShotGridService:
                         got += len(chunk)
                         if not size and got % (256 * 1048576) < 1048576:
                             self.make_room(256 * 1048576, keep=tmp)   # (.part counts in `used` already)
-            os.replace(tmp, path)
+            replace_retry(tmp, path)
         except (urllib.error.URLError, http.client.HTTPException, TimeoutError, OSError) as e:
             raise SgError(502, f"download failed ({type(e).__name__})") from None
         finally:

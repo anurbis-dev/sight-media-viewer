@@ -334,10 +334,14 @@ def os_manager_selected_paths() -> list[str]:
 
     try:
         if sys.platform == "win32":
+            # Shell.Windows() lists Explorer windows only, not the desktop: a file dragged off the
+            # desktop is found through FindWindowSW(SWC_DESKTOP=8, SWFO_NEEDDISPATCH=1).
             ps = (
                 "[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); "
-                "$sh = New-Object -ComObject Shell.Application; $paths = @(); "
-                "foreach ($w in @($sh.Windows())) { "
+                "$sh = New-Object -ComObject Shell.Application; $paths = @(); $ws = $sh.Windows(); "
+                "$views = @(@($ws) | ForEach-Object { $_ }); "
+                "try { $hw = 0; $dt = $ws.FindWindowSW(0, $null, 8, [ref]$hw, 1); if ($dt) { $views += $dt } } catch {} "
+                "foreach ($w in $views) { "
                 "  try { $doc = $w.Document; if ($null -eq $doc) { continue }; "
                 "    foreach ($i in @($doc.SelectedItems())) { "
                 "      $p = [string]$i.Path; if ($p) { $paths += $p } "
@@ -2138,18 +2142,74 @@ def build_app(lib: Library, settings: SettingsStore | None = None, dev: bool = F
         except TrackerError as e:
             return _trk_err(e)
         src = await asyncio.to_thread(_cache_source, a)
+        had = await asyncio.to_thread(a.cached_media, ident, Path(src["path"]))
         try:
-            path, v = await asyncio.to_thread(a.fetch_media, ident, Path(src["path"]), lambda n: bool(kind_of(n)))
-        except TrackerError as e:
-            return _trk_err(e)
+            had_mt = had.stat().st_mtime if had else None
+        except OSError:
+            had = had_mt = None
+        # ?check=1: only confirm the cached copy; {stale: true} instead of a download, so the page can let go of the
+        # copy it shows first (Windows cannot replace a file the server is still streaming)
+        check = _flag(request, "check")
+        try:
+            path, v = await asyncio.to_thread(a.fetch_media, ident, Path(src["path"]), lambda n: bool(kind_of(n)), check)
+        except TrackerError as e:   # gone: the entity was deleted on the tracker (the page offers to drop its copy)
+            return JSONResponse({"errors": [{"title": str(e)}], "gone": e.gone}, status_code=e.status)
         except (OSError, ValueError) as e:
             return JSONResponse({"errors": [{"title": f"Could not save the media ({type(e).__name__})"}]}, status_code=500)
+        if path is None:
+            return JSONResponse({"stale": True, "version": v, "record": v})
         kind_ = kind_of(str(path))
         await asyncio.to_thread(lib._touch_one, src["id"], str(path), kind_)
         got = lib.get_asset(asset_id(str(path)))
         if not got:
             return JSONResponse({"errors": [{"title": "The downloaded media could not be added to the library"}]}, status_code=500)
-        return JSONResponse({"asset": got, "version": v, "record": v})
+        # fresh: downloaded by this call, not the cached copy as it was (a reuse keeps the mtime: only atime moves)
+        fresh = had is None or normpath(had) != normpath(path) or path.stat().st_mtime != had_mt
+        return JSONResponse({"asset": got, "version": v, "record": v, "fresh": fresh})
+
+    # The file an earlier open left in the media cache, without asking the tracker: the page shows it at once while
+    # …/open checks that it is still current (and that the media entity still exists).
+    async def trk_local(kind: str, mid: str, request: Request) -> JSONResponse:
+        a = _adapter(kind)
+        _sg_guard(request)
+        from .library import asset_id, kind_of
+        try:
+            ident = a.parse_media_id(mid)
+        except TrackerError as e:
+            return _trk_err(e)
+        src = await asyncio.to_thread(_cache_source, a)
+        path = await asyncio.to_thread(a.cached_media, ident, Path(src["path"]))
+        kind_ = kind_of(str(path)) if path else ""
+        if not kind_:
+            return JSONResponse({"asset": None}, headers={"Cache-Control": "no-store"})
+        await asyncio.to_thread(lib._touch_one, src["id"], str(path), kind_)
+        return JSONResponse({"asset": lib.get_asset(asset_id(str(path)))}, headers={"Cache-Control": "no-store"})
+
+    # A media entity deleted on the tracker: its cached file, upload mark, library entry and link go (the user chose
+    # so; the annotations rows stay, as with any file removed from the library).
+    async def trk_forget(kind: str, mid: str, request: Request) -> JSONResponse:
+        a = _adapter(kind)
+        _sg_guard(request)
+        from .library import asset_id, kind_of
+        try:
+            ident = a.parse_media_id(mid)
+        except TrackerError as e:
+            return _trk_err(e)
+        src = await asyncio.to_thread(_cache_source, a)
+        try:
+            gone = await asyncio.to_thread(a.forget_media, ident, Path(src["path"]))
+        except OSError as e:
+            return JSONResponse({"errors": [{"title": f"Could not delete the local copy ({type(e).__name__})"}]}, status_code=500)
+        key = tracker_key(a.kind, a.site())
+        media = [asset_id(str(p)) for p in gone if kind_of(str(p))]   # (not the upload marks)
+        if key:
+            for aid in media:   # (a link outlives an index entry already purged: dropped either way)
+                lib.drop_tracker_link(aid, key)
+        ids = [aid for aid in media if lib.get_asset(aid)]
+        await asyncio.to_thread(lib.drop_entries, ids)
+        if ids:
+            lib.bus.publish({"type": "batch", "n": len(ids), "source": src["id"]})
+        return JSONResponse({"ok": True, "removed": ids})
 
     def _idle_kind(ref: str) -> str:
         if ":" in ref or trk.get(ref) is None:
@@ -2245,6 +2305,14 @@ def build_app(lib: Library, settings: SettingsStore | None = None, dev: bool = F
     @app.post("/api/trackers/{kind}/open/{mid}")
     async def r_trk_open(kind: str, mid: str, request: Request) -> JSONResponse:
         return await trk_open(kind, mid, request)
+
+    @app.post("/api/trackers/{kind}/local/{mid}")
+    async def r_trk_local(kind: str, mid: str, request: Request) -> JSONResponse:
+        return await trk_local(kind, mid, request)
+
+    @app.post("/api/trackers/{kind}/forget/{mid}")
+    async def r_trk_forget(kind: str, mid: str, request: Request) -> JSONResponse:
+        return await trk_forget(kind, mid, request)
 
     @app.get("/api/trackers/{kind}/cache")
     def r_trk_cache(kind: str, request: Request) -> JSONResponse:

@@ -26,7 +26,13 @@ in app/coreline.py the second):
     picture(media_id: str, kind: str, stamp: str) -> (Path, content type) | None
                                              a media entity's thumbnail ("image") / filmstrip, cached on disk
     fetch_media(media_id: str, root: Path, can_open) -> (Path, record dict)
-                                             download a media entity's viewable file into the media cache
+                                             download a media entity's viewable file into the media cache;
+                                             TrackerError(gone=True) when the entity was deleted on the tracker
+    cached_media(media_id, root: Path) -> Path | None
+                                             the file an earlier fetch_media left in the cache, without asking the
+                                             tracker (the page shows it while fetch_media checks it is current)
+    forget_media(media_id, root: Path) -> list[Path]
+                                             delete that cached file (and its upload mark): the paths removed
     media_dir() -> Path                      the kind's media cache folder (a library source the sidebar hides; one for
                                              every site of the kind)
     cache_dir() -> Path                      this site's folder inside it (its downloads, size, limit, Clear cache)
@@ -46,8 +52,10 @@ Standard library only.
 from __future__ import annotations
 
 import ipaddress
+import os
 import re
 import threading
+import time
 import urllib.parse
 from pathlib import Path
 
@@ -55,9 +63,37 @@ KIND_RE = re.compile(r"[a-z][a-z0-9_-]{0,31}")
 
 
 class TrackerError(Exception):
-    def __init__(self, status: int, detail: str) -> None:
+    # gone: the media entity itself no longer exists on the tracker (deleted there), not just its media
+    def __init__(self, status: int, detail: str, gone: bool = False) -> None:
         super().__init__(detail)
         self.status = status
+        self.gone = gone
+
+
+def replace_retry(tmp: Path, path: Path, tries: int = 8, wait: float = 0.25) -> None:
+    """os.replace, retried a moment on PermissionError: on Windows a reader still streaming the old file (the page
+    has just let go of it, a thumbnailer) blocks the replace until it closes."""
+    for k in range(tries):
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError:
+            if k == tries - 1:
+                raise
+            time.sleep(wait)
+
+
+def newest_marked(paths: list[Path], side: str) -> Path | None:
+    """The newest non-empty cached file that has its upload mark (`<file><side>`); files vanishing meanwhile skipped."""
+    best, best_mt = None, -1.0
+    for p in paths:
+        try:
+            st = p.stat()
+            if st.st_size and p.with_name(p.name + side).exists() and st.st_mtime > best_mt:
+                best, best_mt = p, st.st_mtime
+        except OSError:
+            pass
+    return best
 
 
 _SCHEME = re.compile(r"[a-z][a-z0-9+.-]*://", re.I)

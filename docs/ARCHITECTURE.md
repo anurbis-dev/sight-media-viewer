@@ -53,6 +53,16 @@ app/static/viewers/      the viewer modules (PLAN-coreline decision 8): viewer.j
                          lightbox through host.ctl() (Sight: `light`, read at call time) and hands itself to
                          annotate.js `bind(viewer)`. Doc box: the decoded element's size (Sight); a host that plays a
                          scaled rendition passes `opts.docSize` (native px) and the element is scaled into it.
+                         model3d.js (R0c) = the 3D viewer: `createModel3d(host)` → mountModel3d, boot3d / dispose3d,
+                         the loaders (loadModel, the parsed-model RAM cache, USD, the .usdz → GLB conversion, splat
+                         sniffing, companions), the light / floor / soft- and sky-shadow rig, shading, explode,
+                         animation, the fly camera rig with saved views and turns, bind3dZoom, the annotator binding
+                         (`annot.bind({kind: "model3d", …})` → bind3d). index.html keeps `model3dHost` (hooks into the
+                         lightbox's chrome and getter / setter properties over its 3D globals: v3dCam, v3dInspect,
+                         v3dAnim, onV3DRotate, onV3DEnvPresetChange, onV3DEnvFile; the list is at the top of
+                         model3d.js), the model inspector, the 3D settings panel, the 3D keys and the thumbnails.
+                         Server calls go through the store's `model` namespace; three.js / Spark only through bare
+                         specifiers (the page's import map), the DRACO decoder through `import.meta.resolve`.
 app/static/cursors.js    one cursor system for view gestures (setCursor / during / zoomCursor, ROTATE_CURSOR, --cur-rot)
                          — see "Cursors" under Frontend conventions
 app/static/keys.js       keyboard-shortcut helpers (hotkey / runHotkeys) — see rule below
@@ -96,7 +106,7 @@ build_app_macos.sh       macOS build (dist/Sight.app); on Linux the same script 
 - CSS gotcha: a plain `.foo { display:flex }` beats the UA `[hidden]` rule by source order; write
   `.foo:not([hidden]) { display:flex }` (canvas.js injects its own `<style>` this way).
 - Reused controls: right-drag / wheel zoom formula and `zoomAxis/zoomSpeed/zoomInvert` theme settings
-  (one setting for every zoom: lightbox, canvas, text, 3D via `bind3dZoom` in index.html — OrbitControls'
+  (one setting for every zoom: lightbox, canvas, text, 3D via `bind3dZoom` in viewers/model3d.js — OrbitControls'
   own dolly is off there — and version compare via `getZoomSettings`; `review-draw.js` / mobile keep their own),
   (lightbox = canvas), marquee modes via `combineSelection` (plain = replace, Ctrl = toggle,
   Ctrl+Shift = add), `markSmallSrc`/`syncPixelation` (nearest-neighbour for small sources),
@@ -220,7 +230,7 @@ build_app_macos.sh       macOS build (dist/Sight.app); on Linux the same script 
   (`_stage_animated`: what the loader makes clips of — a suffixed `xformOp:transform:*` counts only in a binary
   root layer, since the loader's text parser gives it no clip), remembered by `thumbs/usdz/<aid>.anim` (mtime-fresh,
   cleaned like the cached `.glb`; `USDZ_CONVERTER_VERSION` 3). `cloneModel` copies a USD root's `skeleton`.
-- Lightbox 3D fly (`makeCameraRig` in index.html, meshes and splats): WASD move on the camera's view axes (`getWorldDirection` and matrix column 0), Q down / E up on world Y, one normalised wish. Velocity eases toward that wish and back to zero (tau 0.18 s); it is cleared on dispose and when the rig jumps (frame, recall, turn), not on keyup. Shift multiplies the wish by `FINE` (body class `k-shift`). The loop skips only when velocity is ~0 and no fly key is held. Fly is ignored while annotating, in a text field, or with Ctrl/Alt/Cmd.
+- Lightbox 3D fly (`makeCameraRig` in viewers/model3d.js, meshes and splats): WASD move on the camera's view axes (`getWorldDirection` and matrix column 0), Q down / E up on world Y, one normalised wish. Velocity eases toward that wish and back to zero (tau 0.18 s); it is cleared on dispose and when the rig jumps (frame, recall, turn), not on keyup. Shift multiplies the wish by `FINE` (body class `k-shift`). The loop skips only when velocity is ~0 and no fly key is held. Fly is ignored while annotating, in a text field, or with Ctrl/Alt/Cmd.
 - Lightbox guides (`app/static/guides.js`, picture / video / PSD only): overlay in image pixels via `attachViewer` geom (`light.guideGeom`, including `turn`). Modes grid / 1 / 2 / 3 (the menu shows one Perspective item plus a 1/2/3 count, `rec.np`; the stored mode string is still "1"/"2"/"3", so 0.138 entries load). Points 1 and 2 share one horizon y (`pointsFor` evens out old entries to their mean; only a small diamond tab `.gd-hit[data-k=hz]` between points 1 and 2 drags it — the line itself takes no presses, so strokes / pans across it go through; none in 1-point); point 3 is kept ≥ 5 % of the height off it (`keepOffHorizon`). Stored as `sight.guides` through `putSetting` (one object, per asset id, capped at 400). Hidden for 3D. A press on `.gd-hit` / `.gd-edit` is `passThrough` for the lightbox annotator. Grid rulers are drawn outside the picture's top / left edges (`rulerFrames`: band offset along the outward normal, clamped so it stays in `.view`; span from min(0, guides) to max(size, guides), cut to the window's span in image px); `overRuler` tests the drag-to-delete in view px against the last drawn frames. The lightbox annotator's eye state (`S.hidden`) also hides the guides: `annot.hidden()` / `setHidden()` / `repaintEye()`, host hooks `hasGuides` (the eye and Shift+H work with only guides on) and `onHiddenChange` (→ `guides.refresh()`). 2- and 3-point lines (`linesForPoints` / `linkedLines`) pass through the other handles and two shared station rows, whether the handles are inside the picture or outside it. They are not fanned across the picture's four corners (a station line aimed at one, within about a degree, is skipped; samples the points can share are drawn by all of them, then each point fills its own count). `linesFromVp` still does that, for 1-point only: a star inside, the corner angle outside. Two handles whose joining line misses the picture are still joined in the margin.
 - Lightbox 3D explode (`model3d-core.js`, shared with the phone app): `buildExplodeRig` solves an explosion graph per assembly level of the node
   hierarchy (box-based blocking, grounded largest part, one model axis per part, ride-along carry);
@@ -558,8 +568,8 @@ glued at run time. In HTML the annotator uses `th(key, vars)`: the text is escap
 `help.*` (the `?` list; `help.group.*` its headings), `msg.*` / `shot.*` / `ref.*` / `imp.*` / `bundle.*` / `eye.*` /
 `onion.*` (toasts), `report.*` / `text.*` (the PDF's meta, copied text), `queue.*` (the write queue's badge: the first
 annotator's labels), `plate.*` (caption-plate.js, which keeps its own English copy: it is inlined as a plain script by
-the review page and the phone app), `vbar.*` / `vpos.*` / `vcache.*` / `view.*` (the viewers: their host's
-`t`, Sight's `viewerHost` passes none). A key never changes meaning: a new text is a new key.
+the review page and the phone app), `vbar.*` / `vpos.*` / `vcache.*` / `view.*` / `m3d.*` (the viewers: their host's
+`t`, Sight's `viewerHost` and `model3dHost` pass none). A key never changes meaning: a new text is a new key.
 `tests/test_r0e_labels.py` checks that every key the code names exists and drives a host whose `t` answers «key».
 Not covered: what index.html draws around the viewers (the video bar's own DOM, the lightbox), `dictation.js`, the
 tracker adapters' own messages (`e.message`), RC's pattern names elsewhere (review page, phone app).
@@ -587,6 +597,13 @@ Store members (`?` = optional: missing hides the control and skips the feature):
   Response (404 = the media is not in the library).
 - `trackers?`: `api(key, p, opts)`, `rows(aid)` (with tombstones), `importPackage(pkg)` — the link ▾.
 - `dictation?(opts)` → dictation.js's `createDictationUI` (the mic; hidden without it).
+- `video` (the video viewer's RAM window, scrub copy and scrub sound, R0b-2) and `model` (the 3D viewer, R0c):
+  `resUrl(aid, url)` (a URL a loader asks for, resolved against `mediaUrl(aid)` → the sibling resource; Sight:
+  `/api/model-res/<aid>?name=`), `nameUrl(aid, name)` (a USD layer's texture by bare name), `glbUrl(aid)` (the
+  optional `.usdz` → GLB conversion; a failure falls back to three's USDLoader), `companions(aid)` → `[{slot, id}]`
+  (pictures at `mediaUrl(id)`), `turns(aid)` / `setTurns(aid, n)` and `cam(aid, slot)` / `setCam(aid, slot, cam)`
+  (Sight: the settings `sight.v3dRot` / `sight.v3dCams` through `putSetting`). These are the viewers' store members,
+  not the annotator's.
 - `mergesOnServer` (Sight: false). True: an undo / redo writes the restored note stamped now, part by part as
   `mergeRows` judges it (`undoStamp`): `edited_at` if the content differs from the note now (or it comes back from a
   delete), `status_at` if the state differs, `edited` on a changed reply, a dropped reply as a tombstone
@@ -975,8 +992,8 @@ shortcut must be added to those rows too. The top bars show only `HELP_HINT`. `.
 setV3D, openAsset, onModeChange`. The lightbox calls `mount` / `unmount`, `setAsset(a)` (before
 `fillStage`), the 2D viewer (viewers/view2d.js) calls `bind(viewer)` (→ `bind2d({wrap, media, isVid, geom, unturn})`;
 the board and compare still call `bind2d` with their own view objects) + `viewChanged()` from
-`apply()`, `boot3d` calls `bindAnnot3d` → `bind3d({aid, host, getCam, setCam, capture,
-annotating})` after the explode rig, animator and mesh inspector exist (note stills need them);
+`apply()`, the 3D viewer (viewers/model3d.js `boot3d`) calls `bindAnnot3d` → `bind({kind: "model3d", surface, aid,
+host, getCam, setCam, capture, annotating, …})` → `bind3d(…)` after the explode rig, animator and mesh inspector exist (note stills need them);
 `bind3d` paints the notes panel the same way `bind2d` does (3D drawing previews need the stills —
 `load()` often finished while `S.b3` was still null). `capture()` renders and returns the WebGL
 canvas in the same task (no preserveDrawingBuffer needed). The camera rig has `getView()` /
@@ -1074,7 +1091,11 @@ hostname is refused, never converted — Python's IDNA 2003 differs from the bro
   `{trackers: [{id, kind, key, name, site, host, note}], kinds: [{id, name}], cacheSources: [source id]}` (id = kind,
   as before 0.107 — not unique with several sites: use `key`; `note` e.g. "as reviewer"; every kind's media cache source,
   connected or not); `/api/trackers/{ref}/status | config | fetch (GET/POST/PUT/DELETE) | thumb/{id}?pic=image|filmstrip&u= |
-  open/{id} | cache | cache/clear | link/{asset}` — ref = a tracker key (URL-encoded or not; any stored site) or a kind
+  open/{id} | local/{id} | forget/{id} | cache | cache/clear | link/{asset}` (`open` → `{asset, record, fresh}`, or
+  `{errors, gone: true}` when the entity was deleted on the tracker — `TrackerError(gone=True)` from the adapter's
+  record lookup (ShotGrid: its own 404, confirmed by a read with `options[return_only]=retired` — 200 = in the trash,
+  its 404 again = purged; anything else is not "gone", `ShotGridService._raise_if_gone`); `local` → `{asset | null}` from the cache without a tracker call, `cached_media()`; `forget` deletes
+  the cached file + upload mark, link and index entry, `forget_media()` + `Library.drop_entries`) — ref = a tracker key (URL-encoded or not; any stored site) or a kind
   (its primary site); `status` / `config` / `cache` with a kind and `?spare=1` = `spare(kind)` (`&slot=<n>`: pinned to
   the slot a first answer named — status carries `slot`); `cache?idle=1` /
   `cache/clear?idle=1` with a kind = its files of no connected site; `status` carries `key` (this site's) and `kind`

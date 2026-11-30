@@ -1,7 +1,10 @@
 // The fake ShotGrid (tests/sg_fake.cjs) as an HTTP server on 127.0.0.1 — for tests/test_shotgrid.py (Sight's
 // /api/sg/fetch) and the Playwright tests. Prints {"site": "http://127.0.0.1:<port>"} once listening.
 // Seeds: HumanUser bob, Project 70 "Demo", Version 77 "sh010_comp_v003" (first frame 1001, task 55).
-// GET <site>/__fake/db -> every record (for assertions); POST <site>/__fake/add {type, ...fields} -> adds one.
+// GET <site>/__fake/db -> every record (for assertions); POST <site>/__fake/add {type, ...fields} -> adds one;
+// POST <site>/__fake/set {type, id, ...fields, file?: {name, base64, type, id}} -> changes one (file: a new upload);
+// POST <site>/__fake/del {type, id, purge} -> deletes one: retired, as ShotGrid's Delete does (in the trash, read only
+// with options[return_only]=retired); purge: gone for good (emptied from the trash).
 "use strict";
 const http = require("http");
 const { createFakeShotGrid } = require("./sg_fake.cjs");
@@ -25,6 +28,18 @@ srv.on("request", async (req, res) => {
       const b = JSON.parse(buf.toString()); const type = b.type; delete b.type;
       if (b.file){ b.this_file = fake.addFile(b.file.name, Buffer.from(b.file.base64, "base64"), b.file.type); delete b.file; }
       res.writeHead(200, { "Content-Type": "application/json" }); res.end(JSON.stringify(fake.add(type, b))); return;
+    }
+    if (req.url === "/__fake/set" && req.method === "POST"){   // fields of one record changed on the site (a new upload)
+      const b = JSON.parse(buf.toString()), rec = fake.db[b.type].get(Number(b.id));
+      if (rec){ if (b.file){ b.sg_uploaded_movie = Object.assign(fake.addFile(b.file.name, Buffer.from(b.file.base64, "base64"), b.file.type), { id: b.file.id }); delete b.file; }
+        delete b.type; delete b.id; Object.assign(rec, b, { updated_at: fake.now() }); }
+      res.writeHead(rec ? 200 : 404, { "Content-Type": "application/json" }); res.end(JSON.stringify(rec || {})); return;
+    }
+    if (req.url === "/__fake/del" && req.method === "POST"){   // a record deleted on the site
+      const b = JSON.parse(buf.toString());
+      const rec = fake.db[b.type].get(Number(b.id)), ok = !!rec;
+      if (rec && b.purge) fake.db[b.type].delete(Number(b.id)); else if (rec) rec.retired = true;
+      res.writeHead(ok ? 200 : 404, { "Content-Type": "application/json" }); res.end(JSON.stringify({ ok })); return;
     }
     const headers = {}; for (const [k, v] of Object.entries(req.headers)) headers[k] = v;
     const init = { method: req.method, headers };
@@ -56,7 +71,7 @@ srv.listen(Number(process.argv[2] || 0), "127.0.0.1", () => {
   const stripPng = Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", ihdr), chunk("IDAT", zlib.deflateSync(Buffer.concat(rows))), chunk("IEND", Buffer.alloc(0))]);
   const strip = () => fake.addFile("strip.png", stripPng, "image/png").url;
   fake.add("Version", { id: 78, code: "sh020_anim_v001", project: { type: "Project", id: 70, name: "Demo" }, entity: { type: "Shot", id: 502, name: "sh020" }, sg_status_list: "rev", image: thumb(), filmstrip_image: strip(), description: "Blocking pass",
-    sg_uploaded_movie: Object.assign(fake.addFile("sh020_anim_v001.png", png, "image/png"), { name: "sh020_anim_v001.png" }) });
+    sg_uploaded_movie: Object.assign(fake.addFile("sh020_anim_v001.png", png, "image/png"), { name: "sh020_anim_v001.png", id: 9077 }) });
   fake.add("Version", { id: 79, code: "robot_model_v002", project: { type: "Project", id: 70, name: "Demo" }, entity: { type: "Asset", id: 601, name: "robot" }, sg_status_list: "apr", image: thumb() });
   fake.add("Version", { id: 77, code: "sh010_comp_v003", entity: { type: "Shot", id: 501, name: "sh010" }, sg_status_list: "rev", image: thumb(), project: { type: "Project", id: 70, name: "Demo" }, sg_task: { type: "Task", id: 55 }, sg_first_frame: 1001 });
   console.log(JSON.stringify({ site }));

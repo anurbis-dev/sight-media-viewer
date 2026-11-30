@@ -14,7 +14,7 @@ import * as M from "./model.js";
 import { gatherReport, toHtml, toPdf, fmtDate } from "./report.js";
 import { runHotkeys } from "../core/keys.js";
 import { createPlate } from "../core/caption-plate.js";
-import { trackerSheet, trackerBrowser, userSheet, trackers, trackerDisconnect, connectTracker, trackerSettings, trackerLabel, TRACKER_KINDS, linkReview, reviewLinkLabel } from "./trackers.js";
+import { trackerSheet, trackerBrowser, userSheet, trackers, trackerDisconnect, connectTracker, trackerSettings, trackerLabel, TRACKER_KINDS, linkReview, reviewLink, setReviewLink, reviewLinkLabel } from "./trackers.js";
 
 const RC = window.SightReviewCore, DRAW = window.SightReviewDraw;
 if (DRAW.css) DRAW.css();  // its floating bar (.rd-panel) dresses the player's header and transport too
@@ -94,10 +94,12 @@ function busy(msg){
 // A bottom sheet also closes with a swipe down, as a tap beside it: anywhere on a short one; on one that
 // scrolls (Settings) from its grabber (which stays on top) or its title, the rest scrolls.
 const sheets = [];
-function sheet(build, mid){
+// onClose: called once when the sheet goes, however it is closed (a button, its backdrop, Escape, Back, a swipe).
+function sheet(build, mid, onClose){
   const back = el("div", "back" + (mid ? " mid" : "")), sh = el("div", "sheet");
   back.appendChild(sh);
-  const close = () => { back.remove(); const i = sheets.indexOf(close); if (i >= 0) sheets.splice(i, 1); };
+  let gone = false;
+  const close = () => { back.remove(); const i = sheets.indexOf(close); if (i >= 0) sheets.splice(i, 1); if (!gone){ gone = true; if (onClose) onClose(); } };
   back.addEventListener("click", (e) => { if (e.target === back) close(); });
   if (!mid){ sh.appendChild(el("div", "grab")); swipeDownToClose(sh, close); }
   build(sh, close);
@@ -166,16 +168,19 @@ function menu(title, items){
     sh.appendChild(m);
   });
 }
-function ask({ title, text, ok = "OK", cancel = "Cancel", danger }){
+// dismissed: what a sheet closed without an answer (backdrop, Escape, Back, a swipe) resolves to; not given, it never
+// answers (callers that keep a question open rely on that).
+function ask({ title, text, ok = "OK", cancel = "Cancel", danger, dismissed }){
+  const settle = arguments[0] && "dismissed" in arguments[0];
   return new Promise((res) => {
     sheet((sh, close) => {
       sh.appendChild(el("h2", "", title));
       if (text) sh.appendChild(el("p", "", text));
       const a = el("div", "acts");
-      a.appendChild(btn("btn", cancel, () => { close(); res(false); }));
-      a.appendChild(btn("btn primary" + (danger ? " danger" : ""), ok, () => { close(); res(true); }));
+      a.appendChild(btn("btn", cancel, () => { res(false); close(); }));   // (answered before close: not "dismissed")
+      a.appendChild(btn("btn primary" + (danger ? " danger" : ""), ok, () => { res(true); close(); }));
       sh.appendChild(a);
-    }, true);
+    }, true, settle ? () => res(dismissed) : null);   // (after an answer: a second res is ignored)
   });
 }
 function askText({ title, text, value = "", ok = "Save", multiline, placeholder }){
@@ -615,16 +620,29 @@ const savedHomePage = () => { try { return sessionStorage.getItem("sight-review:
 // A review linked to a tracker's media entity (ShotGrid: a Version), opened from its page: with the downloaded proxy when its own
 // media is not on the device — the same file: bound at once; another one (a desktop original reviewed in Sight): the
 // review opens and the usual "A different file?" question decides (drawings are in the original's pixels).
-async function openLinked(key, file){
+// sure: the user already chose this file (a newer upload of the record): no second question.
+async function openLinked(key, file, sure){
   if (!file) return openReview(key, null);
   const m = await DB.get("reviews", key).catch(() => null);
   const same = m && file.size === m.asset.size && file.name.toLowerCase() === String(m.asset.name || "").toLowerCase();
-  if (same) return openReview(key, file);
+  if (same && !sure) return openReview(key, file);
   await openReview(key, null);
-  if (!R || R.meta.key !== key || R.file) return;  // (its own file was on the device after all)
+  // (its own file was on the device after all — unless the user chose this one over it: a newer upload, rebound and
+  // kept in its place)
+  if (!R || R.meta.key !== key || (R.file && !sure)) return;
   // another kind of media (the Version's movie for a review of a still): not bound — the notes open without it
   if (m && m.asset.kind && kindOf(file) !== m.asset.kind){ toast(`This review is for a ${m.asset.kind}; the Version's playable copy is a ${kindOf(file) || "file"} — pick the file to see the media`, 5000); return; }
-  await rebind(file);
+  await rebind(file, null, sure);
+}
+// The open review's tracker link (under tracker key `tk`) is told which upload its file is (`mark`, the adapter's
+// mediaSource mark): the tracker page offers a newer one. file: only when that is the file the review opened with.
+async function markTrkMedia(file, tk, mark, key){
+  const rv = R;
+  if (!rv || !rv.file || (file && rv.file !== file) || (key && rv.meta.key !== key)) return;
+  const e = reviewLink(rv.meta, tk);
+  if (!e || e.media === mark) return;
+  setReviewLink(rv.meta, tk, Object.assign({}, e, { media: mark }));
+  await DB.put("reviews", rv.meta).catch(() => {});
 }
 homePage = savedHomePage();
 // A tracker connected / disconnected (Settings → Trackers, the connection form, another tab): the home screen's
@@ -703,7 +721,8 @@ async function renderHome(){
     if (dir){ shown.classList.remove("in-l", "in-r"); void shown.offsetWidth; shown.classList.add(dir > 0 ? "in-r" : "in-l"); }
     const t = tl.find((x) => x.key === k);
     if (t && !trkViews.has(k)) trkViews.set(k, trackerBrowser({ el, btn, toast, busy, sheet,
-      reviews: () => homeMetas, openReview: (key, file) => openLinked(key, file), openFile: (file, link) => openMedia(file, null, link) }, trkMains.get(k), t));
+      reviews: () => homeMetas, openReview: (key, file, sure) => openLinked(key, file, sure), openFile: (file, link) => openMedia(file, null, link),
+      ask, hasFile: (key) => DB.get("files", key).then((f) => !!(f && f.blob)).catch(() => false), markMedia: markTrkMedia }, trkMains.get(k), t));
     if (changed) window.scrollTo(0, 0);
   };
   homeSwipe = tl.length ? (dx) => {
@@ -1533,6 +1552,9 @@ async function autoKeep(rv, replace){
   }
   const bytes = (b, xs) => (b ? b.size : 0) + (xs || []).reduce((n, x) => n + (x.blob ? x.blob.size : 0), 0);
   let ok = false, why = null;
+  // Marked kept while the copy is written (seconds for a long video): a meta put meanwhile (the thumbnail, fps, sound,
+  // a note) runs after keepFile's transaction and would write kept: false over it. Undone below if it fails.
+  rv.meta.kept = true;
   try {
     const e = navigator.storage && navigator.storage.estimate ? await navigator.storage.estimate() : null;
     const used = (e && e.usage || 0) - (cur ? bytes(cur.blob, cur.extras) : 0);  // a replaced copy frees its room
@@ -1545,6 +1567,7 @@ async function autoKeep(rv, replace){
     // A copy that could not be replaced is not the file in use any more: drop it.
     if (replace) await DB.dropFile(key, false).catch(() => {});
   }
+  if (!ok) rv.meta.kept = !!cur && !replace;   // (refused / failed: kept only if an untouched old copy is still there)
   const live = sameKey(key);
   if (live){
     if (ok){ live.meta.kept = true; live.keepFailed = null; }
@@ -2840,11 +2863,11 @@ function rebindPicked(fs){
   const f = fs.find((x) => kindOf(x) === "model3d") || fs[0];
   return rebind(f, extrasOf(fs, f));
 }
-async function rebind(file, extras){
+async function rebind(file, extras, sure){
   // Picked again alone: the files that went with the model before stay with it (same size: the same file).
   if (is3d() && !(extras && extras.length) && R.file && R.file.size === file.size) extras = R.extras;
   const a = R.meta.asset;
-  if (file.size !== a.size || file.name.toLowerCase() !== String(a.name).toLowerCase()){
+  if (!sure && (file.size !== a.size || file.name.toLowerCase() !== String(a.name).toLowerCase())){
     if (!await ask({ title: "A different file?", text: `This review is for “${a.name}” (${fmtBytes(a.size)}); you picked “${file.name}” (${fmtBytes(file.size)}). Drawings land in the wrong place if the picture differs. Use it anyway?`, ok: "Use it" })) return;
   }
   const rv = R;
