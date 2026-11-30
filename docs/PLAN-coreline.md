@@ -224,7 +224,10 @@ Each block reviewed on its own.
     scrub copy, transport), annotate.js `bind(viewer)`. index.html's `attachViewer` is the frame (`viewerHost`).
   - **R0b-2 (done, 0.143.1; reviewed 0.145.1):** the video bar (sound, loop, position field, fps from `/info`), scrub audio and the RAM cache calls move
     from index.html into the video module, behind store / host hooks (`/api/video/*` through the store with R0a).
-  - **R0b-3:** sequences and compare drive viewer modules instead of their own players.
+  - **R0b-3 (done, 0.145.2):** sequences and compare drive viewer modules instead of their own players. A sequence clip
+    was already the video viewer (R0b-1); the sequence's and compare's media, conversion, scrub copy, RAM window, fps
+    and row reads now go through the store, as the viewer's do. Compare keeps its own multi-clip clock and one element
+    per layer (a mounted viewer per clip would bring its own zoom / pan, frame claim and decoders: a behaviour change).
 - **R0c — the 3D viewer as a module** (`model3d`): the 3D code of index.html (roughly :4941-6365 — `boot3d` :5667,
   `dispose3d`, `gltfLoaderWithDecoders` with DRACO / meshopt, `makeModelManager`, `loadModel` / `loadModelCached` /
   `loadUsd`, splat sniffing, shading / lights / explode, `get/setModelTurns` / `get/setModelCam`; thumbnails

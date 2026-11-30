@@ -35,7 +35,8 @@ app/static/model3d-core.js 3D helpers shared by the lightbox and the phone app: 
                          textureQuad), the animation player (createAnimator), USD reading (parseUsd / usdAsSight) and
                          splat placement (SPLAT_EXT, SPLAT_FILE_TYPE_BY_EXT, SPLAT_QUATERNION, turnSplat, splatHome) and level of
                          detail (SPLAT_LOD_PHONE, splatLodOptions, splatSource, splatBox) (ES module)
-app/static/compare.js    version compare overlay (swipe / tile / strips, over / difference, synced video)
+app/static/compare.js    version compare overlay (swipe / tile / strips, over / difference, synced video); its media / video server
+                         calls go through the store (host.store, host.mediaSrc), as the video viewer's do
 app/static/viewer-input.js shared pointer / gesture layer for the viewers (attachViewerInput, FINE / FINE_SCRUB, zoomFactorDrag /
                          zoomFactorWheel, pinchTracker — the last three also used by canvas.js and bind3dZoom): Compare's
                          stage and the lightbox 2D viewer (`attachViewer`, kept as `stage._vinput`, destroyed by

@@ -42,7 +42,11 @@
 // and Over / Difference only restyle the layers already on screen: the media elements stay, so a clip is not
 // loaded and seeked again.
 //
-// createCompare(host) — host: { api, putSetting, openInLight(asset, layerFiles) (⤢), paintModes(box, layerFiles), versionsOf(id), and for annotating:
+// Media and server calls go through the video viewer's own (R0b-3): host.mediaSrc(a) is the frame's source picker
+// (the lightbox's), host.store the store (mediaUrl / convertForPlayback / fps / loadRows / video.focus, .cache,
+// .scrubUrl — the calls viewers/video.js and video-cache.js make). The multi-clip clock, one element per layer and
+// the shared pan / zoom stay compare's own: a mounted viewer per clip would bring its own zoom, claim and decoders.
+// createCompare(host) — host: { api, store, mediaSrc, putSetting, openInLight(asset, layerFiles) (⤢), paintModes(box, layerFiles), versionsOf(id), and for annotating:
 // onView(view) — the selected layer's viewer when its surface or its file changes (view: {asset, wrap, media,
 // isVid, geom, unturn, layerHost} or null; layerHost = that `.cmp-ly`). Hiding a layer, or Over / Difference, keeps that element, so onView is not
 // called again. onPlaced() — pan / zoom / splits moved, onTime() — the playhead moved, onClose(), onAnnotButton() }.
@@ -50,7 +54,6 @@
 // set to store with a note (FORMAT.md `compare`) / pause() / seekLayer(id, t) — the selected clip's local time.
 
 import { hotkey, runHotkeys } from "/static/keys.js";
-import { convertForPlayback } from "/static/video-playable.js";
 import { cacheBarHtml } from "/static/video-cache-bar.js";
 import { attachViewerInput, FINE_SCRUB } from "/static/viewer-input.js";
 import { setCursor } from "/static/cursors.js";
@@ -72,7 +75,6 @@ const PREF_KEY = "sight.compare";
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const isVideo = (a) => a.kind === "video";
-const mediaSrc = (a) => (a.ext === ".psd" ? `/api/psd/${a.id}/preview` : `/api/file/${a.id}`);
 // The top bar shows one line (HELP_HINT); the controls themselves are listed by helpGroups() in the "?" overlay.
 export const comparable = (a) => !!a && a.status !== "missing" && (a.kind === "image" || a.kind === "video" || a.ext === ".psd");
 
@@ -248,10 +250,8 @@ export function createCompare(host){
     const v = C.layers.find((l) => isVideo(l.a));
     if (!v) return;
     try {
-      const info = await host.api(`/api/assets/${v.a.id}/info`);
-      for (const sec of info.sections || []) for (const row of sec.rows || []){
-        if (/frame rate/i.test(row[0] || "")){ const f = parseFloat(row[1]); if (C && f > 0) C.fps = f; }
-      }
+      const f = await host.store.fps(v.a); // (the video viewer's: the file's info rows)
+      if (C && f > 0) C.fps = f;
     } catch {}
     paintTime();
   }
@@ -281,7 +281,7 @@ export function createCompare(host){
       m.playsInline = true;
       m.muted = !(primary && C.sound === l.id);
       m.loop = false;
-      m.src = mediaSrc(a);
+      m.src = host.mediaSrc(a);
       m.addEventListener("loadedmetadata", () => {
         if (!C) return;
         C.focusDirty = true;
@@ -293,8 +293,8 @@ export function createCompare(host){
       const fallback = async () => {
         if (asked || !C) return;
         asked = true;
-        const res = await convertForPlayback(a.id, null, () => !!C);
-        if (res.ok && C) m.src = `/api/file/${a.id}?copy=${Date.now()}`;
+        const res = await host.store.convertForPlayback(a.id, null, () => !!C);
+        if (res.ok && C) m.src = host.store.mediaUrl(a.id, { copy: true });
       };
       m.addEventListener("error", () => { if (m.getAttribute("src")) fallback(); });
       m.addEventListener("loadedmetadata", () => { if (!m.videoWidth) fallback(); });
@@ -305,7 +305,7 @@ export function createCompare(host){
     } else {
       m = document.createElement("img");
       m.decoding = "async";
-      m.src = mediaSrc(a);
+      m.src = host.mediaSrc(a);
       m.addEventListener("load", () => { if (!C) return; if (primary){ l.nw = m.naturalWidth || l.nw; l.nh = m.naturalHeight || l.nh; } place(); });
     }
     m.className = "cmp-m";
@@ -430,7 +430,7 @@ export function createCompare(host){
       if (known > 0 && known < 3) continue;
       l.scrubAsked = true;
       const id = l.id;
-      convertForPlayback(id, null, () => !!C && C.layers.some((x) => x.id === id), "scrub").then((res) => {
+      host.store.convertForPlayback(id, null, () => !!C && C.layers.some((x) => x.id === id), "scrub").then((res) => {
         if (!res.ok || !C) return;
         const layer = C.layers.find((x) => x.id === id);
         if (!layer || layer.scrub) return;
@@ -463,7 +463,7 @@ export function createCompare(host){
       const v = l.scrub;
       // A hidden layer is not on screen: giving its proxy a src keeps a hardware decoder for nothing.
       if (!v || !l.vis || !l.scrubReady || v.getAttribute("src")) continue;
-      v.src = `/api/video/scrub/${l.id}`;
+      v.src = host.store.video.scrubUrl(l.id);
     }
   }
   // Playback needs those decoders. The proxy is no longer the picture: hide it first, then drop
@@ -846,7 +846,7 @@ export function createCompare(host){
       const far = m.seeking || m._want != null || Math.abs(m.currentTime - local) > 0.3;
       // (no bridge where the full file could not be parked ahead of the clock before the clip's end)
       if (!far || !sc || !l.scrubReady || sc.error || !(fullEnd(l, m) - local > leadOf(l, 0) + 0.3)) return giveBack();
-      if (!sc.getAttribute("src")) sc.src = `/api/video/scrub/${l.id}`;
+      if (!sc.getAttribute("src")) sc.src = host.store.video.scrubUrl(l.id);
       sc._settle = false;
       sc._settleToken = (sc._settleToken || 0) + 1; // (a hide still waiting from a drag must not take it now)
       sc._want = null;
@@ -1067,7 +1067,7 @@ export function createCompare(host){
     if (ahead) body.ahead = ahead;
     if (host.cacheGen) body.gen = host.cacheGen();
     const gen = C;
-    fetch("/api/video/focus", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) })
+    host.store.video.focus(body)
       .then((r) => r.json())
       .then((j) => {
         if (C !== gen || !j?.clips) return;
@@ -1082,7 +1082,7 @@ export function createCompare(host){
     const gen = C;
     const ids = vids().map((l) => l.id);
     if (!ids.length) return;
-    fetch(`/api/video/cache?aids=${ids.slice(0, 64).map(encodeURIComponent).join(",")}`)
+    host.store.video.cache(ids.slice(0, 64))
       .then((r) => r.json())
       .then((j) => {
         if (C !== gen || !j?.files) return;
@@ -1173,7 +1173,7 @@ export function createCompare(host){
   async function loadMarks(l){
     l.marks = null; // (asked: not again)
     let rows = [];
-    try { rows = await host.api(`/api/annotations?asset_id=${encodeURIComponent(l.id)}`); } catch { return; }
+    try { rows = await host.store.loadRows("asset", l.id); } catch { return; }
     if (!C || !C.layers.includes(l)) return; // closed or removed
     const out = [];
     const add = (t, note) => {

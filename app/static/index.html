@@ -953,7 +953,6 @@ import "/static/trackers-core.js";  // globalThis.SightTrackers — the tracker 
 import "/static/shotgrid-core.js";  // globalThis.SightShotGrid — registers the ShotGrid adapter (annotate.js syncs through it)
 import "/static/coreline-core.js";  // globalThis.SightCoreline — registers the Coreline adapter (docs/CORELINE.md)
 import "/static/filter-core.js";    // globalThis.SightFilter (Filter ▾: the filter builder)
-import { convertForPlayback } from "/static/video-playable.js";
 import { mountImage } from "/static/viewers/image.js";
 import { mountVideo } from "/static/viewers/video.js";
 import { createVideoBar } from "/static/viewers/video-bar.js";
@@ -2150,6 +2149,8 @@ function cmpToggleAnnot(force){
 }
 const cmp = createCompare({
   api: (path, opts) => api(path, opts),
+  store: annotStore, // the video viewer's server calls (media, playback / scrub copies, RAM windows, fps, rows)
+  mediaSrc: (a) => previewSrc(a), // the lightbox's source picker (a PSD's composite)
   putSetting: (k, v) => putSetting(k, v),
   getZoomSettings: () => state.theme,
   cacheMb: () => clampCache(state.theme.videoCache), // the RAM window budget, split between the clips
@@ -6977,7 +6978,9 @@ function attachViewer(stage, a, src, opts = {}){
 
 // ---- Sequence: selected videos played back to back (docs/PLAN-viewer.md) ---------------------------
 // light.seq = { list: [asset], i, durs: [s], loop, buf, pendT, pendPlay }. Each clip is shown by the normal
-// showInLight path, so its own notes / drawings / fps come with it (annotate.js setAsset). The next clip is
+// showInLight path, so its own notes / drawings / fps come with it (annotate.js setAsset).
+// The sequence owns no player: each clip is the video viewer (viewers/video.js through attachViewer), and its own
+// media / conversion / row reads go through the store, as the viewer's do (R0b-3). The next clip is
 // preloaded in a hidden muted <video> (seqPreload) and adopted by attachViewer at the cut (seqAdvance).
 // pendT / pendPlay: where a clip opened by seqGo lands once its metadata is in (pendT < 0 = from the end).
 // One pass over the items (assetById is a linear find; paintSelection runs on every marquee move).
@@ -7021,7 +7024,7 @@ async function seqLoadMarks(k){
   const s = light?.seq, a = s?.list[k];
   if (!a) return;
   let rows = [];
-  try { rows = await api(`/api/annotations?asset_id=${encodeURIComponent(a.id)}`); } catch { return; }
+  try { rows = await annotStore.loadRows("asset", a.id); } catch { return; }
   if (light?.seq !== s || s.i === k) return; // the clip on screen reports its own marks
   const out = [];
   const add = (t, note) => {
@@ -7092,7 +7095,7 @@ async function seqProbe(s){
     if (light?.seq !== s) return;
     const k = (i0 + d) % s.list.length; // the clips ahead first: their conversions start soonest
     if (k === s.i) continue;
-    if (await seqProbePlayable(`/api/file/${s.list[k].id}`)) continue;
+    if (await seqProbePlayable(annotStore.mediaUrl(s.list[k].id))) continue;
     if (light?.seq !== s) return;
     s.unplayable.add(k);
     seqConvertAhead(s);
@@ -7111,7 +7114,7 @@ async function seqConvertAhead(s){
   }
   if (k < 0) return;
   s.converting = true;
-  const res = await convertForPlayback(s.list[k].id, null, () => light?.seq === s);
+  const res = await annotStore.convertForPlayback(s.list[k].id, null, () => light?.seq === s);
   s.converting = false;
   s.converted.add(k);
   if (light?.seq !== s) return;
@@ -7214,7 +7217,7 @@ async function seqExportAll(kind){
       return;
     }
     say(`<span class="ld">Looking for clips with notes…</span>`, 60000);
-    const has = await Promise.all(s.list.map((a) => api(`/api/annotations?asset_id=${encodeURIComponent(a.id)}`)
+    const has = await Promise.all(s.list.map((a) => annotStore.loadRows("asset", a.id)
       .then((rows) => (rows || []).some((r) => r.kind === "note" && !r.data?.deleted)).catch(() => false)));
     if (light?.seq !== s) throw new Error("the sequence was closed");
     // Where to come back to: taken now (a playing clip may have moved on during the scan).
@@ -7525,7 +7528,7 @@ function seqPreload(){
   v.addEventListener("error", () => { b.bad = true; });
   v.addEventListener("loadedmetadata", () => { if (!v.videoWidth) b.bad = true; seqSetDur(k, v.duration); });
 
-  v.src = `/api/file/${s.list[k].id}`;
+  v.src = annotStore.mediaUrl(s.list[k].id); // (the URL startVideoCache gives an element it loads: adopted as is)
   light.el.appendChild(v);
   s.buf = b;
 }

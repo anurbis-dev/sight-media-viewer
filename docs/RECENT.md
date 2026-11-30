@@ -14,6 +14,32 @@ Entry format (heading must be exactly `## <version> — <YYYY-MM-DD> — <title>
 
 Add new entries directly below this line.
 
+## 0.145.2 — 2026-11-30 — R0b-3: compare and sequences use the video viewer's calls
+- **What:** pure refactor, no behaviour change. Compare and the sequence make no media / video server calls of their
+  own any more. They go through the store (`sight-store.js`), the same calls `viewers/video.js` / `video-cache.js` make:
+  - `mediaUrl` (incl. `{copy: true}`), `convertForPlayback` (playback and `"scrub"`), `video.scrubUrl`;
+  - `video.focus` / `video.cache` (compare's RAM windows), `fps`, `loadRows`.
+
+  Compare's picture source is the lightbox's `previewSrc` (host `mediaSrc`). The `video-playable.js` import is gone
+  from compare.js and index.html.
+- **Where:** `compare.js` (`loadFps`, `mkMedia`, `ensureScrubs`, `armScrubs`, `bridge`, `pushFocus`, `pollCaches`,
+  `loadMarks`, the header comment); `index.html` (`createCompare` host gets `store: annotStore`, `mediaSrc`;
+  `seqLoadMarks`, `seqProbe`, `seqConvertAhead`, `seqPreload`, `seqExportAll`'s notes scan). `docs/PLAN-coreline.md`.
+- **Notes:**
+  - A sequence clip has been the video viewer since R0b-1 (showInLight → attachViewer, adopt for the preloaded clip).
+  - Compare keeps its own multi-clip clock, one element per layer and shared pan / zoom on purpose. Mounting a
+    viewer per clip would change behaviour: per-viewer zoom, the frame claim (`host.ctl()`), its own scrub copy and
+    decoders.
+  - 0.144.0's compare work (drawings, eye, mirror, guides, Ctrl-snap, scrub until the copy is ready) is untouched.
+  - Still direct, on purpose: compare's `/api/assets/{id}` lookup (not a store call); `latestCompareSession` in
+    index.html (a compare-note lookup outside the player code; the request is the same as `loadRows`).
+- **Review:** a fresh agent checked every replaced call: the same URL, method, body and Response handling (`video.focus` / `.cache`
+  return the raw Response; `fps` / `loadRows` go through `api()` as before). It also checked the definition order
+  (`annotStore`, the hoisted `previewSrc`) and that `previewSrc` matches the old `mediaSrc` for every `comparable()` asset.
+  It found no bug. Its leftover was `seqExportAll`'s direct rows read, now `loadRows`, and the same reviewer confirmed that change.
+- **Suite** (Linux, SIGHT_REQUIRE_E2E=1, psd-tools + usd-core, 13 tests): every R0 test incl. `test_r0_3d`, `test_r0a_store`
+  and `test_r0d_narrow` passes except R0Export's PDF check (known). This also covers 0.145.1, which changed no code.
+
 ## 0.145.1 — 2026-11-30 — R0b-2's review, finished after it shipped
 - **What:** no code change. R0b-2 (0.143.1, f3edbb6) was merged with "Review: pending" after its session was lost.
   This entry supersedes that line.
@@ -462,9 +488,3 @@ Add new entries directly below this line.
     - a click on an element the app may hide by itself can time out quietly;
     - read storage from a non-app same-origin page (`/api/settings`) when app pages' timers could interfere;
     - `isVisible()` ignores overlap: use `elementFromPoint` to tell whether the library split is shown.
-
-## 0.141.1 — 2026-11-26 — Single-video scrub follows the compare
-- **What:** a clip of a few seconds gets a short-GOP scrub copy as soon as it opens. A drag shows that copy, and the full file is sought once when you let go. The green on the timeline is unchanged: it is the part of the file actually in RAM (one painter, shared with compare). A file that fits the cache budget still turns the whole line green, and that is not a sign the seek is instant.
-- **Where:** `app/static/video-cache-bar.js` (`cacheBarHtml`), `index.html` (`loadScrubCopy` from `onReady`, `seekVideo`, `endScrub`), `compare.js` (the lane uses the same painter), `MANUAL.md`, `docs/ARCHITECTURE.md`.
-- **Notes:** the copy is asked only when the file already has a picture (`videoWidth`) and is at least 3 s. The proxy is created with no `src`; a drag sets it, and after the full file presents the frame `src` is cleared, so a hidden copy does not hold a hardware decoder. Until the copy can show a frame the full file is still seeked, so the picture does not sit still for the whole encode. Two slow seeks during a drag still ask, if the open-time ask did not run. `endScrub` queues the full-file seek before `settleScrub`: the timeline calls `seekVideo` while the drag is still on, and a picture drag only calls `endScrub`. The solo RAM budget and `stream()` are unchanged. `start`/`end` without a `spans` array draws nothing.
-- **Review:** pending.
