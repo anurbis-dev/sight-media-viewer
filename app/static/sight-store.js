@@ -13,7 +13,13 @@ const enc = encodeURIComponent;
 const JSON_HDR = { "content-type": "application/json" };
 const SHOT_ID = /^[0-9a-f]{16}$/;
 
-export function createSightStore({ api }){
+// A model's own URL (mediaUrl): a relative file a loader asks for resolves against it (/api/file/<name>).
+const FILE_URL_RE = /^(?:https?:\/\/[^/]+)?\/api\/file\/([^?#]+)$/;
+
+// `putSetting(key, value)` is index.html's putSetting() (localStorage + the server's settings).
+export function createSightStore({ api, putSetting }){
+  // A JSON object kept under one setting key (the 3D turns / saved cameras), read from localStorage.
+  const readObj = (key) => JSON.parse(localStorage.getItem(key) || "{}");
   // A row write of the queue (annotate.js obDrain / obBeacon) as a fetch request: [path, options].
   const rowReq = (req) => {
     switch (req.op){
@@ -83,6 +89,44 @@ export function createSightStore({ api }){
         status: (aid) => fetch(`/api/video/scrub-audio?aid=${enc(aid)}`),
         start: (aid) => fetch("/api/video/scrub-audio", { method: "POST", headers: JSON_HDR, body: JSON.stringify({ id: aid }) }),
         range: (aid, rev, b0, b1) => fetch(`/api/video/scrub-audio/${enc(aid)}?rev=${enc(rev)}`, { headers: { Range: `bytes=${b0}-${b1}` } }),
+      },
+    },
+
+    // ---- the 3D viewer (viewers/model3d.js; R0c) ----
+    model: {
+      // A URL a model loader asks for (resolved against the model's mediaUrl): a relative file (an FBX's texture,
+      // a .gltf's .bin) goes to the sibling resources, which the server looks for beside the model, in the usual
+      // texture folders and among the indexed images. Anything else (an asset's own URL, blob:, data:) is kept.
+      resUrl: (aid, u) => {
+        const m = FILE_URL_RE.exec(u);
+        if (!m) return u;
+        let rest = m[1];
+        try { rest = decodeURIComponent(rest); } catch {}
+        return /^[0-9a-f]{16}$/.test(rest) ? u : `/api/model-res/${aid}?name=${enc(rest)}`;
+      },
+      // A sibling resource by bare name (a USD layer's texture).
+      nameUrl: (aid, name) => `/api/model-res/${aid}?name=${enc(name)}`,
+      // The optional GLB conversion of a .usdz (app/usdz_convert.py; 404 with a reason, 409 when animated).
+      glbUrl: (aid) => `/api/model-glb/${aid}`,
+      // Companion textures by file name (the asset's [{slot, id}]); their pictures are mediaUrl(id).
+      companions: (aid) => api(`/api/assets/${aid}/companions`),
+      // Quarter turns per model (0–3) and saved camera views per model and digit ({p, t, turns}).
+      turns: (aid) => { try { return (Number(readObj("sight.v3dRot")[aid]) || 0) & 3; } catch { return 0; } },
+      setTurns: (aid, n) => {
+        try {
+          const m = readObj("sight.v3dRot");
+          if (n) m[aid] = n; else delete m[aid];
+          putSetting("sight.v3dRot", JSON.stringify(m));
+        } catch {}
+      },
+      cam: (aid, slot) => { let all; try { all = readObj("sight.v3dCams") || {}; } catch { all = {}; } return (all[aid] || {})[slot] || null; },
+      setCam: (aid, slot, cam) => {
+        try {
+          let all;
+          try { all = readObj("sight.v3dCams") || {}; } catch { all = {}; }
+          (all[aid] ||= {})[slot] = cam;
+          putSetting("sight.v3dCams", JSON.stringify(all));
+        } catch {}
       },
     },
 

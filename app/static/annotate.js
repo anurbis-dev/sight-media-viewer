@@ -6119,11 +6119,13 @@ export function createAnnotator(host){
     startTick();
   }
   // A viewer module (app/static/viewers/viewer.js): its surface, media and geometry. The 2D kinds go through
-  // bind2d (the board and compare still hand it their own view objects); 3D keeps bind3d until R0c.
+  // bind2d (the board and compare still hand it their own view objects); the 3D viewer (viewers/model3d.js) carries
+  // bind3d's hooks itself (aid, host = its surface, capture, getCam / setCam, …).
   function bind(viewer){
     if (!viewer) return;
     if (viewer.kind === "image" || viewer.kind === "video")
       bind2d({ wrap: viewer.surface, media: viewer.media, isVid: viewer.kind === "video", geom: viewer.geom, unturn: viewer.unturn });
+    else if (viewer.kind === "model3d") bind3d(viewer);
   }
   // The viewer's view moved. A board keeps its drawings on show with the mode off, so its layer follows too.
   function viewChanged(){
