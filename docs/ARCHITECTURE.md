@@ -624,7 +624,8 @@ Store members (`?` = optional: missing hides the control and skips the feature):
 - `video` (the video viewer's RAM window, scrub copy and scrub sound, R0b-2) and `model` (the 3D viewer, R0c):
   `resUrl(aid, url)` (a URL a loader asks for, resolved against `mediaUrl(aid)` → the sibling resource; Sight:
   `/api/model-res/<aid>?name=`), `nameUrl(aid, name)` (a USD layer's texture by bare name), `glbUrl(aid)` (the
-  optional `.usdz` → GLB conversion; a failure falls back to three's USDLoader), `companions(aid)` → `[{slot, id}]`
+  optional `.usdz` → GLB conversion; a failure falls back to three's USDLoader; `null` = no conversion: USDLoader
+  straight away, no request, its own error on a broken file), `companions(aid)` → `[{slot, id}]`
   (pictures at `mediaUrl(id)`), `turns(aid)` / `setTurns(aid, n)` and `cam(aid, slot)` / `setCam(aid, slot, cam)`
   (Sight: the settings `sight.v3dRot` / `sight.v3dCams` through `putSetting`). These are the viewers' store members,
   not the annotator's.
