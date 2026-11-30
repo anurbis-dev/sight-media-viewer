@@ -14,7 +14,7 @@ Entry format (heading must be exactly `## <version> — <YYYY-MM-DD> — <title>
 
 Add new entries directly below this line.
 
-## 0.145.1 — 2026-11-30 — R0e: the labels hook (every annotator / viewer string by key)
+## 0.145.3 — 2026-11-30 — R0e: the labels hook (every annotator / viewer string by key)
 - **What:** pure refactor, Sight looks and reads the same. Every user-facing string of `annotate.js` and
   `app/static/viewers/` (buttons, tooltips, menus, the `?` list, badges, toasts, aria labels, placeholders, the PDF's
   meta / exported picture names, copied text) is looked up by key in the new `app/static/labels.js` (`LABELS`: Sight's
@@ -50,6 +50,47 @@ Add new entries directly below this line.
   also caught a `const esc` shadowing in video-bar's position menu (TDZ); fixed, the reviewer confirmed it.
 - **For the owner (Windows):** nothing to see; worth a glance at tooltips, the `?` list, the export menu and the
   video bar's position menu (right-click the frame counter).
+
+## 0.145.2 — 2026-11-30 — R0b-3: compare and sequences use the video viewer's calls
+- **What:** pure refactor, no behaviour change. Compare and the sequence make no media / video server calls of their
+  own any more. They go through the store (`sight-store.js`), the same calls `viewers/video.js` / `video-cache.js` make:
+  - `mediaUrl` (incl. `{copy: true}`), `convertForPlayback` (playback and `"scrub"`), `video.scrubUrl`;
+  - `video.focus` / `video.cache` (compare's RAM windows), `fps`, `loadRows`.
+
+  Compare's picture source is the lightbox's `previewSrc` (host `mediaSrc`). The `video-playable.js` import is gone
+  from compare.js and index.html.
+- **Where:** `compare.js` (`loadFps`, `mkMedia`, `ensureScrubs`, `armScrubs`, `bridge`, `pushFocus`, `pollCaches`,
+  `loadMarks`, the header comment); `index.html` (`createCompare` host gets `store: annotStore`, `mediaSrc`;
+  `seqLoadMarks`, `seqProbe`, `seqConvertAhead`, `seqPreload`, `seqExportAll`'s notes scan). `docs/PLAN-coreline.md`.
+- **Notes:**
+  - A sequence clip has been the video viewer since R0b-1 (showInLight → attachViewer, adopt for the preloaded clip).
+  - Compare keeps its own multi-clip clock, one element per layer and shared pan / zoom on purpose. Mounting a
+    viewer per clip would change behaviour: per-viewer zoom, the frame claim (`host.ctl()`), its own scrub copy and
+    decoders.
+  - 0.144.0's compare work (drawings, eye, mirror, guides, Ctrl-snap, scrub until the copy is ready) is untouched.
+  - Still direct, on purpose: compare's `/api/assets/{id}` lookup (not a store call); `latestCompareSession` in
+    index.html (a compare-note lookup outside the player code; the request is the same as `loadRows`).
+- **Review:** a fresh agent checked every replaced call: the same URL, method, body and Response handling (`video.focus` / `.cache`
+  return the raw Response; `fps` / `loadRows` go through `api()` as before). It also checked the definition order
+  (`annotStore`, the hoisted `previewSrc`) and that `previewSrc` matches the old `mediaSrc` for every `comparable()` asset.
+  It found no bug. Its leftover was `seqExportAll`'s direct rows read, now `loadRows`, and the same reviewer confirmed that change.
+- **Suite** (Linux, SIGHT_REQUIRE_E2E=1, psd-tools + usd-core, 13 tests): every R0 test incl. `test_r0_3d`, `test_r0a_store`
+  and `test_r0d_narrow` passes except R0Export's PDF check (known). This also covers 0.145.1, which changed no code.
+
+## 0.145.1 — 2026-11-30 — R0b-2's review, finished after it shipped
+- **What:** no code change. R0b-2 (0.143.1, f3edbb6) was merged with "Review: pending" after its session was lost.
+  This entry supersedes that line.
+- **Where:** `docs/PLAN-coreline.md` (the R0b-2 line gave 0.142.3; it shipped as 0.143.1). `app/version.py`.
+- **Review:** a fresh agent compared `f7c8528..f3edbb6` (video-bar.js, scrub-audio.js, video-cache.js, video.js,
+  sight-store.js, index.html) line by line against the removed index.html code. It found no correctness bug:
+  - `lt()` is read on every use;
+  - the store calls build the same URLs, bodies and headers;
+  - no removed identifier is still referenced;
+  - load order, listener order and touch code are unchanged.
+
+  It also checked 0.144.0 (`followPlayhead` in video.js) and 0.145.0 (`mb: 0` = Auto through `cacheMb`) against the moved
+  code and found nothing broken. Nothing to fix, so there was no second round.
+- **Suite:** see the 0.145.2 entry (run on this code before R0b-3).
 
 ## 0.145.0 — 2026-11-27 — Lightbox RAM cache default Auto, no 2048 MB cap
 - **What:** Settings → RAM cache is empty = Auto (as much as the machine holds, keeping 2 GB free — the same
@@ -412,81 +453,3 @@ Add new entries directly below this line.
   The same reviewer confirmed the fix and found nothing new.
 - **Suite:** `test_sources` passes apart from `test_file_uri_to_path`. Every R0 test passes with SIGHT_REQUIRE_E2E=1
   (`test_r0_annotate`, `_lightbox`, `_review`, `_3d`). They need psd-tools and usd-core, installed here with pip.
-
-## 0.141.2 — 2026-11-26 — R0-0 block 4: regression tests of the 3D viewer
-- **What:** the fourth block of the R0-0 safety net (docs/PLAN-coreline.md): the lightbox's 3D viewer as it is
-  before R0c. No app code changed (only the version).
-- **Where:**
-  - `tests/test_r0_3d.py` + `tests/r0_3d_e2e.cjs` cover (the script's header lists every check):
-    - open, F, zoom / dolly / pan / orbit, explode (slider, Ctrl+right-drag), shading (Shift+1…6, the buttons);
-    - turns and saved views per asset, through the server;
-    - `.usdz` with and without the server's conversion;
-    - an FBX texture through `/api/model-res`;
-    - a splat;
-    - a note on a 3D view (its `ctx.vk`, a pick goes back to it);
-    - touch.
-  - Harness and fixtures:
-    - `needs(usd=True)`: usd-core (`pxr`) is needed for the server's conversion, installed here with pip;
-    - `tests/fixtures_3d.make_glb(at=…)` places the two boxes (default unchanged);
-    - the test file writes a textured ASCII FBX. Three's FBXLoader takes the texture's name from a `Video` node
-      connected to the `Texture`: without one it asks for nothing.
-- **Notes:**
-  - The picture is read back from a screenshot (red / blue / green pixel boxes, above the shading bar, whose buttons
-    are coloured too). `still()` waits until two frames agree, since camera moves ease.
-  - **F frames the model from the current side** (`frameBox` keeps the direction). So after an orbit F does not
-    return to the opening side, and the opening framing differs from F's (a tighter fit). Both are pinned as they
-    are. A reopen shows the opening side again.
-  - Shift+7's quarter turn about X is invisible on two boxes along X (a cube maps onto itself). The turn checks use
-    `m_step.glb`, whose blue box is raised.
-  - In 3D, A flies left (WASD): annotating is toggled with `#annoBtn`.
-  - A page that already has an FBX cached from its grid thumbnail may not ask for the texture again. The FBX case
-    runs in a fresh page.
-  - PSD (layers, preview) was covered in block 1.
-  - `makeCameraRig`'s header comment (index.html, "frame-all (F) back to the framing the model opened with") holds
-    only for splats; a mesh's F keeps the side. A stale comment, not changed here.
-  - One run takes about 13 min here (SwiftShader); `run_page` allows 30.
-- **Review:** a fresh agent reviewed it in one round, with mutations:
-  - The mutations were: camera save without `turns`, the explode slider's onChange emptied, the USDLoader fallback
-    replaced by a throw, `setModelTurns` not saving, the model manager's URL modifier removed. All were caught.
-  - It found no bugs and six gaps, all fixed:
-    - a view saved at one turn and recalled at another was never tried (now: three more turns, then 1 brings the
-      turn back);
-    - the explode thresholds had a 1 px margin (now 10 px; the mutation moves 0 px);
-    - Normal / Vertex / wire / X-ray checked only the button (now: the picture changes);
-    - an orbit could not be told from a pan (now: the boxes' gap must change, as a pan keeps it);
-    - the timeout was near the run time;
-    - the `.usdz` check counted the corner controls (now: the margins are ignored).
-
-  The same reviewer confirmed every fix. It re-ran a recall that ignores `cam.turns`, and the new checks caught it.
-  Still uncovered: a note picked after a turn (`setView`'s turn line), and the splat's own turn.
-- **Suite** (SIGHT_REQUIRE_E2E=1, with usd-core): every R0 test passes. The same 9 failures as in 0.138.1 (R0-0 block 3), none from this
-  block: `test_pwa` ×4, `test_review_all.test_pdf_all`, `test_annot_tools.test_tools`,
-  `test_review_page.test_cut_copy_paste`, `test_sources` (`DropFilesE2E`, `file_uri_to_path`).
-- **Block 5 handoff** (the last R0-0 block; the owner runs it from a local session):
-  - What is left, per docs/PLAN-coreline.md R0-0:
-    - board annotations, compare (incl. dropped files), sequences, the library split (Tab);
-    - `.srev` / HTML / PDF export and import;
-    - the tracker link ▾ with the fake ShotGrid server (`tests/sg_fake_server.cjs`) and Coreline's fake
-      (`tests/cl_fake_server.cjs`, docs/CORELINE.md);
-    - UI scale 0.75× / 1.75× (`--ui-k`), light / dark;
-    - a text snapshot of the bars, the panel and the `?` lists;
-    - shortcuts and the touch path of each mode.
-  - Some of this is covered by older tests; check before writing new ones: `test_board_annotations`,
-    `test_review_page` / `_bundle` / `_all`, `sg_view_e2e`, `trackers_e2e`, `cl_view_e2e`, `drop_files_e2e`.
-  - The harness:
-    - reuse `tests/r0_harness.py` (`LiveCase`, `run_page`, `needs`) and `tests/r0_lib.cjs`;
-    - `SIGHT_REQUIRE_E2E=1` makes a missing tool a failure;
-    - `SIGHT_R0_REPORT=<dir>` writes each script's JSON report.
-  - Needed:
-    - node with Playwright, ffmpeg, psd-tools, usd-core.
-  - Lessons:
-    - poll, never wait a fixed time for a debounced write (300–400 ms timers);
-    - a click on an element the app may hide by itself can time out quietly;
-    - read storage from a non-app same-origin page (`/api/settings`) when app pages' timers could interfere;
-    - `isVisible()` ignores overlap: use `elementFromPoint` to tell whether the library split is shown.
-
-## 0.141.1 — 2026-11-26 — Single-video scrub follows the compare
-- **What:** a clip of a few seconds gets a short-GOP scrub copy as soon as it opens. A drag shows that copy, and the full file is sought once when you let go. The green on the timeline is unchanged: it is the part of the file actually in RAM (one painter, shared with compare). A file that fits the cache budget still turns the whole line green, and that is not a sign the seek is instant.
-- **Where:** `app/static/video-cache-bar.js` (`cacheBarHtml`), `index.html` (`loadScrubCopy` from `onReady`, `seekVideo`, `endScrub`), `compare.js` (the lane uses the same painter), `MANUAL.md`, `docs/ARCHITECTURE.md`.
-- **Notes:** the copy is asked only when the file already has a picture (`videoWidth`) and is at least 3 s. The proxy is created with no `src`; a drag sets it, and after the full file presents the frame `src` is cleared, so a hidden copy does not hold a hardware decoder. Until the copy can show a frame the full file is still seeked, so the picture does not sit still for the whole encode. Two slow seeks during a drag still ask, if the open-time ask did not run. `endScrub` queues the full-file seek before `settleScrub`: the timeline calls `seekVideo` while the drag is still on, and a picture drag only calls `endScrub`. The solo RAM budget and `stream()` are unchanged. `start`/`end` without a `spans` array draws nothing.
-- **Review:** pending.

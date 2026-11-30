@@ -2,6 +2,84 @@
 
 Older entries moved out of RECENT.md; newest first. Append-only history.
 
+## 0.141.2 — 2026-11-26 — R0-0 block 4: regression tests of the 3D viewer
+- **What:** the fourth block of the R0-0 safety net (docs/PLAN-coreline.md): the lightbox's 3D viewer as it is
+  before R0c. No app code changed (only the version).
+- **Where:**
+  - `tests/test_r0_3d.py` + `tests/r0_3d_e2e.cjs` cover (the script's header lists every check):
+    - open, F, zoom / dolly / pan / orbit, explode (slider, Ctrl+right-drag), shading (Shift+1…6, the buttons);
+    - turns and saved views per asset, through the server;
+    - `.usdz` with and without the server's conversion;
+    - an FBX texture through `/api/model-res`;
+    - a splat;
+    - a note on a 3D view (its `ctx.vk`, a pick goes back to it);
+    - touch.
+  - Harness and fixtures:
+    - `needs(usd=True)`: usd-core (`pxr`) is needed for the server's conversion, installed here with pip;
+    - `tests/fixtures_3d.make_glb(at=…)` places the two boxes (default unchanged);
+    - the test file writes a textured ASCII FBX. Three's FBXLoader takes the texture's name from a `Video` node
+      connected to the `Texture`: without one it asks for nothing.
+- **Notes:**
+  - The picture is read back from a screenshot (red / blue / green pixel boxes, above the shading bar, whose buttons
+    are coloured too). `still()` waits until two frames agree, since camera moves ease.
+  - **F frames the model from the current side** (`frameBox` keeps the direction). So after an orbit F does not
+    return to the opening side, and the opening framing differs from F's (a tighter fit). Both are pinned as they
+    are. A reopen shows the opening side again.
+  - Shift+7's quarter turn about X is invisible on two boxes along X (a cube maps onto itself). The turn checks use
+    `m_step.glb`, whose blue box is raised.
+  - In 3D, A flies left (WASD): annotating is toggled with `#annoBtn`.
+  - A page that already has an FBX cached from its grid thumbnail may not ask for the texture again. The FBX case
+    runs in a fresh page.
+  - PSD (layers, preview) was covered in block 1.
+  - `makeCameraRig`'s header comment (index.html, "frame-all (F) back to the framing the model opened with") holds
+    only for splats; a mesh's F keeps the side. A stale comment, not changed here.
+  - One run takes about 13 min here (SwiftShader); `run_page` allows 30.
+- **Review:** a fresh agent reviewed it in one round, with mutations:
+  - The mutations were: camera save without `turns`, the explode slider's onChange emptied, the USDLoader fallback
+    replaced by a throw, `setModelTurns` not saving, the model manager's URL modifier removed. All were caught.
+  - It found no bugs and six gaps, all fixed:
+    - a view saved at one turn and recalled at another was never tried (now: three more turns, then 1 brings the
+      turn back);
+    - the explode thresholds had a 1 px margin (now 10 px; the mutation moves 0 px);
+    - Normal / Vertex / wire / X-ray checked only the button (now: the picture changes);
+    - an orbit could not be told from a pan (now: the boxes' gap must change, as a pan keeps it);
+    - the timeout was near the run time;
+    - the `.usdz` check counted the corner controls (now: the margins are ignored).
+
+  The same reviewer confirmed every fix. It re-ran a recall that ignores `cam.turns`, and the new checks caught it.
+  Still uncovered: a note picked after a turn (`setView`'s turn line), and the splat's own turn.
+- **Suite** (SIGHT_REQUIRE_E2E=1, with usd-core): every R0 test passes. The same 9 failures as in 0.138.1 (R0-0 block 3), none from this
+  block: `test_pwa` ×4, `test_review_all.test_pdf_all`, `test_annot_tools.test_tools`,
+  `test_review_page.test_cut_copy_paste`, `test_sources` (`DropFilesE2E`, `file_uri_to_path`).
+- **Block 5 handoff** (the last R0-0 block; the owner runs it from a local session):
+  - What is left, per docs/PLAN-coreline.md R0-0:
+    - board annotations, compare (incl. dropped files), sequences, the library split (Tab);
+    - `.srev` / HTML / PDF export and import;
+    - the tracker link ▾ with the fake ShotGrid server (`tests/sg_fake_server.cjs`) and Coreline's fake
+      (`tests/cl_fake_server.cjs`, docs/CORELINE.md);
+    - UI scale 0.75× / 1.75× (`--ui-k`), light / dark;
+    - a text snapshot of the bars, the panel and the `?` lists;
+    - shortcuts and the touch path of each mode.
+  - Some of this is covered by older tests; check before writing new ones: `test_board_annotations`,
+    `test_review_page` / `_bundle` / `_all`, `sg_view_e2e`, `trackers_e2e`, `cl_view_e2e`, `drop_files_e2e`.
+  - The harness:
+    - reuse `tests/r0_harness.py` (`LiveCase`, `run_page`, `needs`) and `tests/r0_lib.cjs`;
+    - `SIGHT_REQUIRE_E2E=1` makes a missing tool a failure;
+    - `SIGHT_R0_REPORT=<dir>` writes each script's JSON report.
+  - Needed:
+    - node with Playwright, ffmpeg, psd-tools, usd-core.
+  - Lessons:
+    - poll, never wait a fixed time for a debounced write (300–400 ms timers);
+    - a click on an element the app may hide by itself can time out quietly;
+    - read storage from a non-app same-origin page (`/api/settings`) when app pages' timers could interfere;
+    - `isVisible()` ignores overlap: use `elementFromPoint` to tell whether the library split is shown.
+
+## 0.141.1 — 2026-11-26 — Single-video scrub follows the compare
+- **What:** a clip of a few seconds gets a short-GOP scrub copy as soon as it opens. A drag shows that copy, and the full file is sought once when you let go. The green on the timeline is unchanged: it is the part of the file actually in RAM (one painter, shared with compare). A file that fits the cache budget still turns the whole line green, and that is not a sign the seek is instant.
+- **Where:** `app/static/video-cache-bar.js` (`cacheBarHtml`), `index.html` (`loadScrubCopy` from `onReady`, `seekVideo`, `endScrub`), `compare.js` (the lane uses the same painter), `MANUAL.md`, `docs/ARCHITECTURE.md`.
+- **Notes:** the copy is asked only when the file already has a picture (`videoWidth`) and is at least 3 s. The proxy is created with no `src`; a drag sets it, and after the full file presents the frame `src` is cleared, so a hidden copy does not hold a hardware decoder. Until the copy can show a frame the full file is still seeked, so the picture does not sit still for the whole encode. Two slow seeks during a drag still ask, if the open-time ask did not run. `endScrub` queues the full-file seek before `settleScrub`: the timeline calls `seekVideo` while the drag is still on, and a picture drag only calls `endScrub`. The solo RAM budget and `stream()` are unchanged. `start`/`end` without a `spans` array draws nothing.
+- **Review:** pending.
+
 ## 0.141.0 — 2026-11-26 — Tracker grid keeps what it downloaded
 - **What:** a ShotGrid or Coreline project you already opened comes back at once, and only Versions that changed on the site are updated in place. Switching project or type no longer clears the grid and asks for every page again. The source row shimmers while Sight is connecting and turns red when the site does not answer; it stays until you disconnect it. A window full of thumbnails no longer makes the packaged app quit and show "Failed to fetch".
 - **Where:** `app/static/tracker-view.js` (merge by id), `tracker-source.js` (the view cache, IndexedDB `sight-tracker-views`), `shotgrid-core.js` / `coreline-core.js` (`since`, retired), `index.html` (paint the cache, three thumbnail sockets, the source row), `app/server.py` (the event stream keeps the window alive), `Sight.py`.
