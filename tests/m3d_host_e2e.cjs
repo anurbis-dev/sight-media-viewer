@@ -6,10 +6,14 @@
 //   usdz    a store whose model.glbUrl answers null: a .usdz goes straight to three's USDLoader (no conversion
 //           request) and loads; a broken one fails with USDLoader's own error, not an HTTP one. A store with a
 //           glbUrl still asks it first (404 → read here, as Sight does).
+//   frame   model3d-core.js: frameObject3d / splatHome with an aspect ≥ 1 or none place the camera exactly as before;
+//           a portrait aspect moves it back along the same line by 1 / aspect (clamped at 0.2). Sight's lightbox in a
+//           phone-sized window (390 × 844): a GLB of two boxes side by side fits across the canvas (it was cut off).
 "use strict";
 const fs = require("fs");
 const path = require("path");
-const { run } = require("./r0_lib.cjs");
+const L = require("./r0_lib.cjs");
+const { run } = L;
 
 const HOST_HTML = `<!doctype html><html><head><meta charset="utf-8"><title>m3d host</title>
 <script type="importmap">
@@ -31,6 +35,7 @@ const store = {
 const host = { store, toast: () => {}, cacheLimitBytes: () => 1e8, assetById: () => null };
 window.M = createModel3d(host);
 window.THREE = await import("three");
+window.CORE = await import("/static/model3d-core.js");
 window.__ready = true;
 </script></body></html>`;
 
@@ -111,6 +116,76 @@ run(async (cfg, t) => {
     r = await load("good.usdz");
     t.ok("a store with glbUrl: asked first (404), then read here", r.ok && r.meshes > 0 && glbs().length === 1, { r, glbs: glbs() });
   }
+  // ---- frame: the core's framing with an aspect ----
+  {
+    const r = await p.evaluate(() => {
+      const THREE = window.THREE, C = window.CORE;
+      const shot = (aspect) => {
+        const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(50, 1, 0.01, 2000), target = new THREE.Vector3();
+        const obj = new THREE.Mesh(new THREE.BoxGeometry(2, 1, 0.5));
+        obj.position.set(0.3, -0.2, 0.1);
+        const size = aspect === "none" ? C.frameObject3d(THREE, obj, scene, cam, target) : C.frameObject3d(THREE, obj, scene, cam, target, aspect);
+        return { p: cam.position.toArray(), t: target.toArray(), near: cam.near, far: cam.far, size };
+      };
+      const box = new THREE.Box3(new THREE.Vector3(-1, -0.5, -0.25), new THREE.Vector3(1, 0.5, 0.25));
+      const sh = (a) => { const h = a === "none" ? C.splatHome(THREE, box) : C.splatHome(THREE, box, a); return { p: h.p.toArray(), t: h.t.toArray(), near: h.near, far: h.far }; };
+      return { none: shot("none"), wide: shot(1.6), square: shot(1), bad: shot(NaN), tall: shot(0.5), thin: shot(0.05),
+        sNone: sh("none"), sWide: sh(2), sTall: sh(0.5) };
+    });
+    t.eq("frameObject3d: aspect ≥ 1 / unknown frames exactly as before", [r.wide, r.square, r.bad], [r.none, r.none, r.none]);
+    const dist = (v) => Math.hypot(v.p[0] - v.t[0], v.p[1] - v.t[1], v.p[2] - v.t[2]);
+    const dir = (v) => { const d = dist(v); return [0, 1, 2].map((i) => +((v.p[i] - v.t[i]) / d).toFixed(6)); };
+    t.near("…portrait (0.5): twice as far", dist(r.tall) / dist(r.none), 2, 1e-6);
+    t.eq("…along the same line, same target, same near", [dir(r.tall), r.tall.t, r.tall.near], [dir(r.none), r.none.t, r.none.near]);
+    t.ok("…the far plane moves back with it", r.tall.far >= r.none.far * 2 - 1e-9, [r.tall.far, r.none.far]);
+    t.near("…a very thin frame is clamped (×5)", dist(r.thin) / dist(r.none), 5, 1e-6);
+    t.eq("splatHome: wide / none the same", r.sWide, r.sNone);
+    t.near("splatHome: portrait (0.5) twice as far", dist(r.sTall) / dist(r.sNone), 2, 1e-6);
+  }
+  // ---- frame: Sight's lightbox on a phone, upright ----
+  {
+    // (the library's inspector covers the grid at a phone's width: open the picture wide, turn the window into a
+    //  phone's, then step to the model, so the 3D view opens in the portrait frame)
+    //  (mouse: the framing does not depend on touch, and a double tap on the tile proved flaky here)
+    const pg = await L.newPage(t, cfg, { viewport: { width: 1280, height: 800 }, label: "phone" });
+    await L.openLight(pg, cfg.ids["m3d_pic.png"]);
+    await pg.setViewportSize({ width: 390, height: 844 });
+    await pg.waitForTimeout(250);
+    for (const key of ["ArrowRight", "ArrowLeft", "ArrowLeft"]){
+      if (/m3d_boxes/.test(await L.lightTitle(pg).catch(() => ""))) break;
+      await pg.keyboard.press(key);
+      await pg.waitForTimeout(400);
+    }
+    t.ok("phone: the model is open", /m3d_boxes/.test(await L.lightTitle(pg).catch(() => "")), await L.lightTitle(pg).catch(() => ""));
+    await pg.waitForFunction(() => { const l = document.querySelector(".light"); return l && !l.classList.contains("v3d-loading") && document.querySelector("#light3d canvas"); }, null, { timeout: 60000 });
+    let f = null;
+    for (let i = 0; i < 20; i++){
+      await pg.waitForTimeout(300);
+      const box = await pg.$eval("#light3d canvas", (c) => { const r = c.getBoundingClientRect(); return { x: r.left, y: r.top, width: r.width, height: r.height }; });
+      const buf = await pg.screenshot({ clip: box });
+      const g = await pg.evaluate(async (b64) => {
+        const im = new Image(); im.src = "data:image/png;base64," + b64; await im.decode();
+        const c = document.createElement("canvas"); c.width = im.width; c.height = im.height;
+        const x = c.getContext("2d"); x.drawImage(im, 0, 0);
+        const d = x.getImageData(0, 0, c.width, c.height).data, W = c.width, H = c.height, out = { w: W, h: H, x0: 1e9, x1: -1, red: 0, blue: 0 };
+        for (let py = 0; py < H; py += 2) for (let px = 0; px < W; px++){
+          const i = (py * W + px) * 4, r = d[i], gg = d[i + 1], b = d[i + 2];
+          const red = r > gg + 25 && r > b + 25, blue = b > r + 25 && b > gg + 10;
+          if (red) out.red++;
+          if (blue) out.blue++;
+          if (red || blue){ out.x0 = Math.min(out.x0, px); out.x1 = Math.max(out.x1, px); }
+        }
+        return out;
+      }, buf.toString("base64"));
+      if (f && JSON.stringify(f) === JSON.stringify(g)) break;
+      f = g;
+    }
+    t.ok("phone, upright: the canvas is portrait", f && f.h > f.w, f);
+    t.ok("…both boxes are in the picture", f && f.red > 50 && f.blue > 50, f);
+    t.ok("…and fit across with a margin (not cut at the sides)", f && f.x0 > 8 && f.x1 < f.w - 8, f);
+    await pg.context().close();
+  }
+
   // (the deliberate 500 / aborted sniffs are logged by the browser; they are the test, not a failure)
   for (let i = t.errors.length - 1; i >= 0; i--) if (/status of 500 \(Internal Server Error\)|net::ERR_FAILED/.test(t.errors[i])) t.errors.splice(i, 1);
   await ctx.close();

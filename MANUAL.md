@@ -55,7 +55,8 @@
   header (remembered) and scroll on their own (wheel or middle-drag).
   In the 3D view itself, **Ctrl+click** a part of the model to select its mesh (Ctrl+click it
   again to deselect); a click on empty space clears any selection. `F` frames the selection, or
-  the whole model as it is now (exploded, minus hidden meshes), without turning the view.
+  the whole model as it is now (exploded, minus hidden meshes), without turning the view. In a tall, narrow window
+  (a phone held upright) a model or splat opens, and frames, from further back, so it fits across the screen too.
   `H` hides the selected mesh, `Ctrl+H` hides everything else, `Alt+H` shows all meshes again.
 - **3D animation** — a model with animation clips (glTF / GLB, FBX, USD — moving transforms and skeletons) shows a bar above the shading
   toolbar: ▶ / ❚❚, a time slider to scrub (pauses) and, with several clips, a clip picker. A drawing or note

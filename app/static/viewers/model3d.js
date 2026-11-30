@@ -715,7 +715,11 @@ export function createModel3d(host){
       frameBox(box, label){
         const sphere = box.getBoundingSphere(new THREE.Sphere());
         const r = Math.max(sphere.radius, 1e-4);
-        const dist = r / Math.sin(camera.fov * Math.PI / 360) * 1.1;
+        // (by the narrower of the two fields of view: a portrait frame's horizontal one; landscape / square: the
+        //  vertical, the old expression verbatim so the numbers stay the same)
+        const half = camera.aspect > 0 && camera.aspect < 1
+          ? Math.atan(Math.tan(camera.fov * Math.PI / 360) * camera.aspect) : camera.fov * Math.PI / 360;
+        const dist = r / Math.sin(half) * 1.1;
         const dir = camera.position.clone().sub(controls.target);
         if (dir.lengthSq() < 1e-12) dir.set(0.7, 0.45, 0.7);
         view(sphere.center.clone().addScaledVector(dir.normalize(), dist), sphere.center);
@@ -889,6 +893,9 @@ export function createModel3d(host){
         camera.aspect = cw / ch;
         camera.updateProjectionMatrix();
       };
+      // The frame's aspect for a (re)framing: the size synced first; undefined while the frame is collapsed (a side
+      // under 16 px: the camera's aspect is a clamp then, and a home pushed back by it would stay after a resize).
+      const frameAspect = () => { syncSize(); return el.clientWidth >= 16 && el.clientHeight >= 16 ? camera.aspect : undefined; };
       el.insertBefore(renderer.domElement, loadingEl);
       renderer.domElement.addEventListener("contextmenu", (e) => e.preventDefault());
 
@@ -949,7 +956,7 @@ export function createModel3d(host){
         // manual quarter turns about X (as a mesh: turnSplat, getModelTurns), framed from the turned bounds.
         const place = (n) => {
           turnSplat(THREE, m, n);
-          const box = splatBox(THREE, m), home = splatHome(THREE, box);
+          const box = splatBox(THREE, m), home = splatHome(THREE, box, frameAspect());
           controls.target.copy(home.t);
           camera.position.copy(home.p);
           camera.near = home.near; camera.far = home.far; camera.updateProjectionMatrix();
@@ -1303,7 +1310,8 @@ export function createModel3d(host){
       const basePose = { q: obj.quaternion.clone(), p: obj.position.clone() };
       const applyTurns = (n) => applyModelTurns(THREE, obj, basePose, n);
       applyTurns(getModelTurns(aid));
-      frameObject3d(THREE, obj, scene, camera, controls.target);
+      // (the frame's aspect: a portrait frame is framed from further back so the model fits across)
+      frameObject3d(THREE, obj, scene, camera, controls.target, frameAspect());
       // Floor / grid / shadow frustum all depend on the model's bounds, so a turn re-runs this.
       const fitRig = () => {
         // The floor sits under the assembled model: measure with explode undone, then put it back.
@@ -1339,7 +1347,7 @@ export function createModel3d(host){
           setModelTurns(aid, n);
           L.rotated = aid;
           applyTurns(n);
-          camRig.setHome(frameObject3d(THREE, obj, scene, camera, controls.target));
+          camRig.setHome(frameObject3d(THREE, obj, scene, camera, controls.target, frameAspect()));
           fitRig();
         };
         camRig = makeCameraRig(THREE, camera, controls, aid, { get: () => getModelTurns(aid), set: turnTo });

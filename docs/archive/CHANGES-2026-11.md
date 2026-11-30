@@ -2,6 +2,37 @@
 
 Older entries moved out of RECENT.md; newest first. Append-only history.
 
+## 0.145.0 — 2026-11-27 — Lightbox RAM cache default Auto, no 2048 MB cap
+- **What:** Settings → RAM cache is empty = Auto (as much as the machine holds, keeping 2 GB free — the same
+  rule as a tracker's media cache). Type a size in MB only to cap it. The old 32–2048 MB slider ceiling is gone;
+  a saved 128 MB (the old default) becomes Auto.
+- **Where:** `library.py` `SlidingVideoCache` (`limit_mb` 0 = Auto, `available_bytes`, `RESERVE` 2 GB);
+  `index.html` (`clampCache`, `cacheLimitBytes`, the RAM cache field); `compare.js` sends `mb` 0; `defaults.json`;
+  `MANUAL.md`, `docs/ARCHITECTURE.md`; `tests/test_video_cache.py`.
+- **Notes:** Auto for the video window is server RAM (GlobalMemoryStatusEx / MemAvailable). Parsed 3D models in
+  the browser share the typed cap, and on Auto use `navigator.deviceMemory` minus 2 GB (8 GB when the browser
+  will not say). 32 MB is still the floor for a typed size. Compare used to skip `mb: 0` (`if (mb)`).
+- **Review:** pending.
+
+## 0.144.0 — 2026-11-27 — Compare: drawings, eye, mirror, guides; Ctrl-snap and scrub like the viewer
+- **What:** version compare shows drawings while watching (the eye, `Shift+H`), with the lightbox's mirror /
+  flip on the selected layer and the same guides button. Each file's drawings sit on that layer, cut by the
+  swipe the same way as its video. Ctrl while scrubbing snaps the playhead to a drawing / note frame and the
+  drawings follow at once (no mouseup). Until a clip's scrub copy can show, its full file is still seeked, so
+  a green RAM bar no longer leaves the other clips frozen.
+- **Where:** `compare.js` (`snapPlayhead`, `paintDraws` / `.cmp-draws` inside `.cmp-ly`, `toggleMir`,
+  `geom().turn`, `layerHost`, scrub until the copy is ready, stuck-scrub / stray-input recovery); `index.html`
+  (compare annotator `videoTime` / `layerHost` / `showWhileWatching`, guides rebound); `annotate.js`
+  `vidNow` / `followPlayhead` / `layerHost`; `viewers/video.js` `followPlayhead` on scrubT. `MANUAL.md`,
+  `docs/ARCHITECTURE.md`.
+- **Notes:** the selected layer's drawings are the annotator's `.an-layer` on that `.cmp-ly`; the others are
+  review-core SVG in `.cmp-draws`. Both sit inside the layer so Swipe's `clip-path` cuts them. Drawings follow
+  `host.videoTime` (compare `C.T`, lightbox `scrubT`) while the element is still seeking. A leftover `C.scrub`
+  from a lost pointer, or a focused field under the overlay, no longer swallows the bar and the keys.
+  Per-file `sight.viewTurn` is the lightbox's. Until the short-GOP copy is ready, each clip's full file is
+  seeked one-in-flight — the same rule as a single video; a green cache bar is still not a fast long-GOP seek.
+- **Review:** pending.
+
 ## 0.143.1 — 2026-11-27 — R0b-2: the video bar, scrub audio and RAM cache in the video module
 - **What:** pure refactor, no behaviour change meant. index.html's video bar (sound, loop, position field, fps),
   scrub audio and RAM cache calls moved into `app/static/viewers/video-bar.js` (createVideoBar), `scrub-audio.js`

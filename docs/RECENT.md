@@ -14,6 +14,31 @@ Entry format (heading must be exactly `## <version> — <YYYY-MM-DD> — <title>
 
 Add new entries directly below this line.
 
+## 0.150.0 — 2026-11-30 — 3D lightbox: a portrait frame fits the model across (Coreline R2b)
+- **What:** in a tall, narrow frame (a phone held upright; Coreline's R2b review page) the 3D lightbox framed by the
+  vertical field of view only, so a wide model was cut at the sides. The opening framing, a quarter turn's re-frame,
+  a splat's home and F on a selection now also respect the horizontal field of view. Landscape / square frames are
+  framed exactly as before.
+- **Where:** `app/static/model3d-core.js` (`portraitPush(aspect)`; `frameObject3d(…, aspect)` and
+  `splatHome(THREE, box, aspect)` take an optional aspect), `app/static/viewers/model3d.js` (passes the frame's
+  aspect, `frameAspect()`, at open / turn / splat `place`; `frameBox` fits by `min(vFov, hFov)`), `MANUAL.md`, `docs/ARCHITECTURE.md` (phone
+  viewer note). Tests: `tests/m3d_host_e2e.cjs` (core unit checks + Sight's lightbox in a 390 × 844 window).
+- **Notes:** the rule keeps the lightbox's own margin: the corner framing is made for the vertical FOV, and in a frame
+  `aspect` < 1 wide the horizontal FOV is the narrower (tan(h/2) = aspect · tan(v/2)), so the distance is multiplied by
+  1 / aspect along the same line (aspect clamped at 0.2, far plane moved with it, near unchanged). Aspect ≥ 1, missing
+  or not a number → factor 1, the exact old numbers, so the R0-0 3D tests (landscape) are unchanged. The phone app
+  passes no aspect and keeps its own push-back (sphere fit, 1.05); thumbnails pass none either. The home is taken
+  when the view opens / turns: turning the phone later does not re-frame (F goes back to the home it opened with).
+  The aspect is read through `frameAspect()` (size synced first; undefined while a side is under 16 px, so a
+  collapsed host frame at boot does not bake a 5× push into the home). Not done: the floor / grid square
+  (3 × size) is not widened, so in a very narrow frame the camera starts outside it and its near edge can show.
+- **Review (fresh agent):** no correctness bug (aspect ≥ 1 / missing / NaN → factor exactly 1; phone app and
+  thumbnails pass no aspect; `camera.aspect` live at every framing; saved views / setView unaffected; the phone
+  check fails on the old code). Low findings fixed: `frameBox` was 1 ulp off in landscape for some FOVs (the old
+  expression is now kept verbatim for aspect ≥ 1); a host frame collapsed at boot (0 width) would have pushed the
+  home 5× back for good (`frameAspect`). The floor-edge note above is the third, left as is. Re-review (same agent) confirmed both fixes; its
+  docs nit (this entry's Where line) fixed.
+
 ## 0.149.2 — 2026-11-30 — 3D viewer: a failed .ply sniff is not cached; glbUrl may be null (Coreline R2b)
 - **What:** two fixes asked for by the Coreline R2b session that hosts the 3D viewer. (a) A `.ply` whose header sniff
   failed (a non-ok answer, a network error) was remembered as "not a splat" for the session, so a retry with a fresh
@@ -434,34 +459,3 @@ Add new entries directly below this line.
   It also checked 0.144.0 (`followPlayhead` in video.js) and 0.145.0 (`mb: 0` = Auto through `cacheMb`) against the moved
   code and found nothing broken. Nothing to fix, so there was no second round.
 - **Suite:** see the 0.145.2 entry (run on this code before R0b-3).
-
-## 0.145.0 — 2026-11-27 — Lightbox RAM cache default Auto, no 2048 MB cap
-- **What:** Settings → RAM cache is empty = Auto (as much as the machine holds, keeping 2 GB free — the same
-  rule as a tracker's media cache). Type a size in MB only to cap it. The old 32–2048 MB slider ceiling is gone;
-  a saved 128 MB (the old default) becomes Auto.
-- **Where:** `library.py` `SlidingVideoCache` (`limit_mb` 0 = Auto, `available_bytes`, `RESERVE` 2 GB);
-  `index.html` (`clampCache`, `cacheLimitBytes`, the RAM cache field); `compare.js` sends `mb` 0; `defaults.json`;
-  `MANUAL.md`, `docs/ARCHITECTURE.md`; `tests/test_video_cache.py`.
-- **Notes:** Auto for the video window is server RAM (GlobalMemoryStatusEx / MemAvailable). Parsed 3D models in
-  the browser share the typed cap, and on Auto use `navigator.deviceMemory` minus 2 GB (8 GB when the browser
-  will not say). 32 MB is still the floor for a typed size. Compare used to skip `mb: 0` (`if (mb)`).
-- **Review:** pending.
-
-## 0.144.0 — 2026-11-27 — Compare: drawings, eye, mirror, guides; Ctrl-snap and scrub like the viewer
-- **What:** version compare shows drawings while watching (the eye, `Shift+H`), with the lightbox's mirror /
-  flip on the selected layer and the same guides button. Each file's drawings sit on that layer, cut by the
-  swipe the same way as its video. Ctrl while scrubbing snaps the playhead to a drawing / note frame and the
-  drawings follow at once (no mouseup). Until a clip's scrub copy can show, its full file is still seeked, so
-  a green RAM bar no longer leaves the other clips frozen.
-- **Where:** `compare.js` (`snapPlayhead`, `paintDraws` / `.cmp-draws` inside `.cmp-ly`, `toggleMir`,
-  `geom().turn`, `layerHost`, scrub until the copy is ready, stuck-scrub / stray-input recovery); `index.html`
-  (compare annotator `videoTime` / `layerHost` / `showWhileWatching`, guides rebound); `annotate.js`
-  `vidNow` / `followPlayhead` / `layerHost`; `viewers/video.js` `followPlayhead` on scrubT. `MANUAL.md`,
-  `docs/ARCHITECTURE.md`.
-- **Notes:** the selected layer's drawings are the annotator's `.an-layer` on that `.cmp-ly`; the others are
-  review-core SVG in `.cmp-draws`. Both sit inside the layer so Swipe's `clip-path` cuts them. Drawings follow
-  `host.videoTime` (compare `C.T`, lightbox `scrubT`) while the element is still seeking. A leftover `C.scrub`
-  from a lost pointer, or a focused field under the overlay, no longer swallows the bar and the keys.
-  Per-file `sight.viewTurn` is the lightbox's. Until the short-GOP copy is ready, each clip's full file is
-  seeked one-in-flight — the same rule as a single video; a green cache bar is still not a fast long-GOP seek.
-- **Review:** pending.

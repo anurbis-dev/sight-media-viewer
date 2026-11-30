@@ -1732,7 +1732,8 @@ import map: `three` → `./three/three.module.js`, `three/addons/` → `./three/
   three.js is imported only when a model opens (`createViewer(host, blob, {name, extras, turns, onMove})`): a
   gradient-sky env map (`buildEnvTexture` studio) + a key light riding on the camera, OrbitControls
   (one finger orbit, two zoom / pan, damping on; `setView` puts the camera exactly, damping off for that
-  step), Sight's `frameObject3d` pushed back until the model fits across a narrow (portrait) screen;
+  step), Sight's `frameObject3d` (no aspect: the square framing) pushed back until the model's bounding sphere fits
+  across a narrow (portrait) screen (its own rule, 1.05 margin — the lightbox uses `portraitPush`, see the 3D notes);
   renders on demand (`controls` change / `need`), `onMove` after each rendered frame. `still(cam,
   {hidden, explode, aspect, max})` renders a view into a 2D canvas in the same task and puts the live
   camera / meshes / explode back; `attach(el)` moves the canvas when the review screen is rebuilt.
