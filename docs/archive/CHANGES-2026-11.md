@@ -2,6 +2,37 @@
 
 Older entries moved out of RECENT.md; newest first. Append-only history.
 
+## 0.141.3 — 2026-11-26 — The drop-zone test reaches the real drag handler
+- **What:** `test_sources.DropFilesE2E` failed on a clean master with `dropKind is not defined` since 0.135.2. A stale
+  test, not an app bug: dropping files works. Only the test changed (and the version).
+- **Where:** `tests/drop_files_e2e.cjs`.
+- **Notes:**
+  - `dropKind()` lives in index.html's `<script type="module">`, so it is not on `window`. The app's own capture
+    `dragenter` / `dragover` handler (`onOsFileDrag`) calls it from the same module and works. The test called it
+    from `page.evaluate`, which cannot see module-scoped names.
+  - The test now dispatches fake drag events on `document.body`: a plain `Event` with `dataTransfer`, `clientX` and
+    `clientY` defined on it. It reads what the real handler did: `#srcDrop` hidden, `data-kind`, `data-hot`, and
+    `defaultPrevented`. It covers the same seven cases as before (octet-stream, empty type, image, a real file entry,
+    a folder entry, no items, a Sight-internal drag) and also pins the zone split (x 40 = library, x 900 = view) and
+    that the drag is accepted.
+  - Deliberately not done: exposing `dropKind` on `window` just for the test.
+  - A mutation that puts back the pre-0.135.2 rule (an entry-less item counts as a folder) fails the test.
+  - Checked by hand with Playwright on a temp library, using a real `DataTransfer` and `DragEvent`s. An untyped
+    `.mkv`, an octet-stream `.exr` and a `image/png` each got the overlay (kind `file`, zone by X). Each drop was
+    accepted and posted `/api/files/drop` with the matching `mode`.
+  - `test_sources.DropFoldersTest.test_file_uri_to_path` still fails on Linux: it expects a Windows path. It is
+    unrelated and was left as is.
+- **Review:** a fresh agent found no bugs. It ran seven mutations of the drag path and six were caught. The seventh,
+  `unknown` dropped from `dropKind`'s "file" condition, changes no behaviour because the `osFileDrag` fallback still
+  answers "file".
+  - It noted one gap: nothing pinned that the window listener is a capture one, so a child that stops `dragover`
+    cannot block the drop. Now covered by the `stopped` case: the probe is dispatched on a child that calls
+    `stopPropagation`. A non-capture `dragover` listener fails that case.
+
+  The same reviewer confirmed the fix and found nothing new.
+- **Suite:** `test_sources` passes apart from `test_file_uri_to_path`. Every R0 test passes with SIGHT_REQUIRE_E2E=1
+  (`test_r0_annotate`, `_lightbox`, `_review`, `_3d`). They need psd-tools and usd-core, installed here with pip.
+
 ## 0.141.2 — 2026-11-26 — R0-0 block 4: regression tests of the 3D viewer
 - **What:** the fourth block of the R0-0 safety net (docs/PLAN-coreline.md): the lightbox's 3D viewer as it is
   before R0c. No app code changed (only the version).
