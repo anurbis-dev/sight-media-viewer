@@ -14,6 +14,49 @@ Entry format (heading must be exactly `## <version> — <YYYY-MM-DD> — <title>
 
 Add new entries directly below this line.
 
+## 0.146.1 — 2026-11-30 — R0c: the 3D viewer is a module (viewers/model3d.js)
+- **What:** pure refactor, no behaviour change. The lightbox's 3D viewer (~1450 lines of index.html) moved into
+  `app/static/viewers/model3d.js`, `createModel3d(host)`. It covers:
+  - dispose3d and the loaders (glTF with DRACO / meshopt, OBJ, FBX, STL, PLY, USD*, the .usdz → GLB conversion),
+    the parsed-model RAM cache, the splat sniff and companions;
+  - the light / floor / PCSS / sky-occlusion rig, shading, explode and animation;
+  - the fly camera rig with saved views and turns, bind3dZoom, renderStill;
+  - the annotator binding and boot3d.
+
+  Its server ties go through the store's new `model` namespace (sight-store.js): `resUrl` / `nameUrl` (/api/model-res),
+  `glbUrl` (/api/model-glb), `companions`, and `turns` / `setTurns` / `cam` / `setCam` (same keys `sight.v3dRot` /
+  `sight.v3dCams`, through `putSetting`, now passed to `createSightStore`). annotate.js `bind(viewer)` takes
+  `kind: "model3d"` (→ the unchanged `bind3d`). The 3D strings go through labels.js `m3d.*` (same English).
+- **Where:** `app/static/viewers/model3d.js` (new); `index.html` (`model3dHost`, `fillStage` → `mountModel3d`, the
+  imports, `flashV3DToast` stays); `sight-store.js`; `annotate.js` `bind`; `viewers/viewer.js` (kind `model3d`,
+  `viewerFor`); `labels.js`. `docs/ARCHITECTURE.md`, `docs/PLAN-coreline.md`.
+- **Notes:**
+  - `model3dHost` is defined after `annot` / `camKeys` / the 3D globals and before anything can open a model. The old
+    functions were hoisted; the destructured `const`s are not.
+  - The 3D globals index.html reads (v3dCam, v3dInspect, v3dAnim, onV3DRotate, onV3DEnvPresetChange, onV3DEnvFile)
+    stay in index.html. The module writes them through getter / setter properties on the host.
+  - three.js / Spark come in only through bare specifiers (the page's import map). The DRACO folder comes through
+    `import.meta.resolve("three/addons/libs/draco/gltf/")` and is the same URL as before.
+  - The model cache, the splat sniff cache and `threeCtls` are per factory instance. The decoders and the soft-shadow
+    shader patch are module-level.
+  - Left in index.html on purpose: the model inspector, the 3D settings panel, the 3D keys and the thumbnails.
+    The thumbnails use `loadModel` / `applyCompanions` / `isSplatAsset` / `getModelTurns` from the module.
+  - One tiny difference: the "open in an external viewer" placeholder now escapes the extension.
+- **Review:** a fresh agent diffed the moved code region by region against the old index.html and ran a free-variable
+  scan. It found no bug: the URLs are byte-identical, the keys are unchanged, there is no TDZ, the getters and setters
+  hit the same globals, and the module instances are shared. It found cosmetic leftovers: two comments split from
+  their functions, the threeCtls note cut short, and two unused exports. All were fixed, and the same reviewer
+  confirmed the fixes (no code line lost).
+- **Bench** (`tools/bench_lightbox.py`, this machine, 3 runs each, run alternately before (812522a) / after, medians):
+  open image 14 / 14 / 14 ms both; open video 48 both; frame step 31 both; close 245 / 245 / 245 before,
+  244 / 245 / 245 after. No change. An earlier after-run gave open image 19–20 ms while the reviewer was loading the
+  machine; the alternating runs show that was noise.
+- **Suite** (Windows, SIGHT_REQUIRE_E2E=1, ffmpeg from D:\AI_dev\.testbin, merged with R0f 0.146.0): every R0 test
+  passes (`test_r0_3d`, `_annotate`, `_lightbox`, `_review`, `_views`, `test_r0a_store`, `test_r0d_narrow`,
+  `test_r0e_labels`, `test_r0f_caps`, `test_merge_parity`; 20 tests). One earlier run of the set, before the merge,
+  failed `test_r0_annotate`'s `g_pic` geometry (a brush stroke ~5 % off its golden). That test does not touch 3D, and
+  run alone it passed 3 / 3 on this branch and on the base: flaky under load.
+
 ## 0.146.0 — 2026-11-30 — R0f: the permissions hook (`host.can`, `refreshCaps`)
 - **What:** for Coreline's per-role review rights (ADR-0039; its GET returns `caps`), annotate.js asks an optional
   `host.can(cap)`: `"write"` (draw, notes, replies, edit / delete, reference images, picture texts, screenshots, import,
@@ -379,78 +422,3 @@ Add new entries directly below this line.
   fails the same way on a clean origin/master here (the PDF build; `test_review_all.test_pdf_all` is the known twin).
   Otherwise the known failures only: `test_pwa` ×4, `test_annot_tools.test_tools`, `test_review_page.test_cut_copy_paste`,
   `test_sources.test_file_uri_to_path`. 2 skips by design (macOS / Windows launchers).
-
-## 0.141.4 — 2026-11-26 — R0-0 block 5: regression tests of the board, compare, sequence, exports, trackers and the look
-- **What:** the last block of the R0-0 safety net (docs/PLAN-coreline.md). No app code changed (only the version).
-  It is also the first R0 run on Windows: blocks 1–4 pass there too, after the two environmental fixes below.
-- **Where:** `tests/test_r0_views.py` runs four page scripts. Each script's header lists its checks:
-  - `r0_board_e2e.cjs`: the board's annotator (Shift+A, the button, Esc). A stroke and a note are board rows in world
-    units, drawn on a moved and zoomed camera, and the camera moves them. The item keys are held back while drawing;
-    with it off, plain A frames. Undo / redo, the notes button, the library split (Tab, ◧). Touch: a tap, a two-finger
-    pan + pinch, a finger stroke.
-  - `r0_compare_e2e.cjs`: compare from the selection (the button, K). Layouts 1–4, Swipe, Difference, ↑ / ↓, H, the
-    chips. A stroke and a note made in compare go to the selected file; the note keeps `data.compare`, and K in the
-    lightbox brings that session back. A card dropped from the split onto the lightbox joins the set (⧉ counts 2).
-    The sequence: bar, title, ← / →, ⏮ / ⏭, Shift+L, a click on the track. Touch: long press, the touch bar's Compare
-    and Play in sequence, the buttons.
-  - `r0_export_e2e.cjs`: from Export ▾, PDF, web page (opened in a browser), `.srev` (format, asset id and name,
-    author, rows, points in picture px) and Copy as text. An edited `.srev` imported back (a reply, a new note), then
-    again (nothing doubled). The ShotGrid link ▾ against `sg_fake_server.cjs`: the pick view, project, search, link,
-    Sync now ("1 sent", `data.sg`), Unlink. Touch.
-  - `r0_ui_e2e.cjs`: Interface Scale 0.75 / 1 / 1.75 (`--ui-k`), the bars' sizes and their placement on screen. The
-    Light theme, kept across a reload, then Graphite. A text snapshot, `tests/r0_ui_snapshot.json`, of the top bars,
-    the lightbox / video / sequence / compare bars, the annotator's bar, the review panel and every mode's `?` list.
-    Touch at 1.75×.
-- **Notes:**
-  - **Windows (environmental, tests only):**
-    - Playwright's own Chromium on Windows has no H.264, so every MP4 stayed black and blocks 1–4 failed at
-      `waitMedia`. `r0_lib.cjs` now launches Edge on win32 (`channel: "msedge"`, the browser Sight.py opens there);
-      `SIGHT_PW_CHANNEL` overrides it (`""` = Playwright's Chromium).
-    - `run_page` decoded node's output with the ANSI code page and crashed on some bytes; it now reads UTF-8.
-    - With both fixes, blocks 1–4 pass on Windows unchanged: no font or file-order differences showed.
-  - Tools on this machine: ffmpeg is `imageio_ffmpeg`'s binary (already in `~/.sight/runtime`), put on PATH as
-    `D:\AI_dev\.testbin\ffmpeg.exe`. The `playwright` npm package (1.56.1, matching the cached browsers) lives in
-    `D:\AI_dev\node_modules`, outside the repo; node finds it by walking up from `tests/`.
-  - R0Export patches `app.review.export_dir` to a temp folder and `app.server.reveal_paths` to a no-op, so nothing
-    lands in the real Downloads and no Explorer window opens. Class cleanups undo the patches and stop the fake ShotGrid
-    even if set-up fails.
-  - Pinned as they are, not bugs:
-    - a board opens with the library beside it (`canvasSplit` on);
-    - Stack with Swipe on (the default) is written `"swipe"` in a note's `compare`;
-    - the review panel is not zoomed by the Interface Scale (320 px at every scale);
-    - at 1.75× the annotator toolbar and the compare bar wrap onto more lines (only "at least scaled" is checked).
-  - The snapshot leaves out file names, times, the RAM figure and the dictation chip (it shows the browser's
-    language). Rewrite it with `SIGHT_R0_UPDATE_SNAPSHOT=1` only on purpose. R0e must leave it unchanged.
-  - The tracker link ▾ on Coreline is still covered by `cl_view_e2e`, and the SG ▾ show / hide by `trackers_e2e`. The
-    ZIP export is covered by `test_review_all`.
-  - Board touch: a tap on the annotate button right after a finger stroke brings no click. This is PLAN.md "Found by
-    the R0-0 regression tests" item 6, already known; the script waits 0.6 s.
-- **Review:** a fresh agent reviewed the block and ran four app-code mutations:
-  - compare's `noteExtra` returning null: caught;
-  - board rows in viewport px: caught only by the camera check;
-  - the `.srev` author dropped: not caught;
-  - plain A toggling the board annotator: not caught.
-
-  It found five problems, all fixed:
-  - the px checks were circular: page px came from the annotation layer's own transform. Now they come from the card
-    box, the compare `<img>` and the lightbox media box, and the board strokes are drawn on a moved and zoomed camera;
-  - the `.srev` author and asset id were not checked;
-  - "plain A frames" was not checked;
-  - the second import waited a fixed 1.5 s; it now waits for the `/api/review/import` response;
-  - R0Export could leak its patches and the fake ShotGrid if set-up failed.
-
-  The same reviewer re-ran the mutations and confirmed every fix. Each mutation is now caught by a named check: the viewport-px
-  board rows by the four world-units checks too.
-- **Suite** (Windows, SIGHT_REQUIRE_E2E=1, 182 tests, 5 skipped by design): every R0 test passes (blocks 1–5).
-  12 older tests fail. None is from this block, which changes no app code:
-  - the R0Export flake found by this run is fixed: the picture re-fits a moment after the panel shows, so the script
-    now waits 0.6 s of stillness before aiming;
-  - known before: `test_pwa` ×4, `test_annot_tools.test_tools`, `test_review_page.test_cut_copy_paste`;
-  - Windows-only, in older tests, environmental:
-    - `test_coreline.ConfigTest.test_store` expects POSIX mode 0o600 (NTFS gives 0o666);
-    - `test_review_page.test_two_clips`, `test_pwa.test_bundle` and `test_trackers.test_js_settings_form` read node's
-      output with the ANSI code page, so "—" / "·" arrive garbled (the same fix as `run_page`'s would do);
-    - `test_pwa.test_touch` and `test_export_extent.test_page` were not looked into.
-
-    These tests launch Playwright's own Chromium (no H.264 on Windows). `test_review_all.test_pdf_all` and
-    `test_sources` pass here.
