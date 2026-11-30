@@ -2,6 +2,41 @@
 
 Older entries moved out of RECENT.md; newest first. Append-only history.
 
+## 0.143.0 — 2026-11-26 — R0d: the narrow layout (notes under the player)
+- **What:** below 600 px of the annotator host's own width (a phone, a narrow lightbox / compare, a narrow
+  embedding container) the notes panel sits under the player across the width, 45 % of the height; its top edge is a
+  grabber (mouse or finger) that sets the height, double-click / double-tap resets it. The drawing bar spans the
+  width there. Wide is unchanged.
+- **Where:** `annotate.js` `applyNarrow` / `NARROW` / `PH` / `panelH`, `bindPanelEdge` (axis by mode), `mount` (a
+  ResizeObserver on the host), the CSS (narrow rules at the end; the wide rules guarded by `:where(:not(.an-narrow))`).
+  `tests/r0d_narrow_e2e.cjs` + `tests/test_r0d_narrow.py`; `tests/r0a_host.html` takes `?frame=` / `?narrowAt=`.
+  ARCHITECTURE "Annotator store" → "Narrow layout (R0d)". MANUAL (the review panel paragraph).
+- **Notes:**
+  - It is the host's width, not the window's (ResizeObserver, border box: the panel's padding must not feed back).
+    `host.narrowAt` sets the breakpoint (0 = never). A board host is never narrow (canvas.js `stripWidth` assumes a
+    right-hand panel).
+  - New setting `sight.annotate.panelh` (a share of the host's height, capped by the window; 0 = default 45 %,
+    20–75 %). `sight.annotate.panelw` is untouched.
+  - Any narrow host with the panel on gets `padding-bottom: var(--an-ph)` (an embedding host lays its player out
+    above it); the lightbox's 3D controls on its bottom edge are lifted by `translate`.
+  - Sight's lightbox in the split view (library alongside) can go under 600 px on a desktop: then it is narrow too.
+  - At a phone's size the library's inspector covers the grid, so the test opens the tile wide and then shrinks the
+    window (phone emulation cannot open a tile by taps, see r0_lightbox_e2e.cjs).
+- **Review:** a fresh agent found the wide cascade unchanged. Its findings, all fixed:
+  - unmount took `.an-narrow` off while the lightbox / compare view faded out, so the panel jumped to the right;
+  - the ResizeObserver watched the content box, which the panel's own padding changes ("ResizeObserver loop" errors);
+  - minor: an observer on a board host, an old observer not disconnected on a second mount, vertical wobble
+    blocking the wide double-tap reset, and the touch grabber reaching into the video bar.
+  The same reviewer confirmed the fixes. It found one new problem: the touch grabber reached over the header's buttons. Fixed: it ends where they begin (a test checks it). It then confirmed that fix too.
+  It also noted that a host whose height follows its content settles over a few frames, so ARCHITECTURE asks
+  embedding hosts for a definite height.
+- **Suite** (Linux, SIGHT_REQUIRE_E2E=1): every R0 test passes (incl. `test_r0_lightbox` and `test_r0_3d` with
+  psd-tools / usd-core) except R0Export's PDF check (known); `test_r0a_store` and `test_r0d_narrow` pass. Older
+  annotation / review tests: only the known failures (`test_annot_tools.test_tools`,
+  `test_review_page.test_cut_copy_paste`, `test_review_all.test_pdf_all`).
+- **For the owner (Windows):** try the lightbox with the library alongside, dragged narrow, and a phone browser on
+  the HTML review / Coreline later.
+
 ## 0.142.2 — 2026-11-27 — R0b-1: the viewer interface and the image / video viewer modules
 - **What:** pure refactor, no behaviour change. The lightbox's 2D player (`attachViewer`, ~460 lines of index.html)
   moved into `app/static/viewers/`: `viewer.js` (the interface, PLAN-coreline decision 8), `view2d.js` (the shared core),

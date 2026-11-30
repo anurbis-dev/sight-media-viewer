@@ -288,6 +288,13 @@ input::placeholder, textarea::placeholder { color: var(--subtle); }
 /* Touch selection mode (long-press a tile): a bar within thumb reach, above the narrow-screen drawers (z 20). */
 .touch-selbar { position: fixed; left: 50%; bottom: max(16px, env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 30; display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 16px; max-width: calc(100vw - 32px); box-sizing: border-box; border: 1px solid var(--border-strong); border-radius: 12px; background: var(--surface-2, var(--bg)); box-shadow: 0 8px 24px rgb(0 0 0 / .35); }
 .touch-selbar[hidden] { display: none; }
+/* Manual order in a collection: where the dragged tiles will land (set by markReorder, data-ins = l/r/t/b). */
+.card[data-ins]::before { content: ""; position: absolute; z-index: 6; background: var(--accent); border-radius: 2px; pointer-events: none; }
+.card[data-ins="l"]::before { left: 0; top: 0; bottom: 0; width: 3px; }
+.card[data-ins="r"]::before { right: 0; top: 0; bottom: 0; width: 3px; }
+.card[data-ins="t"]::before { left: 0; right: 0; top: 0; height: 3px; }
+.card[data-ins="b"]::before { left: 0; right: 0; bottom: 0; height: 3px; }
+.top-pop .pop-note { padding: 6px 10px 4px; max-width: 220px; font-size: 11px; line-height: 1.4; color: var(--subtle); }
 .touch-selbar .ts-count { font-size: 13px; color: var(--fg); white-space: nowrap; }
 .touch-selbar .btn { min-height: 40px; white-space: nowrap; }
 body.touch-sel-on .grid { padding-bottom: 88px; }
@@ -852,6 +859,8 @@ body.k-alt:not(.k-rot) .view.vid, body.k-alt:not(.k-rot) .view.vid .view-media, 
     <span class="ts-count" id="tsCount"></span>
     <button class="btn" id="tsSeq" type="button" hidden>▶▶ Play in sequence</button>
     <button class="btn" id="tsCmp" type="button" hidden><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" style="vertical-align:-3px;margin-right:4px"><rect x="3" y="5" width="11" height="14" rx="1.5"/><path d="M14 8h5.5A1.5 1.5 0 0 1 21 9.5v8a1.5 1.5 0 0 1-1.5 1.5H14"/><path d="M14 3v18" stroke-dasharray="2 2"/></svg>Compare</button>
+    <button class="btn" id="tsMove" type="button" hidden title="Change their place in this collection's manual order">Move</button>
+    <button class="btn" id="tsMoveEnd" type="button" hidden>To end</button>
     <button class="btn ghost" id="tsClose" type="button" style="width:40px;padding:0" aria-label="Leave selection mode" title="Leave selection mode">✕</button>
   </div>
   <div id="colorPop" class="color-pop" hidden></div>
@@ -3199,6 +3208,7 @@ function ensureCard(a, i, L, pos){
       const d = drag;
       if (!d) return;
       drag = null;
+      markReorder(null);   // (the manual-order drop bar: a detached source tile never gets the window's dragend)
       d.off();
       d.g.remove();
       el.draggable = false;
@@ -3598,6 +3608,8 @@ function paintSelection(){
 // is on, a finger tap toggles a tile (appending, so click order holds) and a double tap opens nothing. It ends
 // whenever the selection is cleared or replaced (selectOnly) or becomes empty. The bottom bar shows the count,
 // *Play in sequence* (2+ videos) and ✕.
+let movePick = false;   // touch "Move" (manual order in a collection) waiting for the tap that names the place
+let reorderMark = null; // the tile showing the manual-order drop bar
 function syncTouchSel(nSeq){
   if (state.touchSelect && !state.selectedIds.length) state.touchSelect = false;
   const bar = document.getElementById("touchSelBar");
@@ -3605,11 +3617,16 @@ function syncTouchSel(nSeq){
   const on = !!state.touchSelect && !grid.hidden;
   bar.hidden = !on;
   document.body.classList.toggle("touch-sel-on", on);
+  if (!on || !canReorder()) movePick = false;
   if (!on) return;
   const n = state.selectedIds.length;
-  document.getElementById("tsCount").textContent = `${n} selected`;
-  document.getElementById("tsSeq").hidden = (nSeq ?? seqSelection().length) < 2;
-  document.getElementById("tsCmp").hidden = cmpCandidates(state.selectedIds).length < 2;
+  document.getElementById("tsCount").textContent = movePick ? "Tap a tile to put them before it" : `${n} selected`;
+  document.getElementById("tsSeq").hidden = movePick || (nSeq ?? seqSelection().length) < 2;
+  document.getElementById("tsCmp").hidden = movePick || cmpCandidates(state.selectedIds).length < 2;
+  const mv = document.getElementById("tsMove");
+  mv.hidden = !canReorder();
+  mv.textContent = movePick ? "Cancel" : "Move";
+  document.getElementById("tsMoveEnd").hidden = !movePick;
 }
 const LONG_PRESS_MS = 500;
 // Right-click on an annotate button resets every tool's settings (and puts the brush back in hand).
@@ -3846,6 +3863,7 @@ grid.addEventListener("click", (e) => {
   const card = cardFromEvent(e);
   // Touch selection mode: a finger tap on a tile toggles it (mouse clicks keep their meaning).
   // Empty space does nothing then (a missed tile must not drop the selection; ✕ / Esc end the mode).
+  if (movePick && canReorder()){ if (card) dropReorder(card.dataset.id, false); return; }   // (touch "Move": the tap names the place)
   if (state.touchSelect && fingerish(lastGridPtr)){ if (card) toggleSelect(card.dataset.id); return; }
   if (!card){
     if (!e.shiftKey) selectOnly(null);
@@ -3860,6 +3878,84 @@ grid.addEventListener("click", (e) => {
     else if (a && a.status !== "missing" && light.id !== a.id) showInLight(a);
   }
 });
+
+// ---- Manual order inside a collection (0.149.0) ------------------------------------------------------------------
+// Sort: Manual in a plain collection shows the collection's own order (collection_assets.pos); elsewhere Manual is
+// the order files were added. Mouse: drag tiles within the grid; a bar on the tile under the pointer shows where they
+// land (left / right half; top / bottom in the one-column list). Touch: long-press to select, Move, then tap a tile
+// (they go before it) or To end. The server renumbers the whole order (Library.move_in_collection); the loaded list
+// is reordered the same way here, which keeps pull()'s offset paging consistent with the server's new order.
+// (movePick / reorderMark are declared above syncTouchSel, which runs during start-up)
+function canReorder(){ return !!state.filter.collection && !state.filter.smart && !state.sort.key && !trkListOn(); }
+function markReorder(el, side){
+  if (reorderMark && reorderMark !== el) delete reorderMark.dataset.ins;
+  reorderMark = el || null;
+  if (el) el.dataset.ins = side;
+}
+// Where the moved tiles go, from the tile they were dropped on (after = its far half): `before` = the first tile from
+// there on that is not itself moving, `after` = the last one before that point that is not moving (null = none).
+// `after` matters when nothing loaded follows (a list not loaded to the end): the server puts them right after it
+// rather than at the end of the whole collection. undefined = that tile is not in the list any more.
+function reorderPlace(id, after, moving){
+  let i = state.items.findIndex((a) => a.id === id);
+  if (i < 0) return undefined;
+  if (after) i++;
+  let j = i - 1;
+  while (i < state.items.length && moving.has(state.items[i].id)) i++;
+  while (j >= 0 && moving.has(state.items[j].id)) j--;
+  return { before: i < state.items.length ? state.items[i].id : null, after: j >= 0 ? state.items[j].id : null };
+}
+// toEnd: the touch bar's To end (the end of the whole collection, past what is loaded).
+async function dropReorder(targetId, after, toEnd = false){
+  movePick = false;
+  syncTouchSel();
+  if (!canReorder()) return;   // (sort / view changed since the drag or the Move tap)
+  const cid = state.filter.collection;
+  const moving = new Set(state.selectedIds);
+  const place = toEnd ? { before: null, after: null } : reorderPlace(targetId, after, moving);
+  const ids = state.items.filter((a) => moving.has(a.id)).map((a) => a.id);   // (grid order, not click order)
+  if (!place || !ids.length || !cid) return;
+  // Every loaded tile is moving (all selected): no neighbour to place by, and the server's "end" would send them
+  // past the unloaded rest. Nothing to do.
+  if (!toEnd && !place.before && !place.after) return;
+  const before = place.before;
+  try { await api(`/api/collections/${encodeURIComponent(cid)}/order`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids, ...place }) }); }
+  catch (e){ flash("Could not reorder: " + e.message, 4000); return; }
+  if (state.filter.collection !== cid || !canReorder()) return;   // the view changed meanwhile (its next pull is fresh)
+  if (state.pulling){ wantReset = true; return; }   // a page is arriving: reload rather than mix two orders
+  const set = new Set(ids);
+  const keep = state.items.filter((a) => !set.has(a.id));
+  const moved = state.items.filter((a) => set.has(a.id));
+  let at = before ? keep.findIndex((a) => a.id === before) : keep.length;
+  if (at < 0) at = keep.length;
+  if (toEnd && state.total != null && state.items.length < state.total){
+    // To the very end of a list not loaded to the end: they come back when paging reaches them.
+    for (const a of moved) loadedIds.delete(a.id);
+    state.items = keep;
+  } else state.items = [...keep.slice(0, at), ...moved, ...keep.slice(at)];
+  scheduleRender();
+}
+grid.addEventListener("dragover", (e) => {
+  if (!cardDrag?.live || !canReorder() || !e.dataTransfer.types.includes("application/x-sight-ids")) return;
+  e.preventDefault();
+  const card = e.target.closest?.(".card[data-id]");
+  // Over a gap between tiles the last bar stays (so the drop still lands there); before any, nothing to drop on.
+  if (!card || !grid.contains(card)){ e.dataTransfer.dropEffect = reorderMark ? "move" : "none"; return; }
+  e.dataTransfer.dropEffect = "move";
+  const r = card.getBoundingClientRect();
+  const vert = layout().cols === 1;
+  const after = vert ? e.clientY > r.top + r.height / 2 : e.clientX > r.left + r.width / 2;
+  markReorder(card, vert ? (after ? "b" : "t") : (after ? "r" : "l"));
+});
+grid.addEventListener("dragleave", (e) => { if (reorderMark && !grid.contains(e.relatedTarget)) markReorder(null); });
+grid.addEventListener("drop", (e) => {
+  const mark = reorderMark, side = mark?.dataset.ins;   // (read before markReorder(null) deletes it)
+  markReorder(null);
+  if (!mark || !cardDrag?.live || !canReorder() || !e.dataTransfer.types.includes("application/x-sight-ids")) return;
+  e.preventDefault();
+  dropReorder(mark.dataset.id, side === "r" || side === "b");
+});
+window.addEventListener("dragend", () => markReorder(null), true);
 
 grid.addEventListener("auxclick", (e) => { if (e.button === 1) e.preventDefault(); });
 // Block the native context menu everywhere (sidebar, inspector, grid, our own #ctx menu…)
@@ -3939,6 +4035,7 @@ function applyFilter(patch){
   fltSeq++; renderFilterBtn();   // (a smart collection picked or left: other conditions are in effect)
   renderNav();
   resetList();
+  syncTouchSel();   // (Move only where the manual order can change)
 }
 
 // Collapsible "sec" header shared by Sources / Collections / Tags in the nav, and reused
@@ -9297,6 +9394,10 @@ function renderSortPop(){
     <button type="button" class="dir-btn" data-act="dir" ${state.sort.key ? "" : "disabled"}><span class="chk">${state.sort.dir === "desc" ? "↓" : "↑"}</span>${esc(dirLabel)}</button>
     <div class="sep"></div>
     ${SORT_OPTIONS.map(([key, label]) => `<button type="button" data-sort="${esc(key)}"><span class="chk">${state.sort.key === key ? "✓" : ""}</span>${esc(label)}</button>`).join("")}
+    <div class="sep"></div>
+    <div class="pop-note">${state.filter.collection
+      ? "Manual: this collection's own order. Drag tiles to rearrange (touch: hold a tile, then Move)."
+      : "Manual: the order files were added. Inside a collection, Manual is its own order: drag tiles to rearrange."}</div>
   `;
 }
 $("sortPop").onclick = (e) => {
@@ -9317,6 +9418,7 @@ $("sortPop").onclick = (e) => {
   renderSortPop();
   closeTopPops();
   resetList();
+  syncTouchSel();   // (Move only in Manual order)
 };
 $("sortBtn").onclick = () => toggleTopPop("sortPop", renderSortPop);
 
@@ -9468,6 +9570,10 @@ $("cmpSelBtn").onclick = () => compareIds(state.selectedIds);
 $("tsCmp").onclick = () => compareIds(state.selectedIds);
 $("tsSeq").onclick = () => openSequence(seqSelection());
 $("tsClose").onclick = () => selectOnly(null);
+$("tsMove").onclick = () => { movePick = !movePick && canReorder(); syncTouchSel(); };
+$("tsMoveEnd").onclick = () => {
+  dropReorder(null, false, true);
+};
 
 // Only one of the top-bar dropdowns is open at a time; tracked by element id so the button
 // that owns it can show an "active" state.

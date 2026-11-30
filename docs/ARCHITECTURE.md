@@ -182,6 +182,12 @@ build_app_macos.sh       macOS build (dist/Sight.app); on Linux the same script 
   exists yet). Additive migrations live in `Library._migrate()` (`CREATE TABLE IF NOT EXISTS`,
   `PRAGMA table_info` + `ALTER TABLE ADD COLUMN`).
 - `/api/state` returns sources, counts, tags, collections, **boards**, scanIgnore, buildMs, **version**.
+- **Manual order in a collection** (0.149): `collection_assets.pos` (REAL, per membership). Sort "" (Manual) with
+  `collection=` orders by it (`list_assets`; NULL pos — a row an older Sight inserted — last, then asset rowid);
+  everywhere else Manual is `ORDER BY rowid`. `add_to_collection` appends (max pos + 1); `replace` keeps the pos;
+  `POST /api/collections/{cid}/order {ids, before}` (`move_in_collection`) puts ids before `before` (null / not a
+  member / itself moving = end) and renumbers the whole collection 0..n-1. Smart collections refuse. The page
+  (`dropReorder`, index.html) reorders its loaded `state.items` the same way so offset paging stays consistent.
 - Dropping folders on the window adds them as sources (`POST /api/sources/drop`): paths the page
   could read (`File.path`, `file://` URLs) plus folder names matched to the Explorer / Finder
   selection (Chromium hides the OS path; NFC-folded so Finder NFD matches `File.name`). Lookup runs

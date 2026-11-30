@@ -15,6 +15,11 @@
   tags and collections; click to filter, and drag assets into a collection to group them.
   A click with a slightly shaky hand stays a click: a thumbnail is dragged only after the pointer has moved about 12 px.
   A drag that is dropped on nothing (or cancelled with Esc) leaves the selection where it was.
+- **Sort: Manual** — in the library, a source or a folder it is the order files were added. Inside a collection
+  it is the collection's own order: drag thumbnails within the grid to rearrange them (a bar on the tile under the
+  pointer shows where they land; several selected files move together). New files join at the end. On a touch
+  screen: hold a thumbnail to select (tap more to add), press **Move**, then tap the tile they should go before, or
+  **To end**. Other sorts (Name, Date…) leave the manual order as it was. Smart collections have no manual order.
 - **Tags** — select one or more assets and edit tags in the details panel.
 - **Details preview** — the details panel shows only the file's thumbnail plus its info, for every
   type. Playback, waveforms, font/text previews and the 3D viewer are in the lightbox (Space /

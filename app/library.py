@@ -4337,10 +4337,11 @@ class Library:
             )
             self.conn.commit()
 
-    def move_in_collection(self, cid: str, ids: list[str], before: str | None) -> bool:
-        """Manual order of a plain collection: put `ids` (members, in the given order) right before member `before`,
-        or at the end when `before` is empty / not a member. The whole order is renumbered 0..n-1 (members missing a
-        pos keep their place after the ordered ones, as the grid shows them). False for a smart collection / no-op."""
+    def move_in_collection(self, cid: str, ids: list[str], before: str | None, after: str | None = None) -> bool:
+        """Manual order of a plain collection: put `ids` (members, in the given order) right before member `before`;
+        failing that (empty / not a member / itself moving) right after member `after` (the page sends it for a drop
+        after the last tile it has loaded); failing both, at the end. The whole order is renumbered 0..n-1 (members
+        missing a pos keep their place after the ordered ones, as the grid shows them). False: smart / no-op."""
         if self.query("SELECT 1 FROM collections WHERE id=? AND rule IS NOT NULL", (cid,)):
             return False
         with self.lock:
@@ -4353,7 +4354,12 @@ class Library:
                 return False
             mset = set(moving)
             rest = [i for i in cur if i not in mset]
-            at = rest.index(before) if before and before in have and before not in mset else len(rest)
+            if before and before in have and before not in mset:
+                at = rest.index(before)
+            elif after and after in have and after not in mset:
+                at = rest.index(after) + 1
+            else:
+                at = len(rest)
             new = rest[:at] + moving + rest[at:]
             self.conn.executemany(
                 "UPDATE collection_assets SET pos=? WHERE collection_id=? AND asset_id=?",
