@@ -1153,6 +1153,17 @@ def build_app(lib: Library, settings: SettingsStore | None = None, dev: bool = F
         lib.add_to_collection(cid, [str(x) for x in ids])
         return {"ok": True}
 
+    @app.post("/api/collections/{cid}/order")
+    async def collection_order(cid: str, request: Request) -> dict:
+        # Manual order of a plain collection: {ids: [...], before: id | null} — move ids before `before` (null = end).
+        body = await json_body(request)
+        ids = body.get("ids") or []
+        if not isinstance(ids, list):
+            raise HTTPException(400, "ids must be a list")
+        before = body.get("before")
+        moved = lib.move_in_collection(cid, [str(x) for x in ids[:5000]], str(before) if before else None)
+        return {"ok": True, "moved": moved}
+
     @app.delete("/api/collections/{cid}/assets")
     async def uncollect_assets(cid: str, request: Request) -> dict:
         body = await json_body(request)

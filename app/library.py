@@ -1634,6 +1634,13 @@ class Library:
                 )
                 """
             )
+        # 0.149.0: a plain collection keeps its own order (Sort: Manual + drag a tile in the grid). `pos` is per
+        # membership; backfilled from the assets' rowid so an upgraded collection shows what Manual showed before.
+        # A row an older Sight inserts has pos NULL and sorts after the ordered ones (then by rowid).
+        cacols = {r[1] for r in self.conn.execute("PRAGMA table_info(collection_assets)")}
+        if "pos" not in cacols:
+            self.conn.execute("ALTER TABLE collection_assets ADD COLUMN pos REAL")
+            self.conn.execute("UPDATE collection_assets SET pos = (SELECT rowid FROM assets WHERE id = asset_id)")
         bicols = {r[1] for r in self.conn.execute("PRAGMA table_info(board_items)")}
         if "flip_x" not in bicols:
             self.conn.execute("ALTER TABLE board_items ADD COLUMN flip_x INTEGER NOT NULL DEFAULT 0")
@@ -2330,11 +2337,11 @@ class Library:
                 old["animated"], 1 if moved_thumb else 0, new_id,
             ),
         )
-        cols = self.query("SELECT collection_id FROM collection_assets WHERE asset_id=?", (old_id,))
+        cols = self.query("SELECT collection_id, pos FROM collection_assets WHERE asset_id=?", (old_id,))
         if cols:
-            self.executemany(
-                "INSERT OR IGNORE INTO collection_assets(collection_id, asset_id) VALUES (?,?)",
-                [(c["collection_id"], new_id) for c in cols],
+            self.executemany(   # (keeps its place in each collection's manual order)
+                "INSERT OR IGNORE INTO collection_assets(collection_id, asset_id, pos) VALUES (?,?,?)",
+                [(c["collection_id"], new_id, c["pos"]) for c in cols],
             )
         self.execute("DELETE FROM collection_assets WHERE asset_id=?", (old_id,))
         # Board cards follow the file too (and their name / path snapshot with it).
@@ -4138,6 +4145,11 @@ class Library:
     ) -> list[dict]:
         clause, args = self._clause(q, kind, source_id, tag, missing, collection_id, folder, review, cond)
         order_sql = self._order_by(sort, order)
+        if collection_id and not self._SORT_EXPR.get(sort):
+            # Manual inside a collection: its own order (collection_assets.pos, see move_in_collection).
+            pos = "(SELECT pos FROM collection_assets WHERE collection_id=? AND asset_id=assets.id)"
+            order_sql = f"ORDER BY {pos} IS NULL, {pos}, rowid"
+            args.extend([collection_id, collection_id])
         sql = f"SELECT {self._LIST_COLS} FROM assets WHERE {clause} {order_sql} LIMIT ? OFFSET ?"
         args.extend([limit, offset])
         return [self._list_item(r) for r in self.query(sql, tuple(args))]
@@ -4313,11 +4325,42 @@ class Library:
     def add_to_collection(self, cid: str, ids: list[str]) -> None:
         if self.query("SELECT 1 FROM collections WHERE id=? AND rule IS NOT NULL", (cid,)):
             return   # a smart collection has no members: its filter decides
-        rows = [(cid, i) for i in ids if i]
-        self.executemany(
-            "INSERT OR IGNORE INTO collection_assets(collection_id, asset_id) VALUES (?,?)",
-            rows,
-        )
+        ids = [i for i in dict.fromkeys(ids) if i]
+        with self.lock:
+            # New members go to the end of the collection's manual order (one past its last pos).
+            row = self.conn.execute(
+                "SELECT COALESCE(MAX(pos), -1) m FROM collection_assets WHERE collection_id=?", (cid,)).fetchone()
+            base = float(row[0]) + 1
+            self.conn.executemany(
+                "INSERT OR IGNORE INTO collection_assets(collection_id, asset_id, pos) VALUES (?,?,?)",
+                [(cid, i, base + k) for k, i in enumerate(ids)],
+            )
+            self.conn.commit()
+
+    def move_in_collection(self, cid: str, ids: list[str], before: str | None) -> bool:
+        """Manual order of a plain collection: put `ids` (members, in the given order) right before member `before`,
+        or at the end when `before` is empty / not a member. The whole order is renumbered 0..n-1 (members missing a
+        pos keep their place after the ordered ones, as the grid shows them). False for a smart collection / no-op."""
+        if self.query("SELECT 1 FROM collections WHERE id=? AND rule IS NOT NULL", (cid,)):
+            return False
+        with self.lock:
+            cur = [r[0] for r in self.conn.execute(
+                "SELECT ca.asset_id FROM collection_assets ca LEFT JOIN assets a ON a.id = ca.asset_id"
+                " WHERE ca.collection_id=? ORDER BY ca.pos IS NULL, ca.pos, a.rowid", (cid,))]
+            have = set(cur)
+            moving = [i for i in dict.fromkeys(str(x) for x in ids) if i in have]
+            if not moving:
+                return False
+            mset = set(moving)
+            rest = [i for i in cur if i not in mset]
+            at = rest.index(before) if before and before in have and before not in mset else len(rest)
+            new = rest[:at] + moving + rest[at:]
+            self.conn.executemany(
+                "UPDATE collection_assets SET pos=? WHERE collection_id=? AND asset_id=?",
+                [(float(k), cid, i) for k, i in enumerate(new)],
+            )
+            self.conn.commit()
+        return True
 
     def remove_from_collection(self, cid: str, ids: list[str]) -> None:
         self.executemany(

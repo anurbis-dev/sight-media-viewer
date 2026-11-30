@@ -2,6 +2,61 @@
 
 Older entries moved out of RECENT.md; newest first. Append-only history.
 
+## 0.142.1 — 2026-11-26 — R0a block 5: the annotator's CSS reads host tokens through `--an-*`
+- **What:** a refactor; Sight looks the same. Every theme / layout token the annotator's stylesheet takes from the
+  host goes through an `--an-<name>` property that falls back to Sight's name, so another host maps its own theme.
+  This is the last R0a block: R0a is done.
+- **Where:** `annotate.js` (the styles section, written by a script: 121 uses wrapped, nested fallbacks too; the
+  `--an-pwk` inline style). `tests/r0a_store_e2e.cjs` "tokens". `docs/ARCHITECTURE.md` "Annotator store".
+- **Notes:**
+  - Tokens: border, border-strong, fg, accent, subtle, surface, surface-2, surface-3, muted, ok, font, canvas-bg, bg,
+    ui-k, bar-h. Sight must never define an `--an-<token>` of these names. JS reads of `--bg` / `--bar-h` also try
+    `--an-bg` / `--an-bar-h` first.
+  - Left for later stages: UI strings through labels (R0e); dynamic `import()` was not needed for the optional
+    modules (the host hands them in through the store, block 1).
+- **Review:** a fresh agent undid the wrapping by script and got HEAD back byte for byte (no broken parenthesis,
+  `calc()`, prefix mix-up or lost fallback); no `--an-<token>` is defined anywhere in Sight. It found two tokens
+  read in JS with the raw name (`--bg` for a canvas snapshot's fill, `--bar-h` for the offer toast). Fixed: they
+  read `--an-*` first. The same reviewer confirmed the fix and found nothing new.
+- **Suite** (Linux, SIGHT_REQUIRE_E2E=1, every test module incl. `test_r0_3d`, 187 tests): every R0 test passes except
+  R0Export's PDF check (as on origin/master here, see 0.141.5); `test_r0a_store` passes (57 checks). Otherwise the
+  known failures only: `test_pwa` ×4, `test_review_all.test_pdf_all`, `test_annot_tools.test_tools`,
+  `test_review_page.test_cut_copy_paste`, `test_sources.test_file_uri_to_path`. 2 skips by design.
+- **For the owner (Windows):** R0a touched every server call of the annotator. Worth a quick try in daily use: notes,
+  replies, the review state, screenshots, exports / import, the SG ▾ link, dictation, and a save while offline.
+
+## 0.142.0 — 2026-11-26 — R0a block 4: apply rows by id (live updates without a reload)
+- **What:** the annotator's API has `applyRows(rows)`: rows changed elsewhere are applied by id to the open file, and
+  undo / redo survive (a step that touches a changed row is dropped, never written back). For Coreline's live updates
+  (R2). Sight does not call it, so Sight behaves the same.
+- **Where:** `annotate.js` `applyRows` / `applyNow` / `applyLater` / `applyBusy`, `S.seenAt` (newest `updated_at`
+  seen per row, from load and applied rows), `S.statusBusy` (counted around `setStatus`'s write; nothing else
+  changed there). `tests/r0a_store_e2e.cjs` "apply". `docs/ARCHITECTURE.md` "Annotator store" (the rules).
+- **Notes:**
+  - Rows that cannot be applied safely now wait and apply later (a gesture, an open editor, loading, a state write).
+    Applying them at once broke an open editor: a picture text / pin editor wrote its start copy back over the change
+    (or revived a deleted row), the eraser's undo step held the old copy, and the panel's re-render dropped a note /
+    reply being typed.
+  - A tombstone still removes a row that has a patch queued here, and drops the patch (the server skips patches of
+    deleted rows, so nothing would bring the delete back). A queued delete or create / revive is left to the store.
+  - Not done: the store's own echo of a write it changed in a merge drops that undo step (conservative; the copy on
+    screen is the server's).
+- **Review:** a fresh agent found no Sight change. It found ten problems in the first cut: the open editors and the
+  eraser above; a late older row overwriting a newer one (now `S.seenAt` / the landed write's send time); a
+  tombstone ignored while a patch was queued; rows dropped while loading (now they wait); rows with no target taken
+  by every file (now ignored); a deleted status row ignored and a status without history keeping the old history;
+  a status row racing this window's own state write (now it waits); a gesture cancelled by an unchanged echo (no
+  abort any more: rows wait); an unsupported new version leaving the stale copy (now removed). All fixed, with tests
+  of the tombstone + queued patch, an older copy, no target, a note editor open while rows arrive, the cleared state.
+
+  The same reviewer confirmed every fix. It then found one more: a state row read before this window's own state write
+  could arrive after it and turn the state back. Fixed (`S.statusAt`: the held state's stamp, from load, an applied
+  row and `setStatus`; an older row is ignored; a failed write restores the old stamp), with a test; the same reviewer
+  confirmed it. Left as noted: local edits are not kept in `S.seenAt` past the 30 s of `OB.recent`; `S.applyQ` is not
+  bounded while busy.
+- **Suite** (Linux, SIGHT_REQUIRE_E2E=1): `test_r0_lightbox`, `_annotate`, `_review`, `_views` pass except R0Export's
+  PDF check (as on origin/master here, see 0.141.5); `test_r0a_store` passes (55 checks).
+
 ## 0.141.7 — 2026-11-26 — R0a block 3: stamps in every row write; undo stamped now for a merging store
 - **What:** every row write the annotator queues carries its stamps; Sight's server ignores them, so Sight behaves
   the same. For a store that merges on the server (`store.mergesOnServer`, Coreline) an undo / redo of a note is

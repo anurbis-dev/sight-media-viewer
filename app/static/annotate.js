@@ -3751,6 +3751,9 @@ export function createAnnotator(host){
     if (!el) return;
     const L = lockOf(), acts = L?.actions || [];
     S.ui.classList.toggle("an-locked", !!L);
+    // The CSS only stops the mouse; inert also takes the covered parts out of the keyboard's reach (Tab + Space).
+    for (const c of [...S.ui.children].filter((c) => !c.classList.contains("an-ph") && !c.classList.contains("an-lock"))
+      .concat([...S.ui.querySelectorAll(".an-ph > button:not([data-act=close]), .an-trks")])) c.inert = !!L;
     el.hidden = !L;
     el.innerHTML = !L ? "" : `<p>${esc(L.text)}</p>` + (acts.length ? `<div class="an-lock-acts">${acts.map((a, i) =>
       `<button type="button" class="an-ib" data-lockact="${i}">${esc(a.label)}</button>`).join("")}</div>` : "");
