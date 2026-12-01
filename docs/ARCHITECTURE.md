@@ -543,6 +543,9 @@ one; never write rows outside the queue (ordering per row id depends on it); `fl
 no `/api/…` URL, no `fetch()` of the host's API, no `localStorage` read of a setting. What it needs comes from the
 host: `host.store` (required), `host.getSetting(key)` → string | null (falls back to localStorage) /
 `host.putSetting(key, string)`, and `host.author()` (the name in notes, replies, state events, the review state).
+`host.userPanel?(anchor)` opens the host's "You" panel from the notes panel's person button (Sight: `openUserPanel`,
+with `host.paintUserBtns` drawing the initials); a host without it (its author is the signed-in user: Coreline) gets
+no person button.
 Sight's store is `app/static/sight-store.js` (`createSightStore({api})`); index.html makes **one** and gives it to
 all three annotators, because the write queue is one per page and takes the first store it sees (it also sets
 `RC.setImageSource(store.shotSrc)`). Imports are relative (`./keys.js`), so the module works under any URL prefix;
@@ -618,7 +621,11 @@ Store members (`?` = optional: missing hides the control and skips the feature):
 - `previews?` (stored note previews): `list(aid)` → `{keys, v}`, `url(aid, tok, v)`, `put(aid, tok, v, blob)`,
   `prune(aid, keep)`. Without it every preview is made in the browser each time.
 - `exportReview?(kind "pdf"|"html"|"zip"|"package", payload)`; `importReview?(bytes, {restore, before}|null)` → a
-  Response (404 = the media is not in the library).
+  Response (404 = the media is not in the library). `exportKinds?` (an array of those kinds) narrows the Export menu
+  to the listed ones (the per-file entries and a sequence's "all clips" block alike; the export backdrop shows only
+  while a picture kind — pdf / html / zip — is listed); missing or not an array = every kind (Sight), `[]` = none.
+  Coreline: `["package"]`. The "all clips" entries call `host.seqExport(kind)` with the menu's own names
+  `pdf` / `zip` / `html` / `pkg` (not `package`).
 - `trackers?`: `api(key, p, opts)`, `rows(aid)` (with tombstones), `importPackage(pkg)` — the link ▾.
 - `dictation?(opts)` → dictation.js's `createDictationUI` (the mic; hidden without it).
 - `video` (the video viewer's RAM window, scrub copy and scrub sound, R0b-2) and `model` (the 3D viewer, R0c):

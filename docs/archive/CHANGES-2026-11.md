@@ -2,6 +2,21 @@
 
 Older entries moved out of RECENT.md; newest first. Append-only history.
 
+## 0.145.1 — 2026-11-30 — R0b-2's review, finished after it shipped
+- **What:** no code change. R0b-2 (0.143.1, f3edbb6) was merged with "Review: pending" after its session was lost.
+  This entry supersedes that line.
+- **Where:** `docs/PLAN-coreline.md` (the R0b-2 line gave 0.142.3; it shipped as 0.143.1). `app/version.py`.
+- **Review:** a fresh agent compared `f7c8528..f3edbb6` (video-bar.js, scrub-audio.js, video-cache.js, video.js,
+  sight-store.js, index.html) line by line against the removed index.html code. It found no correctness bug:
+  - `lt()` is read on every use;
+  - the store calls build the same URLs, bodies and headers;
+  - no removed identifier is still referenced;
+  - load order, listener order and touch code are unchanged.
+
+  It also checked 0.144.0 (`followPlayhead` in video.js) and 0.145.0 (`mb: 0` = Auto through `cacheMb`) against the moved
+  code and found nothing broken. Nothing to fix, so there was no second round.
+- **Suite:** see the 0.145.2 entry (run on this code before R0b-3).
+
 ## 0.145.0 — 2026-11-27 — Lightbox RAM cache default Auto, no 2048 MB cap
 - **What:** Settings → RAM cache is empty = Auto (as much as the machine holds, keeping 2 GB free — the same
   rule as a tracker's media cache). Type a size in MB only to cap it. The old 32–2048 MB slider ceiling is gone;

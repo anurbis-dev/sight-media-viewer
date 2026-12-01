@@ -3,7 +3,8 @@
      one annotator on a plain picture, with a fake store that records every call and keeps rows in memory.
      The query string sets the store: ?merges=1 (mergesOnServer), ?prefix=<queue prefix>, ?bare=1 (only the
      required members), ?frame=<px> (the frame #light that wide, R0d), ?narrowAt=<px> (host.narrowAt), ?t=mark (R0e: host.t answers «key» for every key; window.__t: [key, vars] asked;
-     window.__toasts: the host toasts), ?caps=1 (host.can answers window.__caps[cap]: missing = undefined, "throw" throws). window.__log: [{m, a}] calls; window.__rows: id -> row; window.A: the annotator. -->
+     window.__toasts: the host toasts), ?exk=all|<kind,…> (store.exportReview, with store.exportKinds unless all),
+     ?user=1 (host.userPanel counts calls in window.__userPanel), ?seq=<n> (host.seqClips answers n), ?caps=1 (host.can answers window.__caps[cap]: missing = undefined, "throw" throws). window.__log: [{m, a}] calls; window.__rows: id -> row; window.A: the annotator. -->
 <html><head><meta charset="utf-8"><title>r0a host</title>
 <style>
   html, body { margin: 0; height: 100%; background: #222; color: #ddd; font: 13px sans-serif; }
@@ -43,6 +44,11 @@ const store = {
   shotBlob: async () => new Blob(),
 };
 if (q.get("prefix")) store.queue = { prefix: q.get("prefix") };
+// ?exk=all: the store exports every kind (exportReview, no exportKinds); ?exk=package,pdf: only those (exportKinds)
+if (q.has("exk")){
+  store.exportReview = async (kind, payload) => { rec("exportReview", [kind]); return { ok: true }; };
+  if (q.get("exk") !== "all") store.exportKinds = q.get("exk").split(",").filter(Boolean);
+}
 window.__store = store;
 const settings = window.__settings = new Map([["sight.annotate.read", "true"]]);   // the notes panel open
 const A = window.A = createAnnotator({
@@ -53,6 +59,8 @@ const A = window.A = createAnnotator({
   toast: (text) => { (window.__toasts = window.__toasts || []).push(String(text)); },
   ...(q.get("t") === "mark" ? { t: (k, v) => { (window.__t = window.__t || []).push([k, clone(v)]); return window.__tOff ? undefined : "«" + k + "»"; } } : {}),
   ...(q.has("narrowAt") ? { narrowAt: Number(q.get("narrowAt")) } : {}),
+  ...(q.get("user") === "1" ? { userPanel: (anchor) => { window.__userPanel = (window.__userPanel || 0) + 1; } } : {}),
+  ...(q.has("seq") ? { seqClips: () => Number(q.get("seq")), seqExport: (kind) => rec("seqExport", [kind]) } : {}),
   ...(q.get("caps") === "1" ? { can: (c) => { const v = (window.__caps || {})[c]; if (v === "throw") throw new Error("can: " + c); return v; } } : {}),
 });
 if (q.get("frame")) document.getElementById("light").style.right = "auto", document.getElementById("light").style.width = q.get("frame") + "px";

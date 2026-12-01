@@ -14,6 +14,28 @@ Entry format (heading must be exactly `## <version> — <YYYY-MM-DD> — <title>
 
 Add new entries directly below this line.
 
+## 0.151.0 — 2026-12-01 — Host hooks: store.exportKinds, no person button without host.userPanel (Coreline R3)
+- **What:** two hooks for a host that embeds annotate.js. (a) `store.exportKinds` (e.g. `["package"]`) narrows the
+  notes panel's Export menu to the listed kinds — the per-file entries and a sequence's "all clips" block alike; the
+  export backdrop shows only while a picture kind (pdf / html / zip) is listed. (b) A host that passes no
+  `host.userPanel` gets no person button in the panel header (Export / close stay at the right edge). Coreline used
+  to hide both with its own CSS rule. Sight passes no `exportKinds` and its user panel, so Sight sees no change.
+- **Where:** `app/static/annotate.js` (`exportKind(k)` / `picExports()` next to `reviewer`; `buildPanel` removes the
+  unlisted entries once, the export button's open handler and `paintBoardPanel` use `picExports()` for the
+  backdrop, `.an-mseq` hides when no `[data-exall]` is left; `.an-user` `hidden` without `userPanel`, CSS
+  `.an-user[hidden] + .an-trks…` keeps the right-hand buttons right), `docs/ARCHITECTURE.md` (store members,
+  `host.userPanel`), `tests/r0a_host.html` (`?exk=`, `?user=1`, `?seq=`). New test: `tests/test_r0g_host_ui.py` +
+  `tests/r0g_host_ui_e2e.cjs` (desktop and touch; fails on the old code).
+- **Notes:** `exportKinds` missing (or not an array) = every kind when `exportReview` exists; `[]` = none. The kinds
+  are read once when the panel is built (like `exportReview` / `importReview`): a host sets them before
+  `createAnnotator`. "Copy notes as text" and the import are not export kinds (import still follows
+  `importReview` and `can("write")`). The HTML review page and the phone app do not embed annotate.js.
+- **Review (fresh agent):** no correctness bug (Sight unchanged without `exportKinds`; text / import
+  untouched; board mode, the lock and the backdrop paths checked). Fixed: the "right edge" test check measured only
+  the gap between Export and close (it passed without the new CSS rule; now the distance from the header's right
+  edge, shown to fail without it); docs now say `host.seqExport` gets the menu's names (`pkg`, not `package`) and that
+  a non-array `exportKinds` = every kind (fails open, kept). Re-review (same agent) confirmed all three fixes.
+
 ## 0.150.0 — 2026-11-30 — 3D lightbox: a portrait frame fits the model across (Coreline R2b)
 - **What:** in a tall, narrow frame (a phone held upright; Coreline's R2b review page) the 3D lightbox framed by the
   vertical field of view only, so a wide model was cut at the sides. The opening framing, a quarter turn's re-frame,
@@ -444,18 +466,3 @@ Add new entries directly below this line.
   It found no bug. Its leftover was `seqExportAll`'s direct rows read, now `loadRows`, and the same reviewer confirmed that change.
 - **Suite** (Linux, SIGHT_REQUIRE_E2E=1, psd-tools + usd-core, 13 tests): every R0 test incl. `test_r0_3d`, `test_r0a_store`
   and `test_r0d_narrow` passes except R0Export's PDF check (known). This also covers 0.145.1, which changed no code.
-
-## 0.145.1 — 2026-11-30 — R0b-2's review, finished after it shipped
-- **What:** no code change. R0b-2 (0.143.1, f3edbb6) was merged with "Review: pending" after its session was lost.
-  This entry supersedes that line.
-- **Where:** `docs/PLAN-coreline.md` (the R0b-2 line gave 0.142.3; it shipped as 0.143.1). `app/version.py`.
-- **Review:** a fresh agent compared `f7c8528..f3edbb6` (video-bar.js, scrub-audio.js, video-cache.js, video.js,
-  sight-store.js, index.html) line by line against the removed index.html code. It found no correctness bug:
-  - `lt()` is read on every use;
-  - the store calls build the same URLs, bodies and headers;
-  - no removed identifier is still referenced;
-  - load order, listener order and touch code are unchanged.
-
-  It also checked 0.144.0 (`followPlayhead` in video.js) and 0.145.0 (`mb: 0` = Auto through `cacheMb`) against the moved
-  code and found nothing broken. Nothing to fix, so there was no second round.
-- **Suite:** see the 0.145.2 entry (run on this code before R0b-3).
