@@ -14,6 +14,34 @@ Entry format (heading must be exactly `## <version> — <YYYY-MM-DD> — <title>
 
 Add new entries directly below this line.
 
+## 0.160.0 — 2026-12-01 — "Zoom button"; a separate speed divider for tile / notes-picture zoom
+- **What:** Settings → Zoom: *Drag button* is renamed **Zoom button** (UI, help text, MANUAL). New slider **Tile divider**
+  (1–8, default 2): the library grid's tile-size drag and the notes list's picture-size drag run at *Speed* ÷ divider,
+  so thumbnail sizing is tuned apart from the preview / compare / 3D / board zoom (which keep plain *Speed*).
+- **Where:** `index.html` (`DEFAULT_THEME.tileZoomDiv`, `tileZoomSettings()` next to `setTile`, grid `onPtrMove`,
+  `annotBase.zoomSettings`, settings row), `defaults.json`, label text in `labels.js` / comments in `annotate.js`,
+  `compare.js`, `viewers/model3d.js`; MANUAL, ARCHITECTURE.
+- **Notes:** the divider only scales `zoomSpeed` in a copy of the theme; button choice and Invert are shared. A bad /
+  zero stored value falls back to the default. The theme key stays `zoomButton` (only the label changed).
+
+## 0.159.0 — 2026-12-01 — Grid tile size and notes thumbnails follow the zoom drag
+- **What:** the library grid's tile-size drag and the notes list's picture-size drag use the common zoom drag: the
+  *Drag button* (right, or middle — then the other button scrolls), any direction, *Speed*, *Invert*, Shift slower.
+  A right click in the grid still opens the card / grid menu whichever drag the right button has.
+- **Where:** `index.html` grid `pointerdown` / `onPtrMove` / `onPtrUp` (`panDrag.menu`, `tileDrag` as a factor on the
+  size at the press), the browser "?" row, `annotBase.zoomSettings`; `annotate.js` `bindThumbZoom` (capture-phase
+  pointerdown, sets `e._panScroll` so `attachPanScroll` skips a middle press it takes; right button scrolls the list
+  in "middle" mode; `THUMB_PER_PX` gone); `tests/r0_ui_snapshot.json` ("Right-drag ↕" → "Right-drag"); MANUAL,
+  ARCHITECTURE.
+- **Notes:** the annotator host's `zoomSettings()` is optional (no host value: right-button zoom). Both drags rebase
+  when the size hits its limit, so there is no dead zone to drag back through. The size now changes by a factor
+  (doubling in ~58 px at speed 1) instead of px per px — faster than the old grid drag (0.9 px/px). Touch unchanged
+  (fingers send button 0). Not added: ending the notes drag on `lostpointercapture` (a Windows overlay drops capture
+  mid-drag; the buttons-bit check ends a drag released outside).
+- **Review (fresh agent):** no correctness bug. Polish taken: the dead zone past the size limit (rebase on clamp).
+  Re-review (same agent) confirmed both fixes and found nothing new (left: the zoom cursor may flicker on a shaky
+  pointer held against the size limit — cosmetic).
+
 ## 0.158.0 — 2026-12-01 — Zoom drag in any direction, zoom on the middle or right button; 3D lights raise / lower
 - **What:** (a) Settings → Zoom: *Drag axis* is gone — a zoom drag counts any direction (right / up = in, left / down =
   out; *Invert* flips). New *Drag button*: **Right** (default, middle pans — as before) or **Middle** (right pans). Applies
@@ -348,57 +376,3 @@ Add new entries directly below this line.
   formula, frameTime idempotency, bare starts, raw player times all right; re-sync never touches an existing row's
   ctx; `sg_unit` frame 1025 → 1.000 still holds). One low finding: the window was 0.6 ms and also caught 3-dp player
   times saved with fps unknown; narrowed to 0.5 ms (+1e-9) in both copies. Re-review confirmed it.
-
-## 0.149.0 — 2026-11-30 — Manual order inside a collection
-- **What:** Sort: Manual used to be only "the order files were added", and dragging tiles in the grid did nothing to
-  it (the owner's report: "drag-drop does not change the order"). Inside a plain collection Manual is now the
-  collection's own order: drag tiles within the grid (an accent bar on the target tile's left / right half, top /
-  bottom in the one-column list); touch: long-press to select, **Move** in the selection bar, then tap a tile (they
-  go before it) or **To end**. The Sort popover now says what Manual means where you are.
-- **Where:** `library.py` (`collection_assets.pos` migration + backfill from asset rowid, `list_assets` order,
-  `add_to_collection` appends, `move_in_collection`, `replace` keeps pos), `server.py` `POST /api/collections/{cid}/order`,
-  `index.html` (`canReorder`, `markReorder`, `reorderBefore`, `dropReorder`, grid dragover/drop, `#tsMove` /
-  `#tsMoveEnd` in `syncTouchSel`, `.card[data-ins]` CSS, Sort popover note). Tests: `tests/test_collection_order.py`,
-  `tests/collection_order_e2e.cjs` (run the server with `SIGHT_HOME` on a temp dir holding five throwaway images).
-- **Notes:** library / source / folder views keep rowid order — deliberately no global manual order (one order
-  over tens of thousands of files is not useful, and it would fight rescans). The drop computes `before` from the
-  loaded list (first non-moving tile from the drop point); the server renumbers the whole collection, so a
-  filtered view (search inside a collection) moves within the full order consistently. After the POST the page
-  reorders `state.items` in place (pull() is otherwise its only writer); if a page is arriving it reloads instead.
-  Moving to the very end of a list not fully loaded drops the moved items from the loaded list (paging brings them
-  back). The drop bar is `data-ins` on the card (className is rewritten by `ensureCard`, dataset is not); cleared
-  on drop / dragend / leaving the grid / the tile drag's `finish`.
-- **Review (fresh agent):** five findings, all fixed: (1) the drop read the side after `markReorder(null)` deleted it,
-  so a right / bottom-half drop acted as left / top; (2) a drop after the last *loaded* tile went to the end of the
-  whole collection, so the page now also sends `after` (last non-moving tile before the drop point) and
-  `move_in_collection` places by before → after → end; only touch *To end* cuts the loaded list; (3) a pending
-  touch Move survived a sort / filter change and could rewrite the order, so `dropReorder` checks `canReorder()`
-  before the POST and `applyFilter` / the sort handler call `syncTouchSel`; (4) the bar could stay when the source
-  tile was virtualised away; (5) the server truncated ids silently (now 400 above 50000). Re-review confirmed all
-  fixes and found one more edge (every loaded tile moving, list partly loaded: the server sent them past the
-  unloaded rest), now a no-op; confirmed too.
-
-## 0.148.3 — 2026-11-30 — Merge with R0c / R0f; the tracker lock also stops the keyboard
-- **What:** this machine's 0.146.0–0.147.2 were renumbered 0.147.0–0.148.2 on merging origin/master (R0f 0.146.0,
-  R0c 0.146.1 took those numbers). A locked notes panel (record still syncing / deleted on the tracker) now also
-  ignores Tab + Space: the covered parts are `inert`, not only `pointer-events: none`.
-- **Where:** `annotate.js` `paintLock` (inert), the merge of `toggle` / `setAsset` / the API object (tracker `locked()`
-  first, then R0f's `allowed("write")` / `can("write")`; both `lock` and `refreshCaps, can` exported; both CSS rules
-  kept).
-- **Notes:** the lock and caps are independent: lifting the lock re-enables nothing caps forbid (caps use
-  `disabled` / hidden, the lock a class + inert); `refreshCaps` only ever turns drawing off and ends in `syncPanel`,
-  which repaints the lock.
-- **Review (fresh agent, whole diff vs origin/master):** no bug in the merge. Six low findings: fixed the keyboard
-  hole in the lock. Left as known: compare's own annotator (`cmpAnnot`) has no
-  tracker lock; "Try again" briefly lifts the lock and, if the local copy then fails too, leaves it lifted; "Keep,
-  unlinked" leaves the file in the tracker's media cache (evictable by `make_room` / Clear cache); `trk_open`'s
-  `fresh` is returned but read by nobody;
-  `forget_media` stops at a file Windows holds open (500; the page retries 4x, but paths already removed in the
-  failed call are not reported, so their library entries stay until a rescan). A first fix that skipped OSError was
-  reverted on re-review: it returned ok, the page never retried, and the held file was left orphaned (mark deleted).
-  The right fix: delete what can be, drop entries for it, still fail so the page retries; keep the mark of a held file.
-- **Re-review:** the same reviewer confirmed the inert fix (same parts as the CSS, never replaced, cleared on lift /
-  file switch) and the revert of the forget_media change.
-- **Suite** (Windows, SIGHT_REQUIRE_E2E=1): every R0 test (`test_r0_*`, `test_r0a_store`, `_r0d_narrow`, `_r0e_labels`,
-  `_r0f_caps`), `test_shotgrid`, `test_trackers`, `test_merge_parity` pass except the known Windows-only
-  `test_trackers test_js_settings_form` (console encoding); annotate / review / caps / shotgrid re-run after the fix.

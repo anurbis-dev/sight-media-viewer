@@ -107,7 +107,8 @@ build_app_macos.sh       macOS build (dist/Sight.app); on Linux the same script 
   `.foo:not([hidden]) { display:flex }` (canvas.js injects its own `<style>` this way).
 - Reused controls: drag / wheel zoom formula (`zoomFactorDrag`: dx − dy, any direction) and
   `zoomButton/zoomSpeed/zoomInvert` theme settings (`dragButtons(theme)` → `{zoom, pan}` button numbers: "right"
-  zooms with button 2 and pans with 1, "middle" swaps them; the library grid's tile drag stays on the right)
+  zooms with button 2 and pans with 1, "middle" swaps them — also the library grid's tile size and the notes list's thumbnails, via the annotator host's
+  optional `zoomSettings()` — those two get `tileZoomSettings()` in index.html: zoomSpeed ÷ theme `tileZoomDiv`; a right click without a move still opens the grid's / board's menu)
   (one setting for every zoom: lightbox, canvas, text, 3D via `bind3dZoom` in viewers/model3d.js — OrbitControls'
   own dolly is off there — and version compare via `getZoomSettings`; `review-draw.js` / mobile keep their own),
   (lightbox = canvas), marquee modes via `combineSelection` (plain = replace, Ctrl = toggle,

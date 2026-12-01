@@ -2184,7 +2184,7 @@ export function createCompare(host){
   function helpGroups(){
     const vid = !!C && vids().length > 0;
     const k = (key) => T("compare.help.key." + key), h = (key) => T("compare.help." + key);
-    const midZoom = dragButtons(host.getZoomSettings?.() || {}).zoom === 1; // (the host's Drag button setting)
+    const midZoom = dragButtons(host.getZoomSettings?.() || {}).zoom === 1; // (the host's Zoom button setting)
     const zd = midZoom ? "middleDrag" : "rightDrag", pd = midZoom ? "rightDrag" : "middleDrag";
     return [
       { group: h("group.layout"), rows: [

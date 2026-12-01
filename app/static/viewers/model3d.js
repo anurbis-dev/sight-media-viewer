@@ -1408,7 +1408,7 @@ export function createModel3d(host){
   }
 
   // The lightbox 3D viewer hands its camera and a synchronous frame grab to the annotator.
-  // Zoom in the 3D viewer follows the viewer-wide zoom settings (Speed, Drag button, Invert) like the 2D viewers.
+  // Zoom in the 3D viewer follows the viewer-wide zoom settings (Speed, Zoom button, Invert) like the 2D viewers.
   // OrbitControls' own wheel / right-drag / pinch dolly is switched off (enableZoom); the wheel and a plain
   // right-drag call dollyOut with the same factor the 2D viewers compute (exp of the same delta), so one setting
   // changes every zoom. A two-finger pinch is handled here too (speed only: its direction is the finger gap).

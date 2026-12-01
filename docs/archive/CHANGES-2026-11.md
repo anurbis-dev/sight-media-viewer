@@ -2,6 +2,60 @@
 
 Older entries moved out of RECENT.md; newest first. Append-only history.
 
+## 0.149.0 — 2026-11-30 — Manual order inside a collection
+- **What:** Sort: Manual used to be only "the order files were added", and dragging tiles in the grid did nothing to
+  it (the owner's report: "drag-drop does not change the order"). Inside a plain collection Manual is now the
+  collection's own order: drag tiles within the grid (an accent bar on the target tile's left / right half, top /
+  bottom in the one-column list); touch: long-press to select, **Move** in the selection bar, then tap a tile (they
+  go before it) or **To end**. The Sort popover now says what Manual means where you are.
+- **Where:** `library.py` (`collection_assets.pos` migration + backfill from asset rowid, `list_assets` order,
+  `add_to_collection` appends, `move_in_collection`, `replace` keeps pos), `server.py` `POST /api/collections/{cid}/order`,
+  `index.html` (`canReorder`, `markReorder`, `reorderBefore`, `dropReorder`, grid dragover/drop, `#tsMove` /
+  `#tsMoveEnd` in `syncTouchSel`, `.card[data-ins]` CSS, Sort popover note). Tests: `tests/test_collection_order.py`,
+  `tests/collection_order_e2e.cjs` (run the server with `SIGHT_HOME` on a temp dir holding five throwaway images).
+- **Notes:** library / source / folder views keep rowid order — deliberately no global manual order (one order
+  over tens of thousands of files is not useful, and it would fight rescans). The drop computes `before` from the
+  loaded list (first non-moving tile from the drop point); the server renumbers the whole collection, so a
+  filtered view (search inside a collection) moves within the full order consistently. After the POST the page
+  reorders `state.items` in place (pull() is otherwise its only writer); if a page is arriving it reloads instead.
+  Moving to the very end of a list not fully loaded drops the moved items from the loaded list (paging brings them
+  back). The drop bar is `data-ins` on the card (className is rewritten by `ensureCard`, dataset is not); cleared
+  on drop / dragend / leaving the grid / the tile drag's `finish`.
+- **Review (fresh agent):** five findings, all fixed: (1) the drop read the side after `markReorder(null)` deleted it,
+  so a right / bottom-half drop acted as left / top; (2) a drop after the last *loaded* tile went to the end of the
+  whole collection, so the page now also sends `after` (last non-moving tile before the drop point) and
+  `move_in_collection` places by before → after → end; only touch *To end* cuts the loaded list; (3) a pending
+  touch Move survived a sort / filter change and could rewrite the order, so `dropReorder` checks `canReorder()`
+  before the POST and `applyFilter` / the sort handler call `syncTouchSel`; (4) the bar could stay when the source
+  tile was virtualised away; (5) the server truncated ids silently (now 400 above 50000). Re-review confirmed all
+  fixes and found one more edge (every loaded tile moving, list partly loaded: the server sent them past the
+  unloaded rest), now a no-op; confirmed too.
+
+## 0.148.3 — 2026-11-30 — Merge with R0c / R0f; the tracker lock also stops the keyboard
+- **What:** this machine's 0.146.0–0.147.2 were renumbered 0.147.0–0.148.2 on merging origin/master (R0f 0.146.0,
+  R0c 0.146.1 took those numbers). A locked notes panel (record still syncing / deleted on the tracker) now also
+  ignores Tab + Space: the covered parts are `inert`, not only `pointer-events: none`.
+- **Where:** `annotate.js` `paintLock` (inert), the merge of `toggle` / `setAsset` / the API object (tracker `locked()`
+  first, then R0f's `allowed("write")` / `can("write")`; both `lock` and `refreshCaps, can` exported; both CSS rules
+  kept).
+- **Notes:** the lock and caps are independent: lifting the lock re-enables nothing caps forbid (caps use
+  `disabled` / hidden, the lock a class + inert); `refreshCaps` only ever turns drawing off and ends in `syncPanel`,
+  which repaints the lock.
+- **Review (fresh agent, whole diff vs origin/master):** no bug in the merge. Six low findings: fixed the keyboard
+  hole in the lock. Left as known: compare's own annotator (`cmpAnnot`) has no
+  tracker lock; "Try again" briefly lifts the lock and, if the local copy then fails too, leaves it lifted; "Keep,
+  unlinked" leaves the file in the tracker's media cache (evictable by `make_room` / Clear cache); `trk_open`'s
+  `fresh` is returned but read by nobody;
+  `forget_media` stops at a file Windows holds open (500; the page retries 4x, but paths already removed in the
+  failed call are not reported, so their library entries stay until a rescan). A first fix that skipped OSError was
+  reverted on re-review: it returned ok, the page never retried, and the held file was left orphaned (mark deleted).
+  The right fix: delete what can be, drop entries for it, still fail so the page retries; keep the mark of a held file.
+- **Re-review:** the same reviewer confirmed the inert fix (same parts as the CSS, never replaced, cleared on lift /
+  file switch) and the revert of the forget_media change.
+- **Suite** (Windows, SIGHT_REQUIRE_E2E=1): every R0 test (`test_r0_*`, `test_r0a_store`, `_r0d_narrow`, `_r0e_labels`,
+  `_r0f_caps`), `test_shotgrid`, `test_trackers`, `test_merge_parity` pass except the known Windows-only
+  `test_trackers test_js_settings_form` (console encoding); annotate / review / caps / shotgrid re-run after the fix.
+
 ## 0.148.2 — 2026-11-30 — Files dropped from the Windows desktop open again
 - **What:** a file dragged off the desktop onto the window showed "Could not open the file". WebView2 gives the page
   no `File.path`, so `/api/files/drop` (and `/api/sources/drop`) resolve the dropped name against what is selected in

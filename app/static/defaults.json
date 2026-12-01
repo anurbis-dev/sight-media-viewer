@@ -25,6 +25,7 @@
     "zoomSpeed": 1,
     "zoomButton": "right",
     "zoomInvert": false,
+    "tileZoomDiv": 2,
     "accent": "#5b8cff",
     "cardActiveColor": "#5b8cff",
     "cardActiveBorder": 1,

@@ -1025,6 +1025,7 @@ const DEFAULT_THEME = {
   cardHover: 32, // hover frame brightness, % of the frame color mixed in on top of the base style
   waveColor: "#5b8cff", waveMode: "mirror",
   zoomSpeed: 1, zoomButton: "right", zoomInvert: false, // zoomButton: "right" (middle pans) | "middle" (right pans)
+  tileZoomDiv: 2, // the grid tiles' / notes pictures' zoom drag runs at zoomSpeed ÷ this (tileZoomSettings)
   uiScale: 1, iconScale: 1, // Settings → Interface: the whole chrome's zoom, and icon buttons' on top (applyUi)
   maskShape: "free", maskRadius: 0, // fullscreen preview frame — see MASKS / applyLightFrame()
 };
@@ -2161,6 +2162,7 @@ const annotBase = {
   getSetting: (k) => localStorage.getItem(k),
   putSetting: (k, v) => putSetting(k, v),
   author: () => localStorage.getItem("sight.reviewer") || "",
+  zoomSettings: () => tileZoomSettings(), // (the notes list's thumbnail drag: Zoom button, Speed ÷ Tile divider, Invert)
 };
 const annot = createAnnotator({
   ...annotBase,
@@ -3026,6 +3028,13 @@ async function api(path, opts){
   return ct.includes("json") ? r.json() : r;
 }
 
+// The zoom settings for the library tiles' and the notes pictures' zoom drag: the theme's, at Speed ÷ Tile divider
+// (Settings → Zoom), so sizing thumbnails is tuned apart from zooming a picture in the preview.
+function tileZoomSettings(){
+  const t = state.theme, d = Number(t.tileZoomDiv) > 0 ? Number(t.tileZoomDiv) : DEFAULT_THEME.tileZoomDiv;
+  return { ...t, zoomSpeed: (t.zoomSpeed ?? 1) / d };
+}
+
 function setTile(n){
   const next = clampTile(n);
   if (Math.abs(next - state.tile) >= 0.05){
@@ -3887,17 +3896,20 @@ grid.addEventListener("pointerdown", (e) => {
   // gets a "click", and a box released outside the grid gets it elsewhere, so the flag used to
   // survive and swallow the next plain click on a card.
   skipClick = false;
-  if (e.button === 1){
+  // The theme's zoom buttons (Settings → Zoom → Zoom button): the zoom drag sizes the tiles, the pan drag scrolls.
+  // A right click that never moves opens the menu, whichever drag the right button has.
+  const btn = dragButtons(state.theme);
+  const menuCard = e.button === 2 ? cardFromEvent(e)?.dataset.id || null : null;
+  if (e.button === btn.pan){
     e.preventDefault();
-    panDrag = { x: e.clientX, y: e.clientY, sl: grid.scrollLeft, st: grid.scrollTop };
-    setCursor(grid, "gesture", "pan");
+    panDrag = { x: e.clientX, y: e.clientY, sl: grid.scrollLeft, st: grid.scrollTop, menu: e.button === 2, moved: e.button !== 2, cardId: menuCard };
+    if (panDrag.moved) setCursor(grid, "gesture", "pan");
     bindPtr();
     return;
   }
-  if (e.button === 2){
+  if (e.button === btn.zoom){
     e.preventDefault();
-    const onCard = cardFromEvent(e);
-    tileDrag = { y: e.clientY, size: state.tile, moved: false, x: e.clientX, cardId: onCard?.dataset.id || null };
+    tileDrag = { y: e.clientY, size: state.tile, moved: false, x: e.clientX, fine: e.shiftKey, zf: 1, menu: e.button === 2, cardId: menuCard };
     bindPtr();
     return;
   }
@@ -3928,14 +3940,26 @@ grid.addEventListener("pointerdown", (e) => {
 
 function onPtrMove(e){
   if (panDrag){
+    if (!panDrag.moved){ // (a right-button pan: starts past 4 px, from there — a click opens the menu)
+      if (Math.hypot(e.clientX - panDrag.x, e.clientY - panDrag.y) < 4) return;
+      Object.assign(panDrag, { moved: true, x: e.clientX, y: e.clientY });
+      setCursor(grid, "gesture", "pan");
+    }
     grid.scrollLeft = panDrag.sl - (e.clientX - panDrag.x);
     grid.scrollTop = panDrag.st - (e.clientY - panDrag.y);
     return;
   }
   if (tileDrag){
-    if (Math.abs(tileDrag.y - e.clientY) > 2) tileDrag.moved = true;
-    setTile(tileDrag.size + (tileDrag.y - e.clientY) * 0.9);
-    if (tileDrag.moved) setCursor(grid, "gesture", e.clientY <= tileDrag.y ? "zoom-in" : "zoom-out"); // (up: bigger tiles)
+    // The viewers' zoom drag (viewer-input.js zoomFactorDrag: any direction, Speed, Invert; Shift slower, rebased
+    // without a jump), as a factor on the size at the press.
+    const t = tileDrag;
+    if (!t.moved && Math.hypot(e.clientX - t.x, e.clientY - t.y) > 2) t.moved = true;
+    if (!t.moved) return;
+    t.zf = zoomFactorDrag(e.clientX - t.x, e.clientY - t.y, tileZoomSettings(), t.fine);
+    setTile(t.size * t.zf);
+    if (t.zf !== 1) setCursor(grid, "gesture", zoomCursor(t.zf));
+    // (Shift changed, or the size hit its limit: rebase here — no dead zone to drag back through past the limit)
+    if (e.shiftKey !== t.fine || Math.abs(state.tile - t.size * t.zf) > 0.5) Object.assign(t, { fine: e.shiftKey, x: e.clientX, y: e.clientY, size: state.tile });
     return;
   }
   if (marquee){
@@ -3959,9 +3983,12 @@ function onPtrUp(e){
   const cancelled = e.type === "pointercancel";
   if (m && !m.active && m.cardId && !cancelled) clickSelect(m.cardId, { shiftKey: e.shiftKey, ctrlKey: true, metaKey: e.metaKey });
   else if (m && !m.active && !m.cardId && m.mode === "replace" && !cancelled) selectOnly(null);
-  if (t && !t.moved && t.cardId) showCtx(e.clientX, e.clientY, t.cardId);
-  else if (t && !t.moved && !t.cardId) showGridCtx(e.clientX, e.clientY);
-  if (m?.active || t?.moved) skipClick = true;
+  const r = t || (panDrag?.menu ? panDrag : null); // (the drag a right press started)
+  if (r?.menu && !r.moved && !cancelled){
+    if (r.cardId) showCtx(e.clientX, e.clientY, r.cardId);
+    else showGridCtx(e.clientX, e.clientY);
+  }
+  if (m?.active || t?.moved || (panDrag?.menu && panDrag.moved)) skipClick = true;
   panDrag = tileDrag = marquee = null;
   setCursor(grid, "gesture", null);
   boxEl?.remove();
@@ -6669,7 +6696,7 @@ function lightHelpGroups(){
   const a = light.asset || {};
   const d3 = !$("v3dGear").hidden, vid = !!light.video, seq = !!light.seq, psd = a.ext === ".psd";
   const groups = [];
-  const midZoom = dragButtons(state.theme).zoom === 1; // Settings → Zoom → Drag button
+  const midZoom = dragButtons(state.theme).zoom === 1; // Settings → Zoom → Zoom button
   const ZD = midZoom ? "Middle-drag" : "Right-drag", PD = midZoom ? "Right-drag" : "Middle-drag";
   if (d3){
     const splat = currentAssetIsSplat;
@@ -6738,7 +6765,7 @@ function browserHelpGroups(){
       [["/"], "Search names and tags"],
       [["Esc"], "Clear the search, then the selection"],
       [["F"], "Scroll the grid to the selection"],
-      [["Right-drag ↕"], "Thumbnail size (snaps to sizes that fill the row)"],
+      [[dragButtons(state.theme).zoom === 1 ? "Middle-drag" : "Right-drag"], "Thumbnail size (snaps to sizes that fill the row)"],
       [["D"], "Details panel — the panel button at the right end of the top bar"],
       [["K"], "Compare the selected files (one: its versions) — also Compare in the top bar"],
       [["▶▶ Sequence"], "Play the selected videos one after another (Space over one of them)"],
@@ -9494,8 +9521,9 @@ function renderOptions(){
 
       <div class="settings-sub">Zoom</div>
       ${sliderRow("Speed", "zoomSpeed", 0.25, 3, 0.05, "×")}
-      <label class="opt">Drag button <select id="zoomButtonSel"><option value="right" ${t.zoomButton !== "middle" ? "selected" : ""}>Right (middle pans)</option><option value="middle" ${t.zoomButton === "middle" ? "selected" : ""}>Middle (right pans)</option></select></label>
+      <label class="opt">Zoom button <select id="zoomButtonSel"><option value="right" ${t.zoomButton !== "middle" ? "selected" : ""}>Right (middle pans)</option><option value="middle" ${t.zoomButton === "middle" ? "selected" : ""}>Middle (right pans)</option></select></label>
       <label class="opt">Invert <input type="checkbox" data-opt="zoomInvert" ${t.zoomInvert ? "checked" : ""}></label>
+      ${sliderRow("Tile divider", "tileZoomDiv", 1, 8, 0.25, "", "Library tiles and notes pictures zoom at Speed divided by this — slower than the preview")}
     </div>
   `;
   $("settingsHead").onclick = () => {

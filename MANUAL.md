@@ -212,8 +212,8 @@
     so no drawing is left hanging — one note can hold pictures of several frames / views (as vector drawings, shown on a
     picture of each frame in its card; click one of the other frames to go to it; the PDF / web page
     show every frame / view). A card's pictures — its frames and screenshots, a reply's too — are
-    small equal squares, each cut to fill (as in the phone app), as many to a row as fit; right-drag up
-    / down on the list (a short drag goes a long way) makes them bigger / smaller (like the thumbnails in the library grid), kept; the panel's left edge is a handle — drag it (touch too) to set the panel width, double-click / double-tap to reset, on a narrow screen (a phone, or a lightbox under about 600 px wide) the panel sits under the player instead: its top edge (the grabber) sets its height the same way, the reviewer name (field at the top), and the date. While a new note is being made — you draw, or type in the field — the picture is clean:
+    small equal squares, each cut to fill (as in the phone app), as many to a row as fit; the zoom drag on the list
+    (right-drag, or middle with *Zoom button* Middle; any direction; slowed by *Tile divider*) makes them bigger / smaller (like the thumbnails in the library grid), kept; the panel's left edge is a handle — drag it (touch too) to set the panel width, double-click / double-tap to reset, on a narrow screen (a phone, or a lightbox under about 600 px wide) the panel sits under the player instead: its top edge (the grabber) sets its height the same way, the reviewer name (field at the top), and the date. While a new note is being made — you draw, or type in the field — the picture is clean:
     other notes' drawings are hidden until the note is added. *All / Open / In progress / Resolved*
     above the list filter the notes. `?` (or the ? button in the toolbar) opens a list of every annotation shortcut; Esc / ? / a click outside closes it, and nothing underneath reacts while it is open. `S` adds a screenshot of what you see, `Shift+S` one of an area
     you drag out; they go into the note you are writing. Click a note to jump to it (only its drawings
@@ -320,7 +320,7 @@
     While annotating, left-drag on
     empty space with the select tool orbits; Ctrl+drag draws a selection box instead (a Ctrl+click on
     empty space still picks the model's mesh), and the select tool's *Box* button makes a plain drag
-    box-select — the touch way. The zoom settings (Speed, Drag button, Invert) apply to the 3D
+    box-select — the touch way. The zoom settings (Speed, Zoom button, Invert) apply to the 3D
     camera too — the wheel and right-drag — as they do to images, video, text and version compare.
   - **Drawings past the frame** in exports (PDF, ZIP, report pictures): the picture widens to take them
     in, with a small margin. *Export ▾ → Backdrop past the frame*: **Auto** (the colour of the frame's
@@ -867,7 +867,8 @@
   it was — except over one of two or more selected videos, where it plays them in sequence (below). ←/→ move to the next/previous asset and ↑/↓ move one row up/down in the
   thumbnail grid; `D` (or the panel button at the right end of the top bar, which also works by touch) toggles the
   details panel; its "File" block (preview + name + facts) collapses by its header; the total file
-  count sits in the Sources header; right-drag up/down on the grid resizes tiles; the size snaps to the nearest one where a row of tiles fills the width exactly.
+  count sits in the Sources header; the zoom drag on the grid (right-drag, or middle with *Zoom button* Middle; any
+  direction, as in the preview, at Speed ÷ *Tile divider*) resizes tiles, the other button scrolls, a right click still opens the menu; the size snaps to the nearest one where a row of tiles fills the width exactly.
   `Esc` closes the preview; with none open it clears the thumbnail selection.
   Opening or stepping onto a heavy asset (a 3D model, a PSD, anything over 100 MB) with Space or
   the arrow keys has a short cooldown (~0.7 s), and holding the key down does nothing — so a burst
@@ -975,10 +976,12 @@
   right-drag and the wheel zoom. On a touch screen tap plays / pauses, one
   finger scrubs a video or pans a picture, two fingers pinch-zoom and pan.
 - **Zoom drag** (Settings → Zoom): a zoom drag works in any direction — right or up zooms in, left or down
-  zooms out. *Drag button* picks which mouse button zooms: **Right** (default; the middle button pans) or
+  zooms out. *Zoom button* picks which mouse button zooms: **Right** (default; the middle button pans) or
   **Middle** (the right button pans). It applies to the preview, version compare, 3D, boards and text
-  documents (the library grid's right-drag tile size stays on the right button). On a board a right
-  *click* still opens the item menu whichever drag the right button has. *Speed* and *Invert* as before.
+  documents, the library grid's tile size and the notes list's pictures. On a board and in the grid a right
+  *click* still opens the menu whichever drag the right button has. *Speed* and *Invert* as before. *Tile divider*
+  (default 2) slows only the library tiles' and the notes pictures' zoom drag: they size at *Speed* ÷ divider, so
+  the preview's zoom can stay fast while thumbnails resize calmly.
 - The pointer shows what a drag does, the same everywhere (preview, compare, 3D, board, library, while annotating):
   a grab hand over a picture, a closed hand while panning, zoom-in / zoom-out while zooming (by the drag's direction),
   a turning arrow while rotating (Alt-turn, 3D orbit, a board item's turn handle) and a resize arrow while scrubbing.
