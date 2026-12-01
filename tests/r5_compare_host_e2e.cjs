@@ -7,7 +7,8 @@
 //     without a container (?nocont=1) it is Sight's fixed overlay over the whole window;
 //   - labels: with ?t=mark the bar, the buttons' tooltips / aria labels, the chips, "+ Add", the hint, the toasts and
 //     every helpGroups() group / row come from host.t; without it the English of labels.js (Sight's);
-//   - hooks: ✎ / ? / guides in the bar (and their "?" rows) only with onAnnotButton / showHelp / guides !== false; a store
+//   - hooks: ✎ / ? / guides in the bar (and their "?" rows) only with onAnnotButton / showHelp / guides !== false, the
+//     "Hit ?" hint only with showHelp; the timeline track keeps a usable width on the phone (its own row); a store
 //     with no video / convertForPlayback plays and scrubs a video layer without errors; a full one gets the RAM calls;
 //   - A / B flip: X or the bar's A / B (tap) in Stack with Swipe off shows the next layer alone, again the other one;
 //     hidden with Swipe on and in Tile (X then toasts); listed in the "?" list. Settings go through host.getSetting / putSetting.
@@ -133,11 +134,16 @@ L.run(async (cfg, t) => {
     const vid = cfg.base + "/api/file/" + cfg.ids["r5_clip.mp4"];
     await open("bare=1&vid=" + encodeURIComponent(vid), ["v1", "a1"]);
     t.eq(`${tag}: bare host: no ✎, no ?, no guides`, [await shown(".cmp-annb"), await shown(".cmp-helpb"), await shown(".cmp-bar .gd-anchor")], [false, false, false]);
+    t.eq(`${tag}: …no "Hit ?" hint either (no showHelp)`, await p.$eval(".cmp-hint", (x) => x.textContent), "");
     const bareKeys = await helpKeys();
     t.ok(`${tag}: …nor their "?" rows`, !["A", "C", "Shift+H", "Guides", "?"].some((k) => bareKeys.includes(k)), bareKeys);
     t.ok(`${tag}: …a video layer plays from a store with no video / convertForPlayback`, !!await p.waitForFunction(() => {
       const v = document.querySelector("video.cmp-m"); return v && v.readyState >= 2;
     }, null, { timeout: 15000 }).catch(() => null));
+    t.ok(`${tag}: the timeline track has a usable width (its own row when narrow)`, await p.evaluate(() => {
+      const tr = document.querySelector(".cmp-track").getBoundingClientRect(), tl = document.querySelector(".cmp-tl").getBoundingClientRect();
+      return tr.width >= Math.min(240, tl.width * 0.9);
+    }), await rect(".cmp-track"));
     const clock = () => p.$eval(".cmp-time", (x) => x.textContent);
     await p.keyboard.press("Space"); await p.waitForTimeout(600); await p.keyboard.press("Space");
     await p.waitForTimeout(200);

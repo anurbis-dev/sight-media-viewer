@@ -2,6 +2,30 @@
 
 Older entries moved out of RECENT.md; newest first. Append-only history.
 
+## 0.149.1 — 2026-11-30 — ShotGrid notes' frames one frame early: drawings missed by Ctrl+arrows / Ctrl-scrub
+- **What:** on a ShotGrid video, Ctrl+→ / Ctrl+← and the Ctrl-snapped scrub landed one frame before a pulled note's
+  frame (so its drawings did not show), and Ctrl+→ could stick on that frame for good. Clicking the note in the panel
+  (which seeks by the raw time) or other side paths hid the problem.
+- **Where:** `shotgrid-core.js` (pulled note `ctx.t`), `annotate.js` `frameIndex`, `mobile/js/model.js` `frameIndex`
+  (same rule), `tests/pwa_unit.cjs` (new case).
+- **Root cause:** a note pulled from ShotGrid got `ctx.t = frame / fps` — the bare frame boundary (107/60 = 1.78333),
+  not the stored form (frame start + 0.01 frame, 3 dp). Anything that rounds it to 3 dp (the caption key `t:1.783`,
+  `RC.picKey`) is a hair *below* the boundary, and `frameIndex` read 1.783 as frame 106. So the note's timeline mark
+  sat on 106, `landAt` sought there, `marks()` deduped the real frame-106 drawings into it, and `jumpMarker` found
+  the same mark again on every press (cur + half a frame < 1.783's mark → lands on 106 again).
+- **Fix:** new pulls store the canonical time (`round((f + 0.01) / fps, 3)`); `frameIndex` also reads a 3-dp time just
+  *below* a boundary (within 0.5 ms, the most 3-dp rounding can move a value) as that boundary's frame, so rows
+  already pulled (ctx 1.78333 + caption key 1.783) need no migration. Only a 3-dp time is affected: a live player
+  time is floored as before, but a player time saved at 3 dp while the fps was unknown (`frameStart` with
+  `!fpsKnown`, the phone's `r3`) and within 0.5 ms below a boundary now counts as the next frame — rare, accepted.
+- **Notes:** a plain (un-snapped) scrub at 60 fps can still pass over a one-frame drawing between two pointer moves —
+  that is how scrubbing works, not this bug. Reproduced on a copy of the clip in a temp SIGHT_HOME (Ctrl+→ stuck at
+  1.7708 before, steps 1.7708 → 1.7875 → 2.2875 → … with the drawings shown after).
+- **Review (fresh agent):** no correctness bug (brute force over 14 rates × 400k frames: stored times, the new pull
+  formula, frameTime idempotency, bare starts, raw player times all right; re-sync never touches an existing row's
+  ctx; `sg_unit` frame 1025 → 1.000 still holds). One low finding: the window was 0.6 ms and also caught 3-dp player
+  times saved with fps unknown; narrowed to 0.5 ms (+1e-9) in both copies. Re-review confirmed it.
+
 ## 0.149.0 — 2026-11-30 — Manual order inside a collection
 - **What:** Sort: Manual used to be only "the order files were added", and dragging tiles in the grid did nothing to
   it (the owner's report: "drag-drop does not change the order"). Inside a plain collection Manual is now the

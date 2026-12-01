@@ -308,6 +308,12 @@ Each block reviewed on its own.
 ### R5 — later
 - Mirror review notes into Coreline `note` records (inbox, notifications; status mapping incl. `closed`).
 - Playlists / screening room, version compare, audio, shared links (Coreline has none yet).
+  - Version compare: compare.js is hostable (Sight 0.153.0, ARCHITECTURE "Compare host"); a host without
+    `onAnnotButton` gets no ✎ (compare stays "Out (now)" in the scope table above). Annotating in compare for Coreline
+    later needs a **second annotator** (Sight runs a separate one for the compare, `cmpAnnot` in index.html) and
+    FORMAT.md's **`compare` sessions on notes** (`data.compare`: layer ids, layout, blend, starts — written so
+    "⧉ Compare" / `K` reopens the comparison), which Coreline then keeps and reopens instead of only carrying them
+    untouched.
 - **Documents (scripts)**, deferred by the owner 2026-11-25. Sketch kept for then:
   - a `document` viewer: PDF pages rendered to canvases with pdf.js (Apache-2.0), not `<embed>`, so they can be drawn
     on; Fountain / plain text laid out into pages; `.fdx` later;

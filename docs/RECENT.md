@@ -14,6 +14,23 @@ Entry format (heading must be exactly `## <version> — <YYYY-MM-DD> — <title>
 
 Add new entries directly below this line.
 
+## 0.160.1 — 2026-12-01 — Compare: no "Hit ?" hint without a "?" button; the timeline track gets its own row on a phone
+- **What:** (a) a compare host without `host.showHelp` (no `?` button) no longer shows the "Hit ? for detailed controls…"
+  hint; Sight's own compare (it passes `showHelp`) is unchanged. (b) The compare timeline row wraps: when the transport
+  buttons and the clock leave the track less than 240 px (a 390 px phone left it 26 px) the track takes a full row of its
+  own — in Sight's compare and in a host's.
+- **Where:** `app/static/compare.js` (hint text in the layout render; `.cmp-tl` `flex-wrap`, `.cmp-track` `flex: 1 1 240px`),
+  `tests/r5_compare_host.html` (viewport meta), `tests/r5_compare_host_e2e.cjs` (bare host: empty hint; track width on
+  the phone), ARCHITECTURE "Compare host", PLAN-coreline R5 (note on annotating in compare for Coreline).
+- **Notes:** `.cmp-hint` stays in the bar, empty: it is the `flex: 1` spacer that pushes the right-hand buttons right.
+  No media query on purpose — the wrap follows the frame's width, so a narrow host container gets it too. The fake host
+  page had no viewport meta, so its "phone" laid out at 980 px and never tested a narrow compare; it has one now.
+- **Review (fresh agent):** no correctness bug (hint set in one place, its spacer kept, `?` button / row / hint share the
+  `showHelp` test; nothing else measures the foot or the track; desktop width unchanged; the older phone checks pass at
+  390 px). Two docs wording points taken in the PLAN-coreline note (Sight has three annotators, not two; no unverified
+  claim about Coreline's host). Re-review (same agent) confirmed both. Seen meanwhile, not from this change:
+  `tests.test_r0_views` fails on master too (R0Look "library.top" text — a new "Entity type" aria-label; R0Export PDF step).
+
 ## 0.160.0 — 2026-12-01 — "Zoom button"; a separate speed divider for tile / notes-picture zoom
 - **What:** Settings → Zoom: *Drag button* is renamed **Zoom button** (UI, help text, MANUAL). New slider **Tile divider**
   (1–8, default 2): the library grid's tile-size drag and the notes list's picture-size drag run at *Speed* ÷ divider,
@@ -354,27 +371,3 @@ Add new entries directly below this line.
   fixed: the "no conversion request" checks only counted `/glb/` requests (the old code asked for the relative URL
   `null`), now any request other than the file / its resources fails them; the test docstring promised a framing check
   of the next block; the re-sniff cost noted above. Re-review (same agent) confirmed all three fixes and that the checks now fail on the old code.
-
-## 0.149.1 — 2026-11-30 — ShotGrid notes' frames one frame early: drawings missed by Ctrl+arrows / Ctrl-scrub
-- **What:** on a ShotGrid video, Ctrl+→ / Ctrl+← and the Ctrl-snapped scrub landed one frame before a pulled note's
-  frame (so its drawings did not show), and Ctrl+→ could stick on that frame for good. Clicking the note in the panel
-  (which seeks by the raw time) or other side paths hid the problem.
-- **Where:** `shotgrid-core.js` (pulled note `ctx.t`), `annotate.js` `frameIndex`, `mobile/js/model.js` `frameIndex`
-  (same rule), `tests/pwa_unit.cjs` (new case).
-- **Root cause:** a note pulled from ShotGrid got `ctx.t = frame / fps` — the bare frame boundary (107/60 = 1.78333),
-  not the stored form (frame start + 0.01 frame, 3 dp). Anything that rounds it to 3 dp (the caption key `t:1.783`,
-  `RC.picKey`) is a hair *below* the boundary, and `frameIndex` read 1.783 as frame 106. So the note's timeline mark
-  sat on 106, `landAt` sought there, `marks()` deduped the real frame-106 drawings into it, and `jumpMarker` found
-  the same mark again on every press (cur + half a frame < 1.783's mark → lands on 106 again).
-- **Fix:** new pulls store the canonical time (`round((f + 0.01) / fps, 3)`); `frameIndex` also reads a 3-dp time just
-  *below* a boundary (within 0.5 ms, the most 3-dp rounding can move a value) as that boundary's frame, so rows
-  already pulled (ctx 1.78333 + caption key 1.783) need no migration. Only a 3-dp time is affected: a live player
-  time is floored as before, but a player time saved at 3 dp while the fps was unknown (`frameStart` with
-  `!fpsKnown`, the phone's `r3`) and within 0.5 ms below a boundary now counts as the next frame — rare, accepted.
-- **Notes:** a plain (un-snapped) scrub at 60 fps can still pass over a one-frame drawing between two pointer moves —
-  that is how scrubbing works, not this bug. Reproduced on a copy of the clip in a temp SIGHT_HOME (Ctrl+→ stuck at
-  1.7708 before, steps 1.7708 → 1.7875 → 2.2875 → … with the drawings shown after).
-- **Review (fresh agent):** no correctness bug (brute force over 14 rates × 400k frames: stored times, the new pull
-  formula, frameTime idempotency, bare starts, raw player times all right; re-sync never touches an existing row's
-  ctx; `sg_unit` frame 1025 → 1.000 still holds). One low finding: the window was 0.6 ms and also caught 3-dp player
-  times saved with fps unknown; narrowed to 0.5 ms (+1e-9) in both copies. Re-review confirmed it.

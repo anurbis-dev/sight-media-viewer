@@ -640,7 +640,7 @@ host's overlay title; key combos like `Shift+M` stay as they are), Sight passing
   `openInLight`, `paintModes`, `loadTurn` / `saveTurn`, the cache and snap hooks), `getSetting(key)` → string | null (the
   look, `sight.compare`; without it localStorage, Sight's). `assetById` may answer a promise.
 - bar buttons follow the hooks: no `onAnnotButton` → no ✎ (`.cmp-annb`) and no A / C / Shift+H rows in `helpGroups()`;
-  no `showHelp` → no `?` button nor its "?" row; `guides: false` → no guides button (`.gd-anchor`) nor its "?" row (Sight binds
+  no `showHelp` → no `?` button, no "Hit ?" hint (`.cmp-hint` stays, empty, as the bar's spacer) nor its "?" row; `guides: false` → no guides button (`.gd-anchor`) nor its "?" row (Sight binds
   guides.js to `#guidesBtn` in `onOpen`). `.cmp-bar [hidden]` is `display: none !important`, so a host's own `.btn`
   rules cannot show them.
 - optional store calls: `convertForPlayback` (missing: no playback copy when the browser cannot decode a file, and no
@@ -653,6 +653,8 @@ host's overlay title; key combos like `Shift+M` stay as they are), Sight passing
   (`.cmp-in > …` absolute; without one both stay fixed on the window, as Sight's split view needs); the chip drag
   ghost stays `position: fixed` (a container under a CSS transform would offset it). `flash()` (module-level) is
   Sight's, always on body.
+- the timeline row (`.cmp-tl`) wraps: the track is `flex: 1 1 240px`, so when the buttons and the clock leave it less
+  than 240 px (a phone, a narrow host frame — no media query, it follows the frame) it takes a row of its own.
 Tests: `tests/test_r5_compare_host.py` (`tests/r5_compare_host.html` served under `/vendor/sight/`, `/static/` blocked).
 
 Store members (`?` = optional: missing hides the control and skips the feature):
