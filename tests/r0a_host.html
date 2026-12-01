@@ -4,7 +4,9 @@
      The query string sets the store: ?merges=1 (mergesOnServer), ?prefix=<queue prefix>, ?bare=1 (only the
      required members), ?frame=<px> (the frame #light that wide, R0d), ?narrowAt=<px> (host.narrowAt), ?t=mark (R0e: host.t answers «key» for every key; window.__t: [key, vars] asked;
      window.__toasts: the host toasts), ?exk=all|<kind,…> (store.exportReview, with store.exportKinds unless all),
-     ?user=1 (host.userPanel counts calls in window.__userPanel), ?seq=<n> (host.seqClips answers n), ?caps=1 (host.can answers window.__caps[cap]: missing = undefined, "throw" throws). window.__log: [{m, a}] calls; window.__rows: id -> row; window.A: the annotator. -->
+     ?user=1 (host.userPanel counts calls in window.__userPanel), ?seq=<n> (host.seqClips answers n), ?caps=1 (host.can answers window.__caps[cap]: missing = undefined, "throw" throws),
+     ?seed=<n> (n notes note-1…note-n in the store, note-5 done; note-n has a reply reply-1 with a brush drawing d-r1 on it), ?slow=1 (loadRows
+     waits for window.__release()), ?hold=1 (setAsset / bind wait for window.__start()). window.__log: [{m, a}] calls; window.__rows: id -> row; window.A: the annotator. -->
 <html><head><meta charset="utf-8"><title>r0a host</title>
 <style>
   html, body { margin: 0; height: 100%; background: #222; color: #ddd; font: 13px sans-serif; }
@@ -21,10 +23,23 @@ const rows = window.__rows = new Map();
 const clone = (x) => JSON.parse(JSON.stringify(x ?? null));
 const rec = (m, a) => log.push({ m, a: clone(a) });
 window.__fail = false;   // true: every row write answers 503
+let release; const released = new Promise((r) => { release = r; }); window.__release = () => release();
+const AID = "fake-asset-1";
+for (let i = 1; i <= Number(q.get("seed") || 0); i++){
+  const last = i === Number(q.get("seed"));
+  rows.set("note-" + i, { id: "note-" + i, kind: "note", shape_kind: null, z_index: 0, target_asset_id: AID, deleted_at: null, created_at: 1000 + i, updated_at: 1000 + i,
+    data: { text: "Seeded note " + i + " " + "words ".repeat(20), author: "Seed", created: 1000 + i, status: i === 5 ? "done" : "open",
+      replies: last ? [{ id: "reply-1", text: "Seeded reply", author: "Seed", created: 5000 }] : [] } });
+}
+if (q.get("seed")){
+  const n = "note-" + q.get("seed");
+  rows.set("d-r1", { id: "d-r1", kind: "brush", shape_kind: "brush", z_index: 1, target_asset_id: AID, deleted_at: null, created_at: 5001, updated_at: 5001,
+    data: { pts: [0.1, 0.1, 1, 0.2, 0.2, 1, 0.3, 0.15, 1], color: "#f00", size: 4, note: n, reply: "reply-1" } });
+}
 const store = {
   kind: "fake",
   mergesOnServer: q.get("merges") === "1",
-  loadRows: async (scope, id) => { rec("loadRows", [scope, id]); return [...rows.values()].filter((r) => !r.deleted_at && (r.target_asset_id === id || r.board_id === id)).map(clone); },
+  loadRows: async (scope, id) => { rec("loadRows", [scope, id]); if (q.get("slow") === "1") await released; return [...rows.values()].filter((r) => !r.deleted_at && (r.target_asset_id === id || r.board_id === id)).map(clone); },
   writeRow: (req, extra) => {
     rec("writeRow", { req, keepalive: !!extra?.keepalive });
     if (window.__fail) return Promise.resolve({ ok: false, status: 503 });
@@ -66,8 +81,11 @@ const A = window.A = createAnnotator({
 if (q.get("frame")) document.getElementById("light").style.right = "auto", document.getElementById("light").style.width = q.get("frame") + "px";
 const light = document.getElementById("light"), wrap = document.getElementById("wrap"), pic = document.getElementById("pic");
 A.mount(light);
-A.setAsset({ id: "fake-asset-1", kind: "image", ext: ".png", name: "fake.png", width: 800, height: 500 });
-A.bind2d({ wrap, media: pic, isVid: false, geom: () => ({ x0: 0, y0: 0, s: 1, w: 800, h: 500 }) });
+const start = () => {
+  A.setAsset({ id: AID, kind: "image", ext: ".png", name: "fake.png", width: 800, height: 500 });
+  A.bind2d({ wrap, media: pic, isVid: false, geom: () => ({ x0: 0, y0: 0, s: 1, w: 800, h: 500 }) });
+};
+if (q.get("hold") === "1") window.__start = start; else start();
 document.addEventListener("keydown", (e) => { if (A.onKey(e)) e.preventDefault(); });
 window.__ready = true;
 </script></body></html>

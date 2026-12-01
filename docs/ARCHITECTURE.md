@@ -546,6 +546,21 @@ host: `host.store` (required), `host.getSetting(key)` → string | null (falls b
 `host.userPanel?(anchor)` opens the host's "You" panel from the notes panel's person button (Sight: `openUserPanel`,
 with `host.paintUserBtns` drawing the initials); a host without it (its author is the signed-in user: Coreline) gets
 no person button.
+`annotator.focusNote(id, assetId?)` → `Promise<boolean>` (Coreline's "Open in review" on a mirrored note): opens the
+notes panel if closed (`togglePanel(true)`, so the reader's stored panel on/off becomes "on"), puts a status filter that
+would hide the note back on "All", picks the note as a click on its card does (`goNote`: video seek, 3D view, board
+fly-to; always picks, never toggles off) and scrolls the card into the list's view. A reply's id (an entry of a note's
+`data.replies`, status events too) picks its note, scrolls to the reply and shows its drawings if its eye was off.
+**Before the rows arrive** (no file set yet, `load()` in flight, no viewer bound, or an export gathering) the call
+waits — one pending request, a newer call replaces it (the older resolves false) — and runs when the rows have landed
+and a viewer is bound (end of `load()`, `bind2d`, `bind3d`, the export's end). Pass `assetId` (the id exactly as given to `setAsset`) when the note's file is
+not open yet: the request then waits for that file, so the host may call it before or after `setAsset`. It resolves
+false at once when the annotator is not mounted, the open file's kind has no review, or the panel cannot show (a host
+without a reading panel, not drawing); later when the id is not among the loaded rows (rows that arrive afterwards
+through `applyRows` are not waited for), when a file other than the request's is set first, or on `unmount`. A viewer
+that never binds (a 3D model that fails to load) leaves it waiting until the next `setAsset` / `unmount`. Not handled:
+a tracker lock banner may cover the panel (the note is picked under it), and the eye (`S.hidden`) still hides every
+drawing. Test: `tests/test_r0h_focus.py`.
 Sight's store is `app/static/sight-store.js` (`createSightStore({api})`); index.html makes **one** and gives it to
 all three annotators, because the write queue is one per page and takes the first store it sees (it also sets
 `RC.setImageSource(store.shotSrc)`). Imports are relative (`./keys.js`), so the module works under any URL prefix;

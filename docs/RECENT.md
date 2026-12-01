@@ -14,6 +14,29 @@ Entry format (heading must be exactly `## <version> — <YYYY-MM-DD> — <title>
 
 Add new entries directly below this line.
 
+## 0.152.0 — 2026-12-01 — Host hook focusNote: open the review on a note (Coreline)
+- **What:** `annotator.focusNote(id, assetId?)` → `Promise<boolean>` for a host that embeds annotate.js (Coreline's
+  "Open in review" on a mirrored note). It opens the notes panel, picks the note as a click on its card does (seek / frame
+  / 3D view / board fly-to, but it always picks and never toggles off), puts a status filter that would hide the note
+  back on All and scrolls the card into view. A reply's id picks its note, scrolls to the reply and shows its drawings.
+  Sight does not call it, so Sight sees no change.
+- **Where:** `app/static/annotate.js` (`focusNote` / `focusNow` / `focusPending` next to `goNote`; hooks at the end of
+  `load()`, `bind2d` (both paths), `bind3d`, `setAsset`, `unmount`, the export's `finally`), `docs/ARCHITECTURE.md`
+  ("Annotator store", after `host.userPanel`), `tests/r0a_host.html` (`?seed=`, `?slow=`, `?hold=`). New test:
+  `tests/test_r0h_focus.py` + `tests/r0h_focus_e2e.cjs` (desktop and a narrow touch screen, 62 checks).
+- **Notes:** before the rows arrive (no file yet, a load in flight, no viewer bound, an export gathering) the request
+  **waits** and runs once all is there. One request waits at a time; a newer call replaces it (the older resolves
+  false). `assetId` makes it wait for that file, so the host can call it before `setAsset`. It resolves false when the
+  annotator is not mounted, the kind has no review, the panel cannot show, the id is not in the loaded rows (later
+  `applyRows` rows are not waited for), another file is set first, or on unmount. A 3D model that never binds leaves
+  it waiting until the next setAsset / unmount. Opening the panel stores "panel on" as the reader's choice.
+- **Review (fresh agent):** no race in the setAsset / load / bind ordering. Fixed: a status filter could hide the
+  focused card while the call still returned true (the filter is now reset to All); the call could not say which file
+  the note is on (`assetId` added); a call made while not mounted, or on a kind with no review, waited forever (now false
+  at once); a host with no reading panel got true without a panel (now false); a call made during an export would have
+  edited the export's temporary reply set (it now waits for the export to end); a host-page comment had moved. Not
+  handled, and documented: the lock banner and the eye. The re-review (same agent) confirmed every fix and found nothing new.
+
 ## 0.151.0 — 2026-12-01 — Host hooks: store.exportKinds, no person button without host.userPanel (Coreline R3)
 - **What:** two hooks for a host that embeds annotate.js. (a) `store.exportKinds` (e.g. `["package"]`) narrows the
   notes panel's Export menu to the listed kinds — the per-file entries and a sequence's "all clips" block alike; the
@@ -440,29 +463,3 @@ Add new entries directly below this line.
   also caught a `const esc` shadowing in video-bar's position menu (TDZ); fixed, the reviewer confirmed it.
 - **For the owner (Windows):** nothing to see; worth a glance at tooltips, the `?` list, the export menu and the
   video bar's position menu (right-click the frame counter).
-
-## 0.145.2 — 2026-11-30 — R0b-3: compare and sequences use the video viewer's calls
-- **What:** pure refactor, no behaviour change. Compare and the sequence make no media / video server calls of their
-  own any more. They go through the store (`sight-store.js`), the same calls `viewers/video.js` / `video-cache.js` make:
-  - `mediaUrl` (incl. `{copy: true}`), `convertForPlayback` (playback and `"scrub"`), `video.scrubUrl`;
-  - `video.focus` / `video.cache` (compare's RAM windows), `fps`, `loadRows`.
-
-  Compare's picture source is the lightbox's `previewSrc` (host `mediaSrc`). The `video-playable.js` import is gone
-  from compare.js and index.html.
-- **Where:** `compare.js` (`loadFps`, `mkMedia`, `ensureScrubs`, `armScrubs`, `bridge`, `pushFocus`, `pollCaches`,
-  `loadMarks`, the header comment); `index.html` (`createCompare` host gets `store: annotStore`, `mediaSrc`;
-  `seqLoadMarks`, `seqProbe`, `seqConvertAhead`, `seqPreload`, `seqExportAll`'s notes scan). `docs/PLAN-coreline.md`.
-- **Notes:**
-  - A sequence clip has been the video viewer since R0b-1 (showInLight → attachViewer, adopt for the preloaded clip).
-  - Compare keeps its own multi-clip clock, one element per layer and shared pan / zoom on purpose. Mounting a
-    viewer per clip would change behaviour: per-viewer zoom, the frame claim (`host.ctl()`), its own scrub copy and
-    decoders.
-  - 0.144.0's compare work (drawings, eye, mirror, guides, Ctrl-snap, scrub until the copy is ready) is untouched.
-  - Still direct, on purpose: compare's `/api/assets/{id}` lookup (not a store call); `latestCompareSession` in
-    index.html (a compare-note lookup outside the player code; the request is the same as `loadRows`).
-- **Review:** a fresh agent checked every replaced call: the same URL, method, body and Response handling (`video.focus` / `.cache`
-  return the raw Response; `fps` / `loadRows` go through `api()` as before). It also checked the definition order
-  (`annotStore`, the hoisted `previewSrc`) and that `previewSrc` matches the old `mediaSrc` for every `comparable()` asset.
-  It found no bug. Its leftover was `seqExportAll`'s direct rows read, now `loadRows`, and the same reviewer confirmed that change.
-- **Suite** (Linux, SIGHT_REQUIRE_E2E=1, psd-tools + usd-core, 13 tests): every R0 test incl. `test_r0_3d`, `test_r0a_store`
-  and `test_r0d_narrow` passes except R0Export's PDF check (known). This also covers 0.145.1, which changed no code.

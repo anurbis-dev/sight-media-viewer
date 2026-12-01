@@ -2,6 +2,32 @@
 
 Older entries moved out of RECENT.md; newest first. Append-only history.
 
+## 0.145.2 — 2026-11-30 — R0b-3: compare and sequences use the video viewer's calls
+- **What:** pure refactor, no behaviour change. Compare and the sequence make no media / video server calls of their
+  own any more. They go through the store (`sight-store.js`), the same calls `viewers/video.js` / `video-cache.js` make:
+  - `mediaUrl` (incl. `{copy: true}`), `convertForPlayback` (playback and `"scrub"`), `video.scrubUrl`;
+  - `video.focus` / `video.cache` (compare's RAM windows), `fps`, `loadRows`.
+
+  Compare's picture source is the lightbox's `previewSrc` (host `mediaSrc`). The `video-playable.js` import is gone
+  from compare.js and index.html.
+- **Where:** `compare.js` (`loadFps`, `mkMedia`, `ensureScrubs`, `armScrubs`, `bridge`, `pushFocus`, `pollCaches`,
+  `loadMarks`, the header comment); `index.html` (`createCompare` host gets `store: annotStore`, `mediaSrc`;
+  `seqLoadMarks`, `seqProbe`, `seqConvertAhead`, `seqPreload`, `seqExportAll`'s notes scan). `docs/PLAN-coreline.md`.
+- **Notes:**
+  - A sequence clip has been the video viewer since R0b-1 (showInLight → attachViewer, adopt for the preloaded clip).
+  - Compare keeps its own multi-clip clock, one element per layer and shared pan / zoom on purpose. Mounting a
+    viewer per clip would change behaviour: per-viewer zoom, the frame claim (`host.ctl()`), its own scrub copy and
+    decoders.
+  - 0.144.0's compare work (drawings, eye, mirror, guides, Ctrl-snap, scrub until the copy is ready) is untouched.
+  - Still direct, on purpose: compare's `/api/assets/{id}` lookup (not a store call); `latestCompareSession` in
+    index.html (a compare-note lookup outside the player code; the request is the same as `loadRows`).
+- **Review:** a fresh agent checked every replaced call: the same URL, method, body and Response handling (`video.focus` / `.cache`
+  return the raw Response; `fps` / `loadRows` go through `api()` as before). It also checked the definition order
+  (`annotStore`, the hoisted `previewSrc`) and that `previewSrc` matches the old `mediaSrc` for every `comparable()` asset.
+  It found no bug. Its leftover was `seqExportAll`'s direct rows read, now `loadRows`, and the same reviewer confirmed that change.
+- **Suite** (Linux, SIGHT_REQUIRE_E2E=1, psd-tools + usd-core, 13 tests): every R0 test incl. `test_r0_3d`, `test_r0a_store`
+  and `test_r0d_narrow` passes except R0Export's PDF check (known). This also covers 0.145.1, which changed no code.
+
 ## 0.145.1 — 2026-11-30 — R0b-2's review, finished after it shipped
 - **What:** no code change. R0b-2 (0.143.1, f3edbb6) was merged with "Review: pending" after its session was lost.
   This entry supersedes that line.
