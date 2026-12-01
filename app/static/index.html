@@ -141,10 +141,10 @@ body.light-split .light { border-left: 1px solid var(--border); }
    viewers' own overlays are not (a tile has its own size, a picture its own zoom). Icon buttons get --icon-k on
    top. Under CSS zoom getBoundingClientRect / clientX are screen px but style px and offsetWidth are the zoomed
    element's own: JS that places a zoomed element from screen coordinates divides by uiK() (placeMenu, uiPx). */
-.side, .main > .top, .main > .trkbar, .insp, .light-bar, .cmp-bar, .an-top, .ctx, .color-pop, .theme-pop { zoom: var(--ui-k, 1); }
+.side, .main > .top, .insp, .light-bar, .cmp-bar, .an-top, .ctx, .color-pop, .theme-pop { zoom: var(--ui-k, 1); }
 .btn.icon, .menu, .light-bar > .btn, .cmp-bar > .btn { zoom: var(--icon-k, 1); }
 /* The library's top bar ends at the divider (the lightbox covers the rest), and shrinks to fit there (fitTop). */
-body.light-split .main > .top, body.light-split .main > .trkbar { margin-right: calc((100vw - var(--light-l, 100vw)) / var(--ui-k, 1)); } /* (zoomed: vw / px count ×k) */
+body.light-split .main > .top { margin-right: calc((100vw - var(--light-l, 100vw)) / var(--ui-k, 1)); } /* (zoomed: vw / px count ×k) */
 body.light-split .touch-selbar { left: calc(var(--light-l, 50vw) / 2); max-width: calc(var(--light-l, 100vw) - 24px); }
 .insp > .sec:first-child { margin-top: 0; }
 .insp .insp-name { font-weight: 600; font-size: var(--text-size); line-height: 1.25; margin: 6px 0 4px; overflow-wrap: anywhere; }
@@ -276,6 +276,7 @@ body.light-split .touch-selbar { left: calc(var(--light-l, 50vw) / 2); max-width
 #filterPop .flt-smart { display: inline-flex; align-items: center; gap: 6px; color: var(--subtle); font-size: 12px; }
 #filterPop .flt-smart b { color: var(--fg); font-weight: 600; }
 #filterPop .flt-note { color: var(--subtle); font-size: 12px; }
+#filterPop .flt-note[hidden] { display: none; }
 @media (pointer: coarse) { #filterPop select, #filterPop input, #filterPop button { height: 38px; } #filterPop button.flt-x { width: 38px; } }
 /* a narrow window: across the window under the top bar (the top tools may run past its edge); top set on open */
 @media (max-width: 720px) { #filterPop { position: fixed; left: 8px; right: 8px; width: auto; } }
@@ -328,6 +329,7 @@ html.ctrl-down .card { cursor: default; }
 .thumb img { width: 100%; height: 100%; object-fit: cover; opacity: 1; display: block; pointer-events: none; -webkit-user-drag: none; }
 .thumb img.fade { opacity: 0; transition: opacity var(--motion-slow) var(--ease); }
 .thumb img.fade.on { opacity: 1; }
+.thumb img.tfail, .ph[hidden] { display: none; }   /* a tracker record with no picture: its .ph shows instead */
 /* Small sources (icons, pixel art) stretched to fill a larger box: nearest-neighbor instead of
    the browser's default smoothing, which turns crisp pixel edges into mush. Toggled in JS once
    the source's real resolution is known and compared against the box it's displayed in. */
@@ -488,22 +490,28 @@ label.field textarea { min-height: 72px; resize: vertical; }
 .light-info { position: absolute; left: calc(64px + var(--hud-in, 0px) + var(--uv-left, 0px)); top: calc(var(--bar-h, 47px) + 22px + var(--hud-in, 0px)); z-index: 9; width: max-content; min-width: 260px; max-width: min(440px, calc(100vw - 80px)); max-height: calc(100vh - 150px); overflow: auto; padding: 10px 12px; border-radius: var(--radius-lg); background: rgb(10 10 11 / .55); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); border: 1px solid rgb(255 255 255 / .06); font-size: 11px; line-height: 1.45; color: var(--fg); font-variant-numeric: tabular-nums; }
 .light-info[hidden] { display: none; }
 .stt-row[hidden] { display: none !important; }
-/* A tracker project's media (ShotGrid Versions, …) in the library grid (tracker-source.js): the filter bar, the filmstrip on a tile */
-.trkbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 14px; border-bottom: 1px solid var(--border); position: relative; }
-.trkbar[hidden] { display: none; }
-.trkb-title { font-size: 14px; font-weight: 600; margin-right: 6px; }
-.trkb-seg { display: inline-flex; background: var(--surface-2); border-radius: 8px; padding: 2px; }
-.trkb-seg button { border: 0; background: none; color: var(--subtle); padding: 4px 10px; border-radius: 6px; font: inherit; font-size: 12px; cursor: pointer; }
-.trkb-seg button.on { background: var(--surface, #222); color: var(--fg); }
-.trkbar select { height: 28px; padding: 0 8px; font: inherit; font-size: 12px; color: var(--fg); background: var(--surface-2); border: 1px solid var(--border); border-radius: 6px; }
-.trkbar select[hidden] { display: none; }
-.trkb-fpop { position: absolute; right: 14px; top: 100%; z-index: 30; width: 300px; max-height: calc(60vh / var(--ui-k, 1)); display: flex; flex-direction: column; gap: 6px; padding: 8px; border-radius: 10px; background: var(--surface, #1b1b1f); border: 1px solid var(--border); box-shadow: 0 20px 50px rgb(0 0 0 / .45); font-size: 12px; }
-.trkb-fpop[hidden] { display: none; }
-.trkb-fpop input[type=search] { height: 28px; padding: 0 8px; font: inherit; color: var(--fg); background: var(--surface-2); border: 1px solid var(--border); border-radius: 6px; }
-.trkb-flist { overflow: auto; display: flex; flex-direction: column; }
-.trkb-flist label { display: flex; align-items: center; gap: 6px; padding: 4px 2px; cursor: pointer; }
-.trkb-flist small { margin-left: auto; color: var(--subtle); }
-.trkb-facts { display: flex; justify-content: flex-end; }
+/* A tracker project's media (ShotGrid Versions, …) in the library grid (tracker-source.js): the entity-type buttons in
+   the top bar, the Filter menu's context section, the tile fields in Display options, the filmstrip on a tile */
+/* (it shrinks and scrolls sideways before the tools after the search are pushed out on a phone) */
+.trk-seg { display: inline-flex; flex: 0 1 auto; min-width: 0; overflow-x: auto; scrollbar-width: none; height: var(--ctl-h); box-sizing: border-box; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 2px; }
+.trk-seg[hidden] { display: none; }
+.trk-seg::-webkit-scrollbar { display: none; }
+.trk-seg button { flex: none; border: 0; background: none; color: var(--subtle); padding: 0 10px; border-radius: 4px; font: inherit; font-size: 12px; cursor: pointer; white-space: nowrap; }
+.trk-seg button.on { background: var(--surface-3); color: var(--fg); }
+.top.tl2 .trk-seg button { padding: 0 6px; }
+#filterPop .flt-ctx { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border); }
+#filterPop .flt-ctx:empty { display: none; }
+#filterPop .flt-ctx label { display: inline-flex; align-items: center; gap: 6px; color: var(--subtle); font-size: 12px; }
+#filterPop .flt-ctx label[hidden] { display: none; }
+#filterPop .flt-ctx select { max-width: 220px; }
+#viewOptPop.vo-trk { width: 300px; padding-top: 0; font-size: 12px; }
+#viewOptPop .trk-ffind { position: sticky; top: 0; z-index: 1; padding: 4px 0 6px; background: var(--surface-2); }
+#viewOptPop .trk-ffind input { width: 100%; box-sizing: border-box; height: 28px; padding: 0 8px; font: inherit; color: var(--fg); background: var(--surface); border: 1px solid var(--border); border-radius: 6px; }
+#viewOptPop .trk-flist { display: flex; flex-direction: column; }
+#viewOptPop .trk-flist label { display: flex; align-items: center; gap: 6px; padding: 4px 6px; border-radius: 6px; cursor: pointer; }
+#viewOptPop .trk-flist label:hover { background: var(--surface-3); }
+#viewOptPop .trk-flist small { margin-left: auto; color: var(--subtle); }
+#viewOptPop .trk-fhint { padding: 8px 6px; color: var(--subtle); }
 .card .trk-strip { position: absolute; left: 0; right: 0; top: 50%; transform: translateY(-50%); background-repeat: no-repeat; opacity: 0; pointer-events: none; }  /* (its height from the frame's aspect: set on load) */
 .card.trk-scrub .trk-strip { opacity: 1; }
 .card.trk-scrub .thumb img { opacity: 0; }
@@ -917,13 +925,14 @@ body.k-alt:not(.k-rot) .view.vid, body.k-alt:not(.k-rot) .view.vid .view-media, 
     <div class="top">
       <button class="menu" id="menu" aria-label="Menu">☰</button>
       <button class="btn ghost icon" id="splitBtn" type="button" title="Show the library beside the board (Tab)" hidden>◧</button>
+      <div class="trk-seg" id="trkSeg" role="group" aria-label="Entity type" hidden></div>
       <input class="search" id="q" placeholder="Search names &amp; tags  /" />
       <div class="top-tools">
         <button class="btn ghost icon" id="filterBtn" type="button" title="Filter by fields: conditions in All / Any groups" aria-label="Filter"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16l-6 7.5V19l-4 1.5v-8z"/></svg></button>
         <div class="top-pop" id="filterPop" hidden></div>
         <button class="btn ghost" id="sortBtn" type="button" title="Sort" aria-label="Sort">Sort<span class="chev">›</span></button>
         <div class="top-pop" id="sortPop" hidden></div>
-        <button class="btn ghost icon" id="viewOptBtn" type="button" title="Display options">▤</button>
+        <button class="btn ghost icon" id="viewOptBtn" type="button" title="Display options. Right-click or long-press: back to the defaults" aria-label="Display options">▤</button>
         <div class="top-pop" id="viewOptPop" hidden></div>
         <button class="btn ghost" id="seqBtn" type="button" title="Play the selected videos one after another, in the order they were selected (Space over a selected one)" aria-label="Play in sequence" hidden>▶▶<span class="tl-l"> Sequence</span><span class="tl-s"> Seq</span></button>
         <button class="btn ghost" id="cmpSelBtn" type="button" title="Compare the selected images / videos side by side (K)" aria-label="Compare" hidden><svg class="tl-ix" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" style="vertical-align:-3px;margin-right:4px"><rect x="3" y="5" width="11" height="14" rx="1.5"/><path d="M14 8h5.5A1.5 1.5 0 0 1 21 9.5v8a1.5 1.5 0 0 1-1.5 1.5H14"/><path d="M14 3v18" stroke-dasharray="2 2"/></svg><span class="tl-l">Compare</span><span class="tl-s">Cmp</span></button>
@@ -934,7 +943,6 @@ body.k-alt:not(.k-rot) .view.vid, body.k-alt:not(.k-rot) .view.vid .view-media, 
         <button class="btn ghost icon" id="infoBtn" type="button" title="Info panel" aria-label="Info panel" aria-pressed="true"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><rect x="14.5" y="4" width="6.5" height="16" fill="currentColor" stroke="none"/></svg></button>
       </div>
     </div>
-    <div class="trkbar" id="trkBar" hidden></div>
     <div class="main-body" id="mainBody">
       <div class="grid" id="grid"></div>
       <div class="split-handle" id="splitHandle" hidden title="Drag to resize · double-click to switch side-by-side / stacked"></div>
@@ -1537,6 +1545,52 @@ let trkSrc = null, trkProjectOn = null, trkList = null, trkLight = null, trkSmar
 const trkListOn = () => !!trkList;
 const normFsPath = (p) => String(p || "").replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
 const trkMedia = () => trkSrc?.adapter.media || { one: "item", many: "items" };
+// The open project's name (the message of a rescan).
+function trkProjectName(){
+  if (!trkSrc) return "";
+  const p = trkSrc.project;
+  return p ? p.name || "#" + p.id : "";
+}
+// Force rescan on a tracker's sidebar row: its projects listed again; a project of it on screen is read again too.
+async function rescanTracker(t){
+  const said = `Rescanning ${t.name}…`, open = () => trkListOn() && trkSrc.tracker.key === t.key;
+  if (open()) trkReload(true);
+  else flash(said, 60000);
+  await ensureTrkLink(t, true);
+  if (!trackerByKey(t.key)){ rescanToastOff(said); return; }
+  const node = trkTree.get(t.key);
+  renderNav();
+  if (node?.err) flash(`${t.name}: ${node.err.message}`, 4000);
+  else if (!open()){ const n = node?.projects?.length || 0; flash(`${t.name}: ${n} project${n === 1 ? "" : "s"}`, 2500); }
+  else rescanToastOff(said);   // (a project of it opened meanwhile: its own read speaks)
+}
+// Force rescan on a project's row: that project opened (if it is not) and read again from the tracker.
+function rescanTrkProject(t, p){
+  const opened = !(trkListOn() && trkSrc.tracker.key === t.key && trkProjectOn === p.id && !trkSmartOn);
+  if (opened) openTrkProject(t, p);
+  trkReload(true, opened);
+}
+// A touch screen has no right button: a long press on a tracker's / project's row opens the same menu. (Folder source
+// rows are HTML5-draggable and keep the browser's own long-press → contextmenu.) The click after it is swallowed.
+function bindRowLongPress(row, open){
+  let timer = 0, x = 0, y = 0, longed = false;
+  const stop = () => { clearTimeout(timer); timer = 0; };
+  row.addEventListener("pointerdown", (e) => {
+    longed = false; stop();
+    if (e.pointerType === "mouse") return;
+    x = e.clientX; y = e.clientY;
+    timer = setTimeout(() => { timer = 0; longed = true; open(x, y); }, LONG_PRESS_MS);
+  });
+  row.addEventListener("pointermove", (e) => { if (timer && Math.hypot(e.clientX - x, e.clientY - y) > 10) stop(); });
+  for (const t of ["pointerup", "pointercancel", "pointerleave"]) row.addEventListener(t, stop);
+  row.addEventListener("click", (e) => { if (longed){ longed = false; e.stopImmediatePropagation(); e.preventDefault(); } }, true);
+  row.addEventListener("contextmenu", (e) => {
+    e.preventDefault();
+    if (longed) return;   // (ours already opened: Windows fires contextmenu when the finger lifts)
+    if (timer){ stop(); longed = true; }   // (the browser's own long press came first: open now, a pointercancel may follow)
+    open(e.clientX, e.clientY);
+  });
+}
 function renderTrackerSources(wrap){
   for (const t of trackers) renderTrackerSource(wrap, t);   // (only connected ones are listed: decision 10)
 }
@@ -1564,6 +1618,8 @@ function renderTrackerSource(wrap, t){
   };
   b.onclick = (e) => { if (!e.target.closest("button")) toggle(); };
   b.querySelector("[data-act=expand]").onclick = (e) => { e.stopPropagation(); toggle(); };
+  // Force rescan, as on a folder source: the projects listed again, and the project open from it read again
+  bindRowLongPress(b, (x, y) => showSourceCtx(x, y, () => rescanTracker(t)));
   wrap.append(b);
   if (!node.open || !node.projects) return;
   const projRow = (cls, pad) => { const n = document.createElement("div"); n.className = "row folder-row trk-proj" + cls; n.style.paddingLeft = pad + "px"; n.dataset.tracker = t.key; return n; };
@@ -1574,6 +1630,7 @@ function renderTrackerSource(wrap, t){
     r.dataset.proj = String(p.id);
     r.innerHTML = `<span>${esc(p.name || "#" + p.id)}</span>`;
     r.onclick = () => openTrkProject(t, p);
+    bindRowLongPress(r, (x, y) => showSourceCtx(x, y, () => rescanTrkProject(t, p)));
     wrap.append(r);
     // its smart collections (saved Filter ▾ conditions): a click opens the project filtered by one
     smarts.filter((c) => String(c.trackerProject) === String(p.id)).forEach((col) => {
@@ -1608,16 +1665,15 @@ function renderTrackerSource(wrap, t){
     wrap.append(b);
   });
 }
-// The item source of one tracker (made once per tracker key; the filter bar above the grid is shared, the source
-// opening a project binds it).
+// The item source of one tracker (made once per tracker key; the type buttons in the top bar are shared, the source
+// opening a project binds them).
 function trackerSource(t){
   let s = trkSources.get(t.key);
   if (s && s.tracker.site !== t.site){ s.dispose(); s = null; }   // (the same key spelt another way in the settings: made again)
   if (!s){
     s = createTrackerSource({
       adapter: adapterOf(t), tracker: { kind: t.kind, key: t.key, site: t.site, host: t.host, name: t.name },
-      bar: $("trkBar"), putSetting,
-      registerAutoClose: (el, close, anchor) => registerAutoClose(el, close, anchor),
+      seg: $("trkSeg"), putSetting,
       onChange: (what) => {
         if (!trkListOn() || trkSrc !== s) return;
         if (what === "labels"){ renderInsp(); renderFilterBtn(); return; }
@@ -1629,6 +1685,7 @@ function trackerSource(t){
           });
           return;
         }
+        renderFilterBtn(); fltFootPaint?.();   // (the Filter menu's entity / status: the count on its button, the foot's note)
         trkReload();
       },
     });
@@ -1648,12 +1705,15 @@ function openTrkProject(t, p, smartId = null){
   trkSmartOn = sc ? sc.id : null;
   trkSrc.setSmart(sc ? smartRule(sc) : null);
   const L = trkList = { page: 0, more: true, seq: 1, loading: true, failed: false };
-  $("trkBar").hidden = false;
+  $("trkSeg").hidden = false;
   $("sortBtn").hidden = true;
+  if (topPopOpen === "viewOptPop") closeTopPops();   // (its content is the library's or the project's fields)
   fltSeq++; renderFilterBtn();
   selectOnly(null);
   // open() sets the project before its first await, so the cache key is this project, not the one we left
   trkSrc.open(p);
+  trkSrc.reviewsReset(true);   // (the tiles' review chips: read afresh for this project)
+  renderFilterBtn();   // (another project: no entity picked)
   showTrkCached(L);
   $("q").value = trkSrc.query;
   renderNav(); renderStatus();
@@ -1691,26 +1751,46 @@ function adoptTrk(view){
   scheduleRender(); renderStatus();
   if (state.selectedIds.length === 1 && out.some((a) => a.id === state.selectedIds[0])) renderInsp();
 }
-function trkReload(){
+// hard (Force rescan on the tracker's / project's sidebar row): the view is read again from the tracker's first page,
+// not only the rows changed since its newest stamp (that misses records that left the filter, and deletions where the
+// site reports none); the failed thumbnails are asked again; a message says it is working, then what came back.
+// fresh: the project was only just opened by the rescan (what was on screen is not its list: no "new" count)
+function trkReload(hard, fresh){
   if (!trkListOn()) return;
   grid.scrollTop = 0;
   const L = trkList;
   const my = ++L.seq;
   L.failed = false;
+  const before = new Set(state.items.map((a) => a.id));
   showTrkCached(L);
+  if (hard){ trkThumbGen++; trkSrc.reviewsReset(true); scheduleRender(); }
   trkSrc.warm().then((w) => { if (trkList === L && my === L.seq && w && !state.items.length) adoptTrk(w); });
-  syncTrk(L, my);
+  syncTrk(L, my, hard ? { before: fresh ? null : before } : null);
 }
-async function syncTrk(L, my){
+// The long "Rescanning…" toast taken down when its rescan ends with nothing to say (a newer read took over, the
+// project was left, the tracker disconnected) — only if it is still the toast on screen.
+function rescanToastOff(text){
+  const el = document.querySelector(".cmp-toast.on");
+  if (el && el.textContent === text) flash(text, 0);
+}
+// hard: a Force rescan, {before: the ids on screen then, or null (no "new" count)}; null for the delta sync
+async function syncTrk(L, my, hard){
   if (!L || trkList !== L || my !== L.seq) return;
   L.loading = true;
+  const src = trkSrc, said = hard ? `Rescanning ${trkProjectName() || "the project"} on ${src.tracker.name}…` : "";
+  if (hard) flash(said, 60000);
   try {
-    const view = await trkSrc.sync();
-    if (trkList !== L || my !== L.seq) return;
+    const view = await (hard ? src.reload() : src.sync());
+    if (trkList !== L || my !== L.seq){ if (hard) rescanToastOff(said); return; }
     adoptTrk(view);
-    setTrkPhase(trkSrc.tracker.key, "live");
+    setTrkPhase(src.tracker.key, "live");
+    if (hard){
+      const M = src.adapter.media || { one: "item", many: "items" }, n = view.items.length;
+      const fresh = hard.before ? view.items.filter((a) => !hard.before.has(a.id)).length : -1;
+      flash(`${src.tracker.name}: ${n}${view.more ? "+" : ""} ${n === 1 ? M.one : M.many} loaded${fresh < 0 ? "" : ` · ${fresh ? `${fresh} new` : "nothing new"}`}`, 2500);
+    }
   } catch (e){
-    if (trkList !== L || my !== L.seq) return;
+    if (trkList !== L || my !== L.seq){ if (hard) rescanToastOff(said); return; }
     L.failed = true;
     flash(`${trkSrc.tracker.name}: ${e.message}`, 4000);
     if (trkDown(e)) setTrkPhase(trkSrc.tracker.key, "down");
@@ -1729,8 +1809,9 @@ function closeTrkList(reload){
   selectOnly(null);   // no "trk:" id stays selected for the library's actions
   state.items = []; loadedIds = new Set(); state.total = null;   // (no tracker tile left on screen until the library's list lands)
   scheduleRender();
-  $("trkBar").hidden = true;
+  $("trkSeg").hidden = true;
   $("sortBtn").hidden = false;
+  if (topPopOpen === "viewOptPop") closeTopPops();
   if (topPopOpen === "filterPop") closeTopPops();
   fltSeq++; renderFilterBtn();
   $("q").value = state.filter.q || "";
@@ -1780,7 +1861,7 @@ async function openTrkItem(a){
   const L = trkList, src = trkSrc, tn = src.tracker.name, one = trkMedia().one;
   cardPool.get(a.id)?.classList.add("trk-busy");
   const here = () => !!L && trkList === L;   // still in the project this open started in
-  const show = (asset) => { trkLight = { item: a.id, asset: asset.id }; if (light) showInLight(asset); else toggleLight(asset); };
+  const show = (asset) => { trkLight = { item: a.id, asset: asset.id }; trkReviewChanged(asset.id); if (light) showInLight(asset); else toggleLight(asset); };   // (linked now: its review joins the tile)
   let local = null, held = false;   // held: the lock stays (an error or a question) when this open ends
   try {
     try { local = await src.local1(a); } catch {}
@@ -1857,14 +1938,28 @@ function trkGone(a, local, src, msg){
 // The grid item the lightbox stands on: the record it was opened from (or the file itself).
 function lightItemId(){ return trkLight && light && light.id === trkLight.asset ? trkLight.item : light?.id; }
 // The inspector for one record: its picture and fields, Open.
+// The record's review chips as rows on top (open notes as the tracker has them merged with the local copy's, drawings
+// not in a note — tracker-source.js chips); trkRvRepaint paints the inspector again when they change.
+function trkInspChips(a){
+  const c = trkSrc.chips(a);
+  return c ? [["Open notes", String(c.open)], ...(c.loose ? [["Drawings not in a note", String(c.loose)]] : [])] : [];
+}
+const trkChipRows = (chips) => chips.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("");
 function renderTrkInsp(a){
+  const chips = trkInspChips(a);
+  if (trkSrc.pending(a)) trkRvQueue(a);   // (selected without its tile painted since: the read is asked here)
   const rows = trkSrc.details(a);
+  const url = trkSrc.thumbUrl(a), failed = trkThumbFailed.get(url) === trkThumbGen;   // (known to fail: not asked again)
   insp.innerHTML = `<div class="sec open"><span class="sec-title">${esc(trkSrc.tracker.name)} ${esc(trkMedia().one)}</span></div>
-    <div class="preview"><div class="insp-thumb"><img src="${trkSrc.thumbUrl(a)}" alt=""></div></div>
+    <div class="preview"><div class="insp-thumb">${failed ? "" : `<img src="${esc(url)}" alt="">`}<div class="ph"${failed ? "" : " hidden"}>No preview</div></div></div>
     <h2 style="font-weight:600;font-size:calc(var(--text-size) + 2px);line-height:1.25;margin:10px 0 6px;overflow-wrap:anywhere">${esc(a.name)}</h2>
+    <dl class="trk-chips" data-for="${esc(a.id)}"${chips.length ? "" : " hidden"}>${trkChipRows(chips)}</dl>
     <dl>${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd style="overflow-wrap:anywhere">${esc(v)}</dd>`).join("")}</dl>
     <div class="theme-actions"><button class="btn" id="trkInspOpen" type="button">Open</button></div>`;
   $("trkInspOpen").onclick = () => openTrkItem(a);
+  // no picture on the tracker (a scene file: the server's 204) or it failed: the placeholder, not a broken image
+  const pic = insp.querySelector(".insp-thumb img");
+  pic?.addEventListener("error", () => { pic.hidden = true; pic.nextElementSibling.hidden = false; trkThumbFailed.set(url, trkThumbGen); }, { once: true });
 }
 function putSetting(key, value){
   try { localStorage.setItem(key, value); } catch {}
@@ -2121,8 +2216,8 @@ const annot = createAnnotator({
   dropForCompare: (ids) => addToCompareStack(ids),
   // A note added / resolved or the review state changed: the grid pill and the sidebar counts.
   // (a bundle import also lands on sequence clips that are not on screen: their timeline marks are re-read)
-  onReviewChanged: (aid) => { scheduleRefreshItems(); scheduleMeta(); seqReviewChanged(aid); },
-  onLooseDrawings: (aid, n) => paintLooseDraw(aid, n),
+  onReviewChanged: (aid, o) => { scheduleRefreshItems(); scheduleMeta(); seqReviewChanged(aid); trkReviewChanged(aid, o); },
+  onLooseDrawings: (aid, n) => { paintLooseDraw(aid, n); trkLooseChanged(aid, n); },
   // A press on a ruler, guide or vanishing point is the guides overlay, not a stroke.
   passThrough: (e) => !!e.target.closest?.(".gd-hit, .gd-edit"),
   // The eye (Shift+H) also hides / shows the guides, and shows while only guides are on.
@@ -2189,8 +2284,8 @@ const cmpAnnot = createAnnotator({
     document.querySelector(".cmp .cmp-annb")?.classList.toggle("on", !!on);
     cmp.relayout(); // the notes panel takes the right edge
   },
-  onReviewChanged: () => { scheduleRefreshItems(); scheduleMeta(); },
-  onLooseDrawings: (aid, n) => paintLooseDraw(aid, n),
+  onReviewChanged: (aid, o) => { scheduleRefreshItems(); scheduleMeta(); trkReviewChanged(aid, o); },
+  onLooseDrawings: (aid, n) => { paintLooseDraw(aid, n); trkLooseChanged(aid, n); },
   // The selected layer's timeline marks, live, for compare's shared timeline (not while its rows still load).
   marksChanged: () => {
     if (!cmpAnnotAsset || cmpAnnot.loading()) return;
@@ -3063,6 +3158,10 @@ function syncPixelation(img, host){
 const TRK_THUMB_SLOTS = 3;
 let trkThumbRun = 0;
 const trkThumbQ = [];
+// A tracker thumbnail that failed (no picture: the server's 204; or an error) shows the placeholder and is not asked
+// for again on every render; Force rescan (trkReload(true)) bumps this so the failed ones are asked once more.
+let trkThumbGen = 0;
+const trkThumbFailed = new Map();   // thumb URL -> trkThumbGen when it failed (the inspector does not ask it again)
 // The tile is built, then inserted. A job whose card is still detached stays queued;
 // one whose card was thrown away is dropped, so it does not hold a slot forever.
 function trkThumbAlive(img){
@@ -3094,7 +3193,8 @@ function pumpTrkThumbs(){
   }
 }
 function wantTrkThumb(img, url){
-  if (img.dataset.tq === url) return;
+  if (img.dataset.tq === url && !(img.dataset.tfail && +img.dataset.tfail < trkThumbGen)) return;
+  delete img.dataset.tfail;   // (asked again: a second render before it answers does not ask a third time)
   img.dataset.tq = url;
   if (img.dataset.tqRun === "1"){
     const gen = (img._tg || 0) + 1;
@@ -3131,6 +3231,17 @@ function fillThumb(el, a, first, pos){
         img.className = first ? "fade" : "on";
         if (first) img.addEventListener("load", () => img.classList.add("on"), { once: true });
         img.addEventListener("load", () => { markSmallSrc(img); syncPixelation(img, host); });
+        // (only the answer for the URL it wants now counts)
+        const current = () => !!img.dataset.tq && img.src.endsWith(img.dataset.tq);
+        img.addEventListener("load", () => {
+          if (!current()) return;
+          delete img.dataset.tfail; img.classList.remove("tfail"); host.querySelector(".ph")?.remove(); trkThumbFailed.delete(img.dataset.tq);
+        });
+        img.addEventListener("error", () => {
+          if (!current()) return;
+          img.dataset.tfail = String(trkThumbGen); img.classList.add("tfail"); trkThumbFailed.set(img.dataset.tq, trkThumbGen);
+          if (!host.querySelector(".ph")){ const ph = document.createElement("div"); ph.className = "ph"; ph.textContent = "No preview"; host.prepend(ph); }
+        });
         host.replaceChildren(img);
       }
       wantTrkThumb(img, thumbUrl(a));
@@ -3320,7 +3431,7 @@ function ensureCard(a, i, L, pos){
   el.querySelector(".j").textContent = pack || capb ? [k, c, r, s].filter((x) => !x.hidden && x.textContent).map((x) => x.textContent).join(" · ") : "";
   el.querySelector(".meta").hidden = !showMeta;
   if (a.trk){
-    // a Version: the fields ticked in Fields ▾ — the first as the name, the rest on the info line
+    // a Version: the fields ticked in Display options — the first as the name, the rest on the info line
     const lines = trkSrc.caption(a);
     el.querySelector(".n").textContent = lines[0]; el.querySelector(".n").hidden = false;
     k.textContent = lines.slice(1).join(" · "); k.hidden = lines.length < 2;
@@ -3635,11 +3746,15 @@ const LONG_PRESS_MS = 500;
 // (the eye's onion toggle is split the same way). The click after a long-press is swallowed in capture,
 // before the button's own toggle. A normal click is untouched.
 function bindAnnoReset(btn, annots){
+  bindResetPress(btn, () => { annots.forEach((an, i) => an.resetPrefs(i > 0)); });
+}
+// The interface's one way back to the defaults (no "Default" buttons in menus): right-click on the control, a long
+// press on touch / pen. Any button whose settings can be reset binds it once.
+function bindResetPress(btn, go){
   if (!btn || btn._annoReset) return;
   btn._annoReset = true;
   let timer = 0, longed = false, lastPT = "mouse", x = 0, y = 0;
   const stop = () => { clearTimeout(timer); timer = 0; };
-  const go = () => { annots.forEach((an, i) => an.resetPrefs(i > 0)); };
   btn.addEventListener("pointerdown", (e) => {
     longed = false; x = e.clientX; y = e.clientY;
     lastPT = e.button === 2 ? "mouse" : (e.pointerType || "mouse");
@@ -3653,7 +3768,7 @@ function bindAnnoReset(btn, annots){
   btn.addEventListener("contextmenu", (e) => {
     e.preventDefault();
     if (lastPT !== "mouse") return;
-    longed = true; // a click after this menu must not also toggle annotating
+    longed = true; // a click after this menu must not also toggle the button
     go();
   });
 }
@@ -3982,18 +4097,69 @@ new ResizeObserver(() => {
 new ResizeObserver(() => scheduleRender()).observe(grid);
 
 // Review state / open notes, and a red dot when the file still has drawings that were never added to a note.
+// A tracker record's tile: the same chips, its open notes as the tracker has them merged with its local copy's review
+// (tracker-source.js chips); a tile painted before they are read asks for them (trkRvQueue) and is painted again.
 function paintCardBadges(el, a){
   const loose = el.querySelector(".loose");
   if (!loose) return;
-  loose.hidden = !(a.loose_draw > 0);
-  loose.title = a.loose_draw > 0 ? `${a.loose_draw} drawing${a.loose_draw > 1 ? "s" : ""} not in a note` : "";
+  let open = a.open_notes, looseN = a.loose_draw, review = a.review, trkNote = "";
+  if (a.trk && trkSrc){
+    const c = trkSrc.chips(a);
+    open = c ? c.open : 0; looseN = c ? c.loose : 0; review = null;
+    trkNote = ` (${trkSrc.tracker.name} and this computer)`;
+    if (trkSrc.pending(a)) trkRvQueue(a);
+  }
+  loose.hidden = !(looseN > 0);
+  loose.title = looseN > 0 ? `${looseN} drawing${looseN > 1 ? "s" : ""} not in a note` : "";
   const rv = el.querySelector(".rv");
-  const rvText = [a.review ? REVIEW_LABEL[a.review] || "" : "", a.open_notes ? `${a.open_notes} open` : ""].filter(Boolean).join(" · ");
+  const rvText = [review ? REVIEW_LABEL[review] || "" : "", open ? `${open} open` : ""].filter(Boolean).join(" · ");
   rv.hidden = !rvText;
   rv.textContent = rvText;
-  rv.className = "rv" + (a.review ? " " + a.review : "");
-  rv.title = a.open_notes ? `${a.open_notes} open review note${a.open_notes > 1 ? "s" : ""}` : "";
+  rv.className = "rv" + (review ? " " + review : "");
+  rv.title = open ? `${open} open review note${open > 1 ? "s" : ""}${trkNote}` : "";
   el.querySelector(".badges").hidden = loose.hidden && rv.hidden;
+}
+// The tracker tiles painted while their review chips were not read yet: read in one go (the records on screen), then
+// painted again. The source may have changed meanwhile (another project / tracker): its answer then paints nothing.
+const trkRvAsk = new Set();
+let trkRvTimer = 0;
+function trkRvQueue(a){
+  trkRvAsk.add(a.id);
+  if (trkRvTimer) return;
+  trkRvTimer = setTimeout(async () => {
+    trkRvTimer = 0;
+    const src = trkSrc, ids = [...trkRvAsk];
+    trkRvAsk.clear();
+    if (!src || !trkListOn()) return;
+    await src.reviewsLoad(ids.map(assetById).filter((x) => x && x.trk));
+    if (trkSrc !== src || !trkListOn()) return;
+    trkRvRepaint();
+  }, 60);
+}
+function trkRvRepaint(){
+  cardPool.forEach((el, id) => { const a = id.startsWith("trk:") ? assetById(id) : null; if (a && a.trk) paintCardBadges(el, a); });
+  // the inspector of the one record selected: its chip rows patched in place (the rest is not rebuilt: no scroll / focus
+  // lost, no picture reloaded on every stroke)
+  const dl = insp.querySelector("dl.trk-chips"), sel = dl && assetById(dl.dataset.for);
+  if (sel && sel.trk){ const chips = trkInspChips(sel), html = trkChipRows(chips); if (dl.innerHTML !== html){ dl.innerHTML = html; dl.hidden = !chips.length; } }
+}
+// A local file's review changed (a note added / resolved, a loose stroke, a sync): the tiles' local half is read again
+// (what is on screen stays until it is back); the tracker half of the file's record only when its notes changed or a
+// sync ran (o.tracker = the synced tracker's key; the lightbox's record is known even before the local half lists its
+// link). Loose drawings change on every stroke: the count goes in at once (looseLive), the local half is read later.
+function trkReviewChanged(aid, o){
+  if (!trkSrc || !trkListOn()) return;
+  const synced = !!(o && o.tracker && o.tracker === trkSrc.tracker.key);
+  trkSrc.reviewsReset({ asset: aid, tracker: synced, record: synced && trkLight && trkLight.asset === aid ? trkLight.item.slice(4) : null });
+  trkRvRepaint();
+}
+let trkLooseTimer = 0;
+function trkLooseChanged(aid, n){
+  if (!trkSrc || !trkListOn()) return;
+  trkSrc.looseLive(aid, n);
+  trkRvRepaint();
+  clearTimeout(trkLooseTimer);
+  trkLooseTimer = setTimeout(() => { if (trkSrc && trkListOn()){ trkSrc.reviewsReset(); trkRvRepaint(); } }, 1500);
 }
 // The open file's loose-drawing count, ahead of the save. refreshItems keeps this until the server agrees,
 // so a card painted from a response that left before the stroke landed does not wipe the dot.
@@ -4421,7 +4587,7 @@ let lightSplitPane = "lightbox";
 function noteLightSplitPane(t){
   if (!lightSplitOn() || !t?.closest) return;
   if (light?.el.contains(t) || t.closest(".cmp")) lightSplitPane = "lightbox";
-  else if (grid.contains(t) || t.closest(".main > .top, .main > .trkbar, #splitHandle, .touch-selbar")) lightSplitPane = "library";
+  else if (grid.contains(t) || t.closest(".main > .top, #splitHandle, .touch-selbar")) lightSplitPane = "library";
 }
 document.addEventListener("pointerover", (e) => {
   // (The board's own buttons in the top bar — pen, notes — count as the board: its keys must follow them.)
@@ -4443,7 +4609,7 @@ function libPaneActive(){
     const hit = document.elementFromPoint(lastPtr.x, lastPtr.y);
     if (hit){
       if (light?.el.contains(hit) || hit.closest?.(".cmp")) return false;
-      if (grid.contains(hit) || hit.closest?.(".main > .top, .main > .trkbar, #splitHandle, .touch-selbar")) return true;
+      if (grid.contains(hit) || hit.closest?.(".main > .top, #splitHandle, .touch-selbar")) return true;
     }
   }
   return lightSplitPane === "library";
@@ -7877,6 +8043,8 @@ async function findInFolder(assetIds){
   scrollGridToIndex(state.items.findIndex((a) => a.id === hits[0]));
 }
 
+// Right-click on a source row. sid: a folder source's id (the server rescans it); or a function doing the rescan
+// (a tracker's or a tracker project's row: the same command, read again from the tracker).
 function showSourceCtx(x, y, sid){
   const menu = $("ctx");
   menu.className = "ctx";
@@ -7890,6 +8058,7 @@ function showSourceCtx(x, y, sid){
     if (!btn) return;
     hideCtx();
     if (btn.dataset.act === "rescan"){
+      if (typeof sid === "function"){ sid(); return; }
       try {
         await api("/api/sources/" + sid + "/rescan", { method: "POST" });
       } catch (err) {
@@ -9424,7 +9593,7 @@ $("sortBtn").onclick = () => toggleTopPop("sortPop", renderSortPop);
 
 // Filter ▾ — the filter builder (filter-core.js) for what the grid shows: the library's fields (evaluated by the
 // server, state.filter.where) or, while a tracker project is open, its media entity's fields (sent to the tracker, trkSrc.where).
-let fltBuilder = null, fltSeq = 0;
+let fltBuilder = null, fltSeq = 0, fltFootPaint = null;
 function libFilterFields(){
   const tags = (state.meta.tags || []).map((t) => t.name);
   return SightFilter.LIB_FIELDS.map((f) => f.name === "tags" ? Object.assign({}, f, { suggest: tags }) : f);
@@ -9450,7 +9619,7 @@ function filterCtx(){
   } };
 }
 function renderFilterBtn(){
-  const c = filterCtx(), n = c.fields ? SightFilter.count(c.tree, c.fields) : (c.tree.c.length ? 1 : 0);
+  const c = filterCtx(), n = (c.fields ? SightFilter.count(c.tree, c.fields) : (c.tree.c.length ? 1 : 0)) + (trkListOn() ? trkSrc.contextCount : 0);
   const b = $("filterBtn");
   b.classList.toggle("on", !!n);
   b.title = n ? `Filter by fields (${n} condition${n === 1 ? "" : "s"})` : "Filter by fields: conditions in All / Any groups";
@@ -9469,22 +9638,26 @@ function renderFilterPop(){
   const fl = fix ? Math.round(document.querySelector(".main").getBoundingClientRect().left + 8) : 0;
   pop.style.left = fix ? uiPx(fl) + "px" : "";
   pop.style.width = fix ? Math.min(640, uiPx(window.innerWidth - fl - 8)) + "px" : "";
+  // [the conditions] [a tracker project's context: the entity of the type picked in the top bar, the status] [foot]
+  pop.innerHTML = "";
+  const host = document.createElement("div"), ctx = document.createElement("div"), foot = document.createElement("div");
+  ctx.className = "flt-ctx"; foot.className = "flt-foot";
+  pop.append(host, ctx, foot);
+  if (trkListOn()) trkSrc.mountContext(ctx);
   const mount = (fields) => {
-    pop.innerHTML = "";
-    const host = document.createElement("div");
-    pop.append(host);
-    const foot = document.createElement("div");
-    foot.className = "flt-foot";
-    pop.append(foot);
+    host.innerHTML = "";
     fltBuilder = SightFilter.mountBuilder(host, { fields, tree: c.tree, onChange: (t) => { if (my === fltSeq){ c.set(t); paintFilterFoot(foot, c, fields, t); } },
       suggest: (f) => f.suggest || null });
     paintFilterFoot(foot, c, fields, c.tree);
+    // (an entity / status picked in the section above: the foot's note follows)
+    fltFootPaint = () => { if (my === fltSeq && topPopOpen === "filterPop") paintFilterFoot(foot, filterCtx(), fields, filterCtx().tree); };
   };
+  fltFootPaint = null;
   if (c.fields){ mount(c.fields); return; }
-  pop.innerHTML = `<div class="flt-none"><span class="ld">Loading the ${esc(trkMedia().one)} fields…</span></div>`;
+  host.innerHTML = `<div class="flt-none"><span class="ld">Loading the ${esc(trkMedia().one)} fields…</span></div>`;
   fltBuilder = null;
   trkSrc.loadFilterFields().then((f) => { if (my === fltSeq && topPopOpen === "filterPop" && trkListOn()){ mount(f); renderFilterBtn(); } })
-    .catch((e) => { if (my === fltSeq) pop.innerHTML = `<div class="flt-none">${esc(e.message)}</div>`; });
+    .catch((e) => { if (my === fltSeq) host.innerHTML = `<div class="flt-none">${esc(e.message)}</div>`; });
 }
 // The popup's last line: which smart collection is being edited, or "Save as smart collection…" (a name, then Save)
 // for the conditions now in effect. Disabled until one condition is complete.
@@ -9497,10 +9670,12 @@ function paintFilterFoot(foot, c, fields, tree){
   const n = SightFilter.count(tree, fields), had = foot.querySelector("[data-act=smart]");
   // (the same button stays: a value's change on blur lands between the press and the click, and a new button there
   // would swallow the click)
-  if (had){ had.disabled = !n; return; }
+  const ctxOn = !!(trkListOn() && trkSrc.contextCount);
+  if (had){ had.disabled = !n; const cn = foot.querySelector(".flt-ctxnote"); if (cn) cn.hidden = !ctxOn; return; }
   const f = state.filter, scoped = !trkListOn() && (f.kind || f.source || f.tag || f.missing || f.collection || f.folder || f.review);
   foot.innerHTML = `<button type="button" class="btn ghost" data-act="smart" ${n ? "" : "disabled"} title="Keep these conditions as a smart collection in the sidebar">Save as smart collection…</button>` +
-    (scoped ? `<span class="flt-note">Saves these conditions only — not the sidebar pick</span>` : "");
+    (scoped ? `<span class="flt-note">Saves these conditions only — not the sidebar pick</span>` : "") +
+    (trkListOn() ? `<span class="flt-note flt-ctxnote"${ctxOn ? "" : " hidden"}>Saves these conditions only — not the entity / status above</span>` : "");
   foot.querySelector("[data-act=smart]").onclick = () => {
     foot.innerHTML = `<input class="flt-name" type="text" maxlength="200" spellcheck="false" placeholder="Smart collection name" aria-label="Smart collection name"><button type="button" class="btn" data-act="save">Save</button><button type="button" class="btn ghost" data-act="cancel">Cancel</button>`;
     const inp = foot.querySelector(".flt-name");
@@ -9552,11 +9727,16 @@ $("filterPop").addEventListener("keydown", (e) => {
 });
 
 // Display options (which fields show under each card's thumbnail) — moved out of Settings so
-// they sit next to the search/sort controls they actually affect.
+// they sit next to the search/sort controls they actually affect. While a tracker project is open: that tracker's
+// tile fields (tracker-source.js mountFields: a search and its schema's fields). Right-click on the button (a long
+// press on touch) puts the open list's fields back to their defaults — no Default button in the menu.
 const VIEW_OPT_FIELDS = [["name", "Name"], ["kind", "Type"], ["created", "Created"], ["res", "Resolution"], ["size", "Size"]];
 function renderViewOptPop(){
-  const t = state.theme;
-  $("viewOptPop").innerHTML = VIEW_OPT_FIELDS.map(([key, label]) =>
+  const t = state.theme, pop = $("viewOptPop");
+  pop.classList.toggle("vo-trk", trkListOn());
+  pop._trkRepaint = null;
+  if (trkListOn()){ const s = trkSrc; s.mountFields(pop, () => topPopOpen === "viewOptPop" && trkListOn() && trkSrc === s); return; }
+  pop.innerHTML = VIEW_OPT_FIELDS.map(([key, label]) =>
     `<label class="opt">${esc(label)} <input type="checkbox" data-opt="${key}" ${t[key] ? "checked" : ""}></label>`
   ).join("");
   $("viewOptPop").querySelectorAll("[data-opt]").forEach((inp) => {
@@ -9564,6 +9744,17 @@ function renderViewOptPop(){
   });
 }
 $("viewOptBtn").onclick = () => toggleTopPop("viewOptPop", renderViewOptPop);
+bindResetPress($("viewOptBtn"), () => {
+  if (trkListOn()) trkSrc.resetFields();
+  else { VIEW_OPT_FIELDS.forEach(([k]) => { state.theme[k] = RUNTIME_DEFAULT_THEME[k]; }); saveTheme(); }
+  if (topPopOpen === "viewOptPop"){ const r = $("viewOptPop")._trkRepaint; if (trkListOn() && r) r(); else renderViewOptPop(); }
+  flash("Display options: defaults", 1500);
+});
+// typing in it (the tracker fields' search) is not a grid shortcut; Esc closes it
+$("viewOptPop").addEventListener("keydown", (e) => {
+  e.stopPropagation();
+  if (hotkey(e, "Escape")){ e.preventDefault(); closeTopPops(); $("viewOptBtn").focus(); }
+});
 splitBtn.onclick = toggleCanvasSplit;
 $("seqBtn").onclick = () => openSequence(seqSelection());
 $("cmpSelBtn").onclick = () => compareIds(state.selectedIds);
@@ -9593,8 +9784,31 @@ function toggleTopPop(id, render){
   closeTopPops();
   render();
   $(id).hidden = false;
+  placeTopPop(id);
   topPopOpen = id;
   if (id === "sortPop" || id === "filterPop") $(TOP_POP_BTN[id]).classList.add("active");
+}
+// Every top-bar menu opens under its own button: right edges lined up (it grows to the left), or from the button's
+// left edge when there is no room for that. A menu placed `fixed` by its own render (Filter on a narrow screen /
+// beside the lightbox) is left alone.
+// (kept inside the top bar's own rect: .main clips, and beside the lightbox the bar ends at the divider)
+function placeTopPop(id){
+  const pop = $(id), btn = $(TOP_POP_BTN[id]);
+  pop.style.right = "";
+  if (getComputedStyle(pop).position === "fixed") return;
+  const box = pop.offsetParent?.getBoundingClientRect(), b = btn.getBoundingClientRect();
+  const bar = document.querySelector(".main > .top")?.getBoundingClientRect();
+  if (!box || !bar) return;
+  const lo = bar.left + 8, hi = bar.right - 8;
+  // (measured from the bar's left end: a menu's shrink-to-fit width depends on the room right of its left edge)
+  pop.style.width = ""; pop.style.left = uiPx(lo - box.left) + "px"; pop.style.right = "auto";
+  const w = pop.getBoundingClientRect().width;
+  pop.style.width = uiPx(w) + "px";   // (frozen: moved right, a content-sized menu must not wrap narrower)
+  let x = b.right - w;                    // right edges lined up
+  if (x < lo) x = b.left;                 // no room on the left: from the button's left edge
+  if (x + w > hi) x = hi - w;             // …but not past the bar's right end
+  if (x < lo) x = lo;                     // wider than the bar: from its left end
+  pop.style.left = uiPx(x - box.left) + "px";   // (right stays auto: the CSS right: 0 of some menus would stretch it)
 }
 document.addEventListener("pointerdown", (e) => {
   if (!topPopOpen) return;
@@ -9634,6 +9848,8 @@ function attachPanScroll(el){
   el.addEventListener("auxclick", (e) => { if (e.button === 1) e.preventDefault(); });
 }
 attachPanScroll(sideScrollEl);
+document.querySelectorAll(".top-pop").forEach(attachPanScroll);   // (Sort, Filter, Display options: the base menu)
+attachPanScroll($("trkSeg"));   // (the type buttons scroll sideways when the bar is narrow)
 attachPanScroll($("paletteList"));
 attachPanScroll($("fbList"));
 document.addEventListener("pointerdown", (e) => {

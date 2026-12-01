@@ -38,7 +38,105 @@ Add new entries directly below this line.
   on the swipe split (now from ¼ width, time compared before / after); three-layer cycle added. Also fixed: a rejecting
   async `assetById` now falls back to `api`, held X, the "?" row without `showHelp`. Left: a read-only annotator that
   does not take X lets it flip (harmless). Re-review (same agent) confirmed every fix and found nothing new (its doc nit
-  on the "?" row fixed). Suite: test_r0_views / test_r0e_labels / test_r5_compare_host pass except R0Export's PDF check (known).
+  on the "?" row fixed). Suite: test_r0_views / test_r0e_labels / test_r5_compare_host pass except R0Export's PDF check (known) and, after
+  merging master's 0.154.0 (tracker view, top bar), R0Look's `library.top` / `board.top` snapshot parts — they fail on
+  master alone too and were left to that change's owner (the compare parts match).
+
+## 0.156.0 — 2026-12-01 — Phone tracker tiles get the review chips; inspector rows; the phone app's brand icon
+- **What:** (a) the phone's tracker page (ShotGrid) shows the same chips as Sight's tracker tiles: **N open** (the
+  record's open notes on the tracker merged with the linked review's) and the loose-drawing dot (the review's drawings
+  in no note). (b) Sight's inspector of a selected tracker record lists *Open notes* / *Drawings not in a note*.
+  (c) ShotGrid `noteKey` checks the site: a local note bound to another site's Note counts as not sent here.
+  (d) The phone app's icons (home screen / install: `mobile/icons/*.png`) are the Sight mark (ring + blue focus dot,
+  `favicon.svg`) instead of the old plain black ring.
+- **Where:** `app/static/trackers-core.js` `openCount(a, remote, notes, host)` / `reviewTally(rows, state)` — the one
+  merge rule for both apps (tracker-source.js `chips` now calls it; `noteKey` gets the host as a third argument);
+  `mobile/js/trackers.js` `paintChips` / `paintChip` (one `openNotes` read per page loaded, the linked review's rows
+  through the new `ctx.reviewRows` in `mobile/js/app.js`), `.sgb-tile .chips` CSS in `mobile/index.html`;
+  `index.html` `trkInspChips` + `renderTrkInsp`, `trkRvRepaint` re-renders the inspector when its chips changed;
+  `tools/make_app_icons.py` `build_phone_icons` (any icons = rounded tile on transparent corners; maskable and
+  apple-touch = square, opaque, the mark in the middle 80%). Tests: `tests/sg_unit.cjs` (openCount / reviewTally /
+  site), `tests/sg_chips_e2e.cjs` (inspector rows), `tests/pwa_sg_browser.cjs` (phone chips).
+- **Notes:** the phone's home screen is rebuilt on every return, so its chips are read afresh then (no reset logic as
+  in Sight). `make_app_icons.py` also rewrites `app/sight.ico` / `.icns`; they come out byte-different though the same
+  picture — they were put back as they were (re-encoding churn only). Unrelated failures on Windows in
+  `test_pwa` (console encoding of non-ASCII test strings: test_bundle / test_model_tools / test_round_trip;
+  test_model3d's overlay counts) — none touch the tracker page.
+- **Review (fresh agent):** no medium / high bugs. Found: the inspector rebuilt on every stroke (now its chip rows are a
+  `dl.trk-chips` patched in place); the phone counting only the first review linked to a record (`linkedReviews`, all
+  of them merged); the phone's local half waiting for the tracker (painted first now); an unused `my` argument; an
+  uncaught `paintChips` rejection; the inspector never asking for unread chips (`renderTrkInsp` → `trkRvQueue`); a test
+  gap (the inspector following a rescan while selected). All fixed; the same reviewer confirmed each fix. Left: a note
+  bound to another Version on the same site counts as not sent (as in 0.155.0, the documented rule).
+
+## 0.155.0 — 2026-12-01 — Tracker tiles: review chips synced with the tracker
+- **What:** a tracker record's tile (ShotGrid / Coreline Version) shows the library tile's chips: **N open** and the red
+  loose-drawing dot. Open = the record's open notes *on the tracker* + the linked local copy's open notes not on the
+  tracker yet; a note the tracker has counts as the tracker has it (closed here but not synced: still open). The dot
+  is the local copy's drawings not in a note (only local: on a tracker every drawing belongs to a note). Tooltip:
+  "… (ShotGrid and this computer)". Force rescan / opening the project reads the tracker's notes again; a sync, or a
+  local note change that alters the notes, re-reads that record's.
+- **Where:** `app/library.py` `tracker_reviews(key)` + `app/server.py` `GET /api/trackers/{ref}/reviews` (every linked
+  file of the key: link, sync state, loose count, notes `{id, open, data}` with text / pictures / replies stripped);
+  adapter hooks `openNotes(client, ids, {settings})` / `noteKey(note, linkState)` (`shotgrid-core.js`: one `Note`
+  search on `note_links in [...]`, open = status ≠ statusMap.done, null = open; key = `data.sg.id` or the sync state's
+  `notes[id].sg`; `coreline-core.js`: `GET /api/review/…` per record, 3 at a time, key = row id, `false` for a
+  `state.foreign` copy); `tracker-source.js` `reviewsReset / reviewsLoad / pending / chips / looseLive`;
+  `index.html` `paintCardBadges` tracker branch, `trkRvQueue`, `trkReviewChanged(aid, o)`, `trkLooseChanged`;
+  `annotate.js` trkSync calls `onReviewChanged(aid, {tracker: key})` (after success and failure). Tests:
+  `tests/sg_chips_e2e.cjs` (own project 72, purged), `tests/sg_unit.cjs`, `tests/cl_sight.cjs`.
+- **Notes:** both halves are stale-while-revalidate (what is on screen stays until the new read lands: no flicker on
+  every stroke). Tracker reads are owned per id (`rv.asked: id -> gen`); a failed read is **not** retried until a reset
+  (no request loop while the tracker is down: the tile then shows the local half). A loose stroke never reads the
+  tracker. A local note key counts once across several files linked to one record. Not done: the inspector has no
+  "open notes" row for a record; ShotGrid `noteKey` does not check `data.sg.site` (the hook has no host); an unmapped
+  ShotGrid status counts as open (tracker wins); the phone app's tracker tiles have no chips. Coreline costs one
+  request per tile painted (it has no summary of several). Pre-existing failures on Windows, unrelated:
+  `test_trackers.KeyTest.test_js_settings_form`, `test_coreline.ConfigTest.test_store`, and `test_annot_tools` (a tap
+  timeout; fails on a clean HEAD too).
+- **Review (fresh agent):** found (1) every reset blanking the local half (tiles flickered on each stroke); (2) a loose
+  stroke re-reading the tracker; (3) Coreline notes double-counted when one record is linked to two files (the import's
+  derived-id copies, `state.foreign`); (4) duplicates across files without the tracker half; (5) an `{asset}` reset
+  missing its record while a read was in flight; (6) stale answers dropping ids a newer read re-asked; (7) a vacuous
+  "no re-read" test assertion. All fixed (stale-while-revalidate, per-id generations, dedupe by key, `noteKey` false,
+  the sync flag from annotate.js). Second round: a double tracker read per sync, a failed `/reviews` wiping a good map,
+  a single-slot `reask`, a newly linked file not joining its tile — fixed (`resetGen`, keep the map, a Set, `show` →
+  `trkReviewChanged`). The same reviewer confirmed every fix.
+
+## 0.154.0 — 2026-12-01 — Tracker view: no bar of its own; one top-bar menu base
+- **What:** a tracker project no longer adds a second bar above the grid (owner: interface consistency). The project
+  name is gone; All / Shots / Assets / Sequences sit in the main top bar left of the search (`#trkSeg`); the entity
+  of the type picked and the status moved into the Filter menu, a section under the conditions (they light the
+  Filter button and count in its title); **Fields ▾ is gone** — Display options (▤) shows the tracker's tile fields
+  (search + checkboxes) while a project is open, the library's Name / Type / … otherwise. Its **Default** button is
+  gone: right-click on ▤ (a long press on touch) resets the open list's fields — the library's Display options too.
+  Every top-bar menu (Sort, Filter, Display options) now opens under its own button (it opened at the right end of the
+  button group) and scrolls with a middle-button drag (`attachPanScroll`, before: the browser's autoscroll).
+- **Where:** `app/static/tracker-source.js` (`opts.seg` instead of `opts.bar` / `registerAutoClose`; `bindSeg`,
+  `mountContext(host)` / `contextCount`, `mountFields(host)` / `resetFields()`, entity list cached as `entList`;
+  the document pointerdown listener and the `hotkey` import gone, `dispose()` a no-op), `app/static/index.html`
+  (`#trkSeg` markup + CSS, `.trkbar` / `.trkb-*` CSS gone, `renderFilterPop` [conditions][`.flt-ctx`][foot],
+  `renderFilterBtn` adds `contextCount`, `renderViewOptPop` tracker branch (`.vo-trk`), `placeTopPop`,
+  `bindResetPress` (generalised from `bindAnnoReset`), `.top-pop` → `attachPanScroll`, viewOptPop Esc / key
+  isolation), `MANUAL.md`, `docs/ARCHITECTURE.md`. Tests: `tests/sg_view_e2e.cjs` (menu under its button, no Default,
+  middle-drag scroll, right-click reset, entity in Filter + button lit), `tests/cl_view_e2e.cjs` (status in Filter),
+  `tests/trackers_e2e.cjs`, `tests/trackers_multi_e2e.cjs` (`#trkSeg`).
+- **Notes:** the rule the owner set: any window with overflowing content uses the base menu (`.top-pop`: placement,
+  middle-drag scroll, auto-close), never a new box with the browser's own scrolling; resets are right-click / long
+  press on the button or on a numeric control, never a "Default" button. "Save as smart collection" still saves the
+  conditions only (a note says the entity / status are not in it). The phone app's own *Fields* sheet is unchanged.
+  Opening / leaving a project closes an open Display options (its content changes). Pre-existing Windows failures
+  as before: `test_trackers.KeyTest.test_js_settings_form`, `test_coreline.ConfigTest.test_store`.
+- **Review (fresh agent):** found (1) a late schema answer of `mountFields` able to land in the library's Display
+  options or another tracker's (host is a permanent element) — now a per-source counter + the caller's `alive()`;
+  (2) `placeTopPop` pushing menus off the bar on a phone / beside the lightbox — now clamped inside `.main > .top`
+  (width measured from the bar's left end, then frozen; `right: auto`, the CSS `right: 0` stretched it);
+  (3) the type buttons able to push Filter / ▤ off a phone's bar — `.trk-seg` now shrinks and scrolls sideways
+  (middle-drag too); (4) the library reset used `DEFAULT_THEME`, not `RUNTIME_DEFAULT_THEME`; (5) an entity gone from
+  the list cleared silently (button count stale) — now `onChange("filter")`; (6) the foot's "not the entity / status"
+  note not following picks made while open; (7) the entity label not refreshed; (8) a reset while open wiping the
+  field search (`_trkRepaint`); (9) leftover `.trkbar` / "Fields ▾" mentions. All fixed; the same reviewer confirmed
+  all nine. Known, not new: in non-fixed mode `#filterPop` (up to 640 px) is not capped to a very narrow bar.
 
 ## 0.153.0 — 2026-12-01 — compare.js hostable: relative imports, labels, host.container (Coreline R5)
 - **What:** no change in Sight. compare.js (version compare) can now be vendored by Coreline under `/vendor/sight/`
@@ -88,6 +186,41 @@ Add new entries directly below this line.
   at once); a host with no reading panel got true without a panel (now false); a call made during an export would have
   edited the export's temporary reply set (it now waits for the export to end); a host-page comment had moved. Not
   handled, and documented: the lock banner and the eye. The re-review (same agent) confirmed every fix and found nothing new.
+
+## 0.152.0 — 2026-12-01 — Tracker tiles: "No preview" instead of a broken image; Force rescan on tracker rows
+- **What:** (a) a tracker record with no picture (a ShotGrid Version of a `.ma` scene: ShotGrid makes no thumbnail, its
+  `image` is empty, Sight's thumb route answers 204) or whose picture failed showed the browser's broken-image icon on
+  its tile and in the inspector; now the grid's `.ph` placeholder, "No preview". (b) The ↻ button in the tracker bar
+  is gone (owner: interface consistency). Reading a project again is **Force rescan** in the sidebar row's right-click
+  menu — the same menu and command as a folder source — on a tracker's row (projects listed again + the open project
+  of it read again) and on a project's row (that project opened if needed, then read again). It is a *hard* reload:
+  the first page read afresh and the stored view replaced (the old ↻ only ran the "changed since" delta, which misses
+  records that left the filter and deletions on sites without a retired query), failed thumbnails asked once more, a
+  toast "Rescanning <project> on <tracker>…" then "N Versions loaded · K new / nothing new".
+- **Where:** `app/static/index.html` (`fillThumb` tracker branch: load / error listeners, `img.tfail` + `.ph`;
+  `trkThumbGen` + `wantTrkThumb` retry rule; `renderTrkInsp` placeholder; `trkReload(hard)` / `syncTrk(L, my,
+  before)`; `rescanTracker` / `rescanTrkProject` / `trkProjectName`; `showSourceCtx(x, y, sid | fn)`; contextmenu on
+  `.trk-src` / `.trk-proj` rows), `app/static/tracker-source.js` (`reload()` / `reloadSnap`; ↻ removed),
+  `MANUAL.md`. New test `tests/sg_reload_e2e.cjs` (run by `tests/test_shotgrid.py`; own project 71, purged at the end:
+  two other browser tests count project 70's Versions and site 1's projects).
+- **Notes:** a failed tracker thumbnail is *not* retried on every render (fillThumb runs on each paint — that would
+  loop 204s); only when `trkThumbGen` moves (a hard rescan). The server keeps "no picture" on disk per `updated_at`
+  (`ShotGridService.picture`), so a picture added on the site later arrives with the record's new stamp anyway.
+  The inspector remembers a failed URL too (`trkThumbFailed`, per generation) and shows the placeholder without asking.
+  Touch: tracker / project rows get a long press of their own (`bindRowLongPress`, `LONG_PRESS_MS`; iOS fires no
+  contextmenu). Folder source rows do not (they are HTML5-draggable, whose touch drag also starts on a long press):
+  they keep the browser's long-press → contextmenu, as before. The "Rescanning…" toast (60 s) is taken down
+  (`rescanToastOff`, only if still on screen) when its rescan ends stale; a rescan that had to open the project gives
+  no "K new" count (nothing to compare with). Pre-existing, unrelated failures on Windows:
+  `test_trackers.KeyTest.test_js_settings_form` (console encoding), `test_coreline.ConfigTest.test_store` (0o600).
+- **Review (fresh agent):** found the inspector's hidden `.ph` still showing (`.ph { display: grid }` beat `[hidden]`:
+  fixed with `.ph[hidden]`; `sg_view_e2e` now checks a pictured Version shows none); a test assertion satisfied by the
+  inspector's own request (now checks the tile's `tfail` generation); the 60 s toast left behind on a stale rescan;
+  a false "N new" when the rescan opened the project; a possible crash on `node.projects` in `rescanTracker`; no iOS
+  touch path; the inspector re-asking failed pictures. All fixed; the same reviewer confirmed all seven, then noted a
+  toast left up when a project opens during a tracker rescan and a possible missed menu if Android sends
+  pointercancel after its own long-press contextmenu — both fixed. Left as is (cosmetic): two quick rescans of one
+  project share the toast text, so the first, stale one takes it down early (the result toast still comes).
 
 ## 0.151.0 — 2026-12-01 — Host hooks: store.exportKinds, no person button without host.userPanel (Coreline R3)
 - **What:** two hooks for a host that embeds annotate.js. (a) `store.exportKinds` (e.g. `["package"]`) narrows the
@@ -272,177 +405,3 @@ Add new entries directly below this line.
   no correctness bugs; 3 robustness findings fixed (wait after kill could raise in `finally` and skip stopping Sight;
   `Browser.close` could block 60 s on CDP's socket timeout; malformed settings.json crashed `full_screen_lightbox`),
   1 left as the residual above; the same reviewer confirmed all fixes.
-
-## 0.148.0 — 2026-11-30 — ShotGrid: "deleted" confirmed in the trash; phone: kept copy reused, newer upload offered
-- **What:**
-  - **Desktop.** A Version is "deleted on ShotGrid" only when ShotGrid says so. ShotGrid's Delete *retires* a record:
-    it goes to the trash and can be revived there. A plain read sees active records only, so it answers 404
-    "Record does not exist" for a retired Version and for an id that never was alike. After ShotGrid's own 404,
-    Sight asks again with `options[return_only]=retired`:
-    - 200: deleted, in the trash ("deleted on ShotGrid (it is in the site's trash)");
-    - ShotGrid's 404 again: purged ("no longer exists on ShotGrid").
-
-    Both lead to the delete / keep question. A 404 that is not ShotGrid's JSON (a proxy's or gateway's page), or a
-    site refusing the option, is an ordinary error, not "deleted".
-  - **Phone.** Tapping a Version whose copy is kept on the device opens it from there, with no download. This was
-    already true; 0.147.0 said otherwise by mistake (checked with a request counter: the reopen makes no request).
-    New:
-    - The tap asks IndexedDB for the file instead of trusting the list's `kept` flag.
-    - `autoKeep` marks the review kept *before* the long write, so a meta put during it (thumbnail, fps, sound, a
-      note) can no longer write `kept: false` over it. Otherwise the next tap would have downloaded again.
-    - The phone remembers which upload its copy is (`media` in the review's link entry: the uploaded movie's
-      attachment id). When the grid shows a newer upload, it asks *Download it* (replaces the kept copy, the review
-      and notes stay, no "A different file?" question) or *Open the copy here*. Closing the question without an
-      answer opens nothing.
-- **Where:**
-  - `app/shotgrid.py`: `api()` sets `SgError.site`; `fetch_media` → new `_raise_if_gone`.
-  - `app/static/shotgrid-core.js` `mediaSource` → `mark`; doc line in `trackers-core.js`.
-  - `mobile/js/trackers.js`: `open1`, `linkReview` keeps `media`.
-  - `mobile/js/app.js`: `openLinked(key, file, sure)`, `markTrkMedia`, the tracker ctx (`ask`, `hasFile`, `markMedia`),
-    `rebind(file, extras, sure)`, `autoKeep`; `sheet(build, mid, onClose)`, `ask({…, dismissed})`.
-  - Tests:
-    - `tests/sg_fake.cjs`: single reads honour `retired`;
-    - `tests/sg_fake_server.cjs`: `/__fake/set`; `/__fake/del` retires, `purge` deletes;
-    - `test_shotgrid.py`: trash / purge / proxy-404 / refused option;
-    - `pwa_sg_browser.cjs`: no request on reopen, stale flag, unmarked copy, newer upload both ways;
-    - `test_trackers.py`: the mark.
-  - Docs: MANUAL, ARCHITECTURE, SHOTGRID ("To check").
-- **Notes:**
-  - Source: the ShotGrid REST reference ("Read one record" takes `options[return_only]=retired`; Delete / Revive) and
-    python-api `find(retired_only=)` → `return_only: "retired" | "active"`. Not yet seen on a real site: if it refuses
-    the option, a deleted Version shows as a plain error, never as wrongly "deleted".
-  - Coreline's `fetch_media` still treats any 404 as deleted (its API is the owner's; not changed).
-  - Phone mark rules:
-    - Only an uploaded movie's attachment id is a mark. The Version's picture has none: `updated_at` moves with any
-      edit, and the picture's link is signed anew on each read. So a picture is never "newer" on the phone. The
-      desktop still falls back to `updated_at`, which there only means a silent re-download.
-    - A kept copy from before 0.147 has no mark. It takes the current one at its next open, but only when its file
-      name is the upload's name. A desktop original linked by hand gets no mark, so it is never "newer" and never
-      "sure".
-    - `sure` (no "A different file?") applies to a newer upload the user chose, or to the very upload the review was
-      last given (its kept copy forgotten since).
-    - `ask({dismissed})`: only callers that pass `dismissed` get an answer when the sheet is closed by its backdrop,
-      Escape, Back or a swipe. The others still never answer, as before. Buttons now answer before they close.
-  - `_raise_if_gone`: two ShotGrid 404s count as purged. An id that never existed on the site looks the same; that
-    only happens for a record Sight linked and cached, and *Delete local copy* still asks first.
-  - The newer-upload check costs nothing: it uses the grid's record, with no extra request. A Version deleted on the
-    site is not in the phone's grid (it lists active records only), so the phone has no delete / keep question.
-  - `test_pwa.test_model3d` fails on Windows with and without this change (not related).
-- **Review (fresh agent):** it found 2 confirmed and 2 plausible issues:
-  1. Closing *A newer upload* without an answer left `opening` set: every tile went dead until a reload. Fixed with
-     `ask({dismissed: null})`, and a test step covers it.
-  2. An unmarked kept copy was stamped even when it was a desktop original linked by hand. Later, with the copy
-     forgotten, `sure` would have rebound the tracker's proxy over it without the question. Fixed with the name check.
-  3. An `updated_at` mark for pictures asked "newer" after any Version edit. Fixed: pictures have no mark.
-  4. "Purged and never existed look alike." Kept by design (see Notes).
-
-  Fix check: the same reviewer confirmed all four and found nothing new. It noted two known limits of the name check:
-  - A hand-linked original with exactly the upload's name but different bytes is still marked. This is rare, and the
-    size is not known before the download.
-  - An upload name with no extension is never marked, because the download adds one. This errs on the safe side.
-
-## 0.147.0 — 2026-11-30 — Tracker records open from the cache at once; notes locked until the tracker confirms
-- **What:** opening a ShotGrid / Coreline Version that was opened before no longer waits on the site behind a misleading
-  "Downloading …". The cached copy opens at once and the page says "Syncing <name> with ShotGrid…". While the site is
-  asked whether the Version still exists and is the same upload, that file's notes panel is locked: it is covered,
-  only its close button works, and drawing cannot be turned on. Then:
-  - unchanged: the panel unlocks;
-  - a newer upload: the copy on screen is closed, the new one downloads and reopens;
-  - deleted on the tracker: the panel asks *Delete local copy* (file, upload mark, library entry and link go) or
-    *Keep, unlinked* (the link goes, the file stays);
-  - the site cannot be reached: the panel stays locked with *Try again*.
-
-  A record never opened says "Syncing with ShotGrid and downloading …" (it really downloads).
-- **Where:**
-  - `app/server.py` `trk_open` (`?check=1` → `{stale}`, `fresh`, `gone`), new `trk_local` / `trk_forget` and the
-    routes `POST /api/trackers/{ref}/local/{id}` and `/forget/{id}`.
-  - `app/trackers.py`: `TrackerError(gone=)`, `newest_marked`, `replace_retry`.
-  - `app/shotgrid.py` / `app/coreline.py`: `fetch_media(check_only)`, a 404 on the record lookup → `gone`,
-    `cached_media`, `forget_media`.
-  - `app/library.py` `drop_entries` (factored out of `purge_missing`).
-  - `tracker-source.js` `open1(a, check)`, `local1`, `forget1`, `unlink1`, `drop`.
-  - `index.html` `openTrkItem` (rewritten), `trkGone`.
-  - `annotate.js` `lock(assetId, text, actions)`: `LOCKS`, `setLock`, `paintLock`, `.an-lock` CSS; `toggle` and
-    `setAsset` refuse drawing on a locked file.
-  - Tests: `tests/sg_local_e2e.cjs` (new), `test_shotgrid.py`, and `/__fake/del` in the fake site.
-  - Docs: MANUAL, ARCHITECTURE, SHOTGRID.
-- **Notes:**
-  - The lock is per file id (a Map) and lives in the lightbox annotator only. It lifts when the check completes,
-    even if the user has left the project meanwhile. It is kept on an error or a question.
-  - The question can be closed; C / the notes button bring it back. The record leaves the grid only once the
-    question is answered.
-  - The check (`?check=1`) exists because Windows cannot replace a file the server is still streaming. The page
-    closes the copy before the real download, and `replace_retry` covers the last range response.
-  - **Not done (owner to decide):**
-    - (Superseded by 0.148.0: a 404 is now confirmed with `options[return_only]=retired`.)
-    - A copy kept with *Keep, unlinked* stays in the hidden, evictable media cache. *Clear cache* or eviction can
-      remove it.
-    - `/api/file` has `max-age=60`, so a same-path re-download may show cached old bytes for up to a minute.
-    - (Wrong, corrected in 0.148.0: the phone already opened a kept copy without downloading.)
-  - **Review (fresh agent):**
-    - It found six confirmed bugs, all fixed:
-      1. replacing a shown file on Windows;
-      2. a delete/keep question that could be lost;
-      3. drawing could stay on when returning to a locked file;
-      4. there was only one lock slot;
-      5. leaving the project mid-sync lifted the lock;
-      6. the question panel could not be closed.
-    - Of its "plausible" items, these were also fixed: a stem holding `__v<id>.` matched the wrong file; a file
-      vanishing between glob and stat; orphaned link rows on forget.
-    - The same reviewer confirmed every fix.
-  - Windows-only test failures that were already there: `test_coreline ConfigTest.test_store` (chmod 0o600) and
-    `test_trackers test_js_settings_form` (console encoding).
-
-## 0.146.2 — 2026-11-30 — Coreline gets Sight's review code when master changes
-- **What:** a push to master that touches files Coreline copies (`app/static/**/*.js`, `app/static/vendor/**`, `tests/fixtures/merge_cases.json`) now sends Coreline a `sight-updated` repository_dispatch.
-  - Coreline's `sync-sight.yml` then copies the files, runs Coreline's CI and merges the new pin when it is green.
-  - Coreline no longer syncs on a schedule; the owner wants a sync only when master changes.
-- **Where:** `.github/workflows/notify-coreline.yml` (new); `docs/PLAN-coreline.md` R6.
-- **Notes:**
-  - Needs the repository secret `CORELINE_DISPATCH_TOKEN`: a fine-grained token for `anurbis-dev/Coreline` with "Contents: Read and write". It expires, so note its expiry date.
-  - Without the secret the job only warns, and Coreline syncs only when someone starts its workflow by hand.
-  - A failed notification is not retried; start Coreline's "Sync Sight" workflow by hand.
-- **Review:** a fresh reviewer found no workflow bugs (path filters, JSON, token scope, a missing secret, push triggers). It flagged a stale "every 3 hours" line in PLAN-coreline and the missing RECENT / version bump; both are fixed here.
-
-## 0.146.1 — 2026-11-30 — R0c: the 3D viewer is a module (viewers/model3d.js)
-- **What:** pure refactor, no behaviour change. The lightbox's 3D viewer (~1450 lines of index.html) moved into
-  `app/static/viewers/model3d.js`, `createModel3d(host)`. It covers:
-  - dispose3d and the loaders (glTF with DRACO / meshopt, OBJ, FBX, STL, PLY, USD*, the .usdz → GLB conversion),
-    the parsed-model RAM cache, the splat sniff and companions;
-  - the light / floor / PCSS / sky-occlusion rig, shading, explode and animation;
-  - the fly camera rig with saved views and turns, bind3dZoom, renderStill;
-  - the annotator binding and boot3d.
-
-  Its server ties go through the store's new `model` namespace (sight-store.js): `resUrl` / `nameUrl` (/api/model-res),
-  `glbUrl` (/api/model-glb), `companions`, and `turns` / `setTurns` / `cam` / `setCam` (same keys `sight.v3dRot` /
-  `sight.v3dCams`, through `putSetting`, now passed to `createSightStore`). annotate.js `bind(viewer)` takes
-  `kind: "model3d"` (→ the unchanged `bind3d`). The 3D strings go through labels.js `m3d.*` (same English).
-- **Where:** `app/static/viewers/model3d.js` (new); `index.html` (`model3dHost`, `fillStage` → `mountModel3d`, the
-  imports, `flashV3DToast` stays); `sight-store.js`; `annotate.js` `bind`; `viewers/viewer.js` (kind `model3d`,
-  `viewerFor`); `labels.js`. `docs/ARCHITECTURE.md`, `docs/PLAN-coreline.md`.
-- **Notes:**
-  - `model3dHost` is defined after `annot` / `camKeys` / the 3D globals and before anything can open a model. The old
-    functions were hoisted; the destructured `const`s are not.
-  - The 3D globals index.html reads (v3dCam, v3dInspect, v3dAnim, onV3DRotate, onV3DEnvPresetChange, onV3DEnvFile)
-    stay in index.html. The module writes them through getter / setter properties on the host.
-  - three.js / Spark come in only through bare specifiers (the page's import map). The DRACO folder comes through
-    `import.meta.resolve("three/addons/libs/draco/gltf/")` and is the same URL as before.
-  - The model cache, the splat sniff cache and `threeCtls` are per factory instance. The decoders and the soft-shadow
-    shader patch are module-level.
-  - Left in index.html on purpose: the model inspector, the 3D settings panel, the 3D keys and the thumbnails.
-    The thumbnails use `loadModel` / `applyCompanions` / `isSplatAsset` / `getModelTurns` from the module.
-  - One tiny difference: the "open in an external viewer" placeholder now escapes the extension.
-- **Review:** a fresh agent diffed the moved code region by region against the old index.html and ran a free-variable
-  scan. It found no bug: the URLs are byte-identical, the keys are unchanged, there is no TDZ, the getters and setters
-  hit the same globals, and the module instances are shared. It found cosmetic leftovers: two comments split from
-  their functions, the threeCtls note cut short, and two unused exports. All were fixed, and the same reviewer
-  confirmed the fixes (no code line lost).
-- **Bench** (`tools/bench_lightbox.py`, this machine, 3 runs each, run alternately before (812522a) / after, medians):
-  open image 14 / 14 / 14 ms both; open video 48 both; frame step 31 both; close 245 / 245 / 245 before,
-  244 / 245 / 245 after. No change. An earlier after-run gave open image 19–20 ms while the reviewer was loading the
-  machine; the alternating runs show that was noise.
-- **Suite** (Windows, SIGHT_REQUIRE_E2E=1, ffmpeg from D:\AI_dev\.testbin, merged with R0f 0.146.0): every R0 test
-  passes (`test_r0_3d`, `_annotate`, `_lightbox`, `_review`, `_views`, `test_r0a_store`, `test_r0d_narrow`,
-  `test_r0e_labels`, `test_r0f_caps`, `test_merge_parity`; 20 tests). One earlier run of the set, before the merge,
-  failed `test_r0_annotate`'s `g_pic` geometry (a brush stroke ~5 % off its golden). That test does not touch 3D, and
-  run alone it passed 3 / 3 on this branch and on the base: flaky under load.

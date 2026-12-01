@@ -2,6 +2,180 @@
 
 Older entries moved out of RECENT.md; newest first. Append-only history.
 
+## 0.148.0 — 2026-11-30 — ShotGrid: "deleted" confirmed in the trash; phone: kept copy reused, newer upload offered
+- **What:**
+  - **Desktop.** A Version is "deleted on ShotGrid" only when ShotGrid says so. ShotGrid's Delete *retires* a record:
+    it goes to the trash and can be revived there. A plain read sees active records only, so it answers 404
+    "Record does not exist" for a retired Version and for an id that never was alike. After ShotGrid's own 404,
+    Sight asks again with `options[return_only]=retired`:
+    - 200: deleted, in the trash ("deleted on ShotGrid (it is in the site's trash)");
+    - ShotGrid's 404 again: purged ("no longer exists on ShotGrid").
+
+    Both lead to the delete / keep question. A 404 that is not ShotGrid's JSON (a proxy's or gateway's page), or a
+    site refusing the option, is an ordinary error, not "deleted".
+  - **Phone.** Tapping a Version whose copy is kept on the device opens it from there, with no download. This was
+    already true; 0.147.0 said otherwise by mistake (checked with a request counter: the reopen makes no request).
+    New:
+    - The tap asks IndexedDB for the file instead of trusting the list's `kept` flag.
+    - `autoKeep` marks the review kept *before* the long write, so a meta put during it (thumbnail, fps, sound, a
+      note) can no longer write `kept: false` over it. Otherwise the next tap would have downloaded again.
+    - The phone remembers which upload its copy is (`media` in the review's link entry: the uploaded movie's
+      attachment id). When the grid shows a newer upload, it asks *Download it* (replaces the kept copy, the review
+      and notes stay, no "A different file?" question) or *Open the copy here*. Closing the question without an
+      answer opens nothing.
+- **Where:**
+  - `app/shotgrid.py`: `api()` sets `SgError.site`; `fetch_media` → new `_raise_if_gone`.
+  - `app/static/shotgrid-core.js` `mediaSource` → `mark`; doc line in `trackers-core.js`.
+  - `mobile/js/trackers.js`: `open1`, `linkReview` keeps `media`.
+  - `mobile/js/app.js`: `openLinked(key, file, sure)`, `markTrkMedia`, the tracker ctx (`ask`, `hasFile`, `markMedia`),
+    `rebind(file, extras, sure)`, `autoKeep`; `sheet(build, mid, onClose)`, `ask({…, dismissed})`.
+  - Tests:
+    - `tests/sg_fake.cjs`: single reads honour `retired`;
+    - `tests/sg_fake_server.cjs`: `/__fake/set`; `/__fake/del` retires, `purge` deletes;
+    - `test_shotgrid.py`: trash / purge / proxy-404 / refused option;
+    - `pwa_sg_browser.cjs`: no request on reopen, stale flag, unmarked copy, newer upload both ways;
+    - `test_trackers.py`: the mark.
+  - Docs: MANUAL, ARCHITECTURE, SHOTGRID ("To check").
+- **Notes:**
+  - Source: the ShotGrid REST reference ("Read one record" takes `options[return_only]=retired`; Delete / Revive) and
+    python-api `find(retired_only=)` → `return_only: "retired" | "active"`. Not yet seen on a real site: if it refuses
+    the option, a deleted Version shows as a plain error, never as wrongly "deleted".
+  - Coreline's `fetch_media` still treats any 404 as deleted (its API is the owner's; not changed).
+  - Phone mark rules:
+    - Only an uploaded movie's attachment id is a mark. The Version's picture has none: `updated_at` moves with any
+      edit, and the picture's link is signed anew on each read. So a picture is never "newer" on the phone. The
+      desktop still falls back to `updated_at`, which there only means a silent re-download.
+    - A kept copy from before 0.147 has no mark. It takes the current one at its next open, but only when its file
+      name is the upload's name. A desktop original linked by hand gets no mark, so it is never "newer" and never
+      "sure".
+    - `sure` (no "A different file?") applies to a newer upload the user chose, or to the very upload the review was
+      last given (its kept copy forgotten since).
+    - `ask({dismissed})`: only callers that pass `dismissed` get an answer when the sheet is closed by its backdrop,
+      Escape, Back or a swipe. The others still never answer, as before. Buttons now answer before they close.
+  - `_raise_if_gone`: two ShotGrid 404s count as purged. An id that never existed on the site looks the same; that
+    only happens for a record Sight linked and cached, and *Delete local copy* still asks first.
+  - The newer-upload check costs nothing: it uses the grid's record, with no extra request. A Version deleted on the
+    site is not in the phone's grid (it lists active records only), so the phone has no delete / keep question.
+  - `test_pwa.test_model3d` fails on Windows with and without this change (not related).
+- **Review (fresh agent):** it found 2 confirmed and 2 plausible issues:
+  1. Closing *A newer upload* without an answer left `opening` set: every tile went dead until a reload. Fixed with
+     `ask({dismissed: null})`, and a test step covers it.
+  2. An unmarked kept copy was stamped even when it was a desktop original linked by hand. Later, with the copy
+     forgotten, `sure` would have rebound the tracker's proxy over it without the question. Fixed with the name check.
+  3. An `updated_at` mark for pictures asked "newer" after any Version edit. Fixed: pictures have no mark.
+  4. "Purged and never existed look alike." Kept by design (see Notes).
+
+  Fix check: the same reviewer confirmed all four and found nothing new. It noted two known limits of the name check:
+  - A hand-linked original with exactly the upload's name but different bytes is still marked. This is rare, and the
+    size is not known before the download.
+  - An upload name with no extension is never marked, because the download adds one. This errs on the safe side.
+
+## 0.147.0 — 2026-11-30 — Tracker records open from the cache at once; notes locked until the tracker confirms
+- **What:** opening a ShotGrid / Coreline Version that was opened before no longer waits on the site behind a misleading
+  "Downloading …". The cached copy opens at once and the page says "Syncing <name> with ShotGrid…". While the site is
+  asked whether the Version still exists and is the same upload, that file's notes panel is locked: it is covered,
+  only its close button works, and drawing cannot be turned on. Then:
+  - unchanged: the panel unlocks;
+  - a newer upload: the copy on screen is closed, the new one downloads and reopens;
+  - deleted on the tracker: the panel asks *Delete local copy* (file, upload mark, library entry and link go) or
+    *Keep, unlinked* (the link goes, the file stays);
+  - the site cannot be reached: the panel stays locked with *Try again*.
+
+  A record never opened says "Syncing with ShotGrid and downloading …" (it really downloads).
+- **Where:**
+  - `app/server.py` `trk_open` (`?check=1` → `{stale}`, `fresh`, `gone`), new `trk_local` / `trk_forget` and the
+    routes `POST /api/trackers/{ref}/local/{id}` and `/forget/{id}`.
+  - `app/trackers.py`: `TrackerError(gone=)`, `newest_marked`, `replace_retry`.
+  - `app/shotgrid.py` / `app/coreline.py`: `fetch_media(check_only)`, a 404 on the record lookup → `gone`,
+    `cached_media`, `forget_media`.
+  - `app/library.py` `drop_entries` (factored out of `purge_missing`).
+  - `tracker-source.js` `open1(a, check)`, `local1`, `forget1`, `unlink1`, `drop`.
+  - `index.html` `openTrkItem` (rewritten), `trkGone`.
+  - `annotate.js` `lock(assetId, text, actions)`: `LOCKS`, `setLock`, `paintLock`, `.an-lock` CSS; `toggle` and
+    `setAsset` refuse drawing on a locked file.
+  - Tests: `tests/sg_local_e2e.cjs` (new), `test_shotgrid.py`, and `/__fake/del` in the fake site.
+  - Docs: MANUAL, ARCHITECTURE, SHOTGRID.
+- **Notes:**
+  - The lock is per file id (a Map) and lives in the lightbox annotator only. It lifts when the check completes,
+    even if the user has left the project meanwhile. It is kept on an error or a question.
+  - The question can be closed; C / the notes button bring it back. The record leaves the grid only once the
+    question is answered.
+  - The check (`?check=1`) exists because Windows cannot replace a file the server is still streaming. The page
+    closes the copy before the real download, and `replace_retry` covers the last range response.
+  - **Not done (owner to decide):**
+    - (Superseded by 0.148.0: a 404 is now confirmed with `options[return_only]=retired`.)
+    - A copy kept with *Keep, unlinked* stays in the hidden, evictable media cache. *Clear cache* or eviction can
+      remove it.
+    - `/api/file` has `max-age=60`, so a same-path re-download may show cached old bytes for up to a minute.
+    - (Wrong, corrected in 0.148.0: the phone already opened a kept copy without downloading.)
+  - **Review (fresh agent):**
+    - It found six confirmed bugs, all fixed:
+      1. replacing a shown file on Windows;
+      2. a delete/keep question that could be lost;
+      3. drawing could stay on when returning to a locked file;
+      4. there was only one lock slot;
+      5. leaving the project mid-sync lifted the lock;
+      6. the question panel could not be closed.
+    - Of its "plausible" items, these were also fixed: a stem holding `__v<id>.` matched the wrong file; a file
+      vanishing between glob and stat; orphaned link rows on forget.
+    - The same reviewer confirmed every fix.
+  - Windows-only test failures that were already there: `test_coreline ConfigTest.test_store` (chmod 0o600) and
+    `test_trackers test_js_settings_form` (console encoding).
+
+## 0.146.2 — 2026-11-30 — Coreline gets Sight's review code when master changes
+- **What:** a push to master that touches files Coreline copies (`app/static/**/*.js`, `app/static/vendor/**`, `tests/fixtures/merge_cases.json`) now sends Coreline a `sight-updated` repository_dispatch.
+  - Coreline's `sync-sight.yml` then copies the files, runs Coreline's CI and merges the new pin when it is green.
+  - Coreline no longer syncs on a schedule; the owner wants a sync only when master changes.
+- **Where:** `.github/workflows/notify-coreline.yml` (new); `docs/PLAN-coreline.md` R6.
+- **Notes:**
+  - Needs the repository secret `CORELINE_DISPATCH_TOKEN`: a fine-grained token for `anurbis-dev/Coreline` with "Contents: Read and write". It expires, so note its expiry date.
+  - Without the secret the job only warns, and Coreline syncs only when someone starts its workflow by hand.
+  - A failed notification is not retried; start Coreline's "Sync Sight" workflow by hand.
+- **Review:** a fresh reviewer found no workflow bugs (path filters, JSON, token scope, a missing secret, push triggers). It flagged a stale "every 3 hours" line in PLAN-coreline and the missing RECENT / version bump; both are fixed here.
+
+## 0.146.1 — 2026-11-30 — R0c: the 3D viewer is a module (viewers/model3d.js)
+- **What:** pure refactor, no behaviour change. The lightbox's 3D viewer (~1450 lines of index.html) moved into
+  `app/static/viewers/model3d.js`, `createModel3d(host)`. It covers:
+  - dispose3d and the loaders (glTF with DRACO / meshopt, OBJ, FBX, STL, PLY, USD*, the .usdz → GLB conversion),
+    the parsed-model RAM cache, the splat sniff and companions;
+  - the light / floor / PCSS / sky-occlusion rig, shading, explode and animation;
+  - the fly camera rig with saved views and turns, bind3dZoom, renderStill;
+  - the annotator binding and boot3d.
+
+  Its server ties go through the store's new `model` namespace (sight-store.js): `resUrl` / `nameUrl` (/api/model-res),
+  `glbUrl` (/api/model-glb), `companions`, and `turns` / `setTurns` / `cam` / `setCam` (same keys `sight.v3dRot` /
+  `sight.v3dCams`, through `putSetting`, now passed to `createSightStore`). annotate.js `bind(viewer)` takes
+  `kind: "model3d"` (→ the unchanged `bind3d`). The 3D strings go through labels.js `m3d.*` (same English).
+- **Where:** `app/static/viewers/model3d.js` (new); `index.html` (`model3dHost`, `fillStage` → `mountModel3d`, the
+  imports, `flashV3DToast` stays); `sight-store.js`; `annotate.js` `bind`; `viewers/viewer.js` (kind `model3d`,
+  `viewerFor`); `labels.js`. `docs/ARCHITECTURE.md`, `docs/PLAN-coreline.md`.
+- **Notes:**
+  - `model3dHost` is defined after `annot` / `camKeys` / the 3D globals and before anything can open a model. The old
+    functions were hoisted; the destructured `const`s are not.
+  - The 3D globals index.html reads (v3dCam, v3dInspect, v3dAnim, onV3DRotate, onV3DEnvPresetChange, onV3DEnvFile)
+    stay in index.html. The module writes them through getter / setter properties on the host.
+  - three.js / Spark come in only through bare specifiers (the page's import map). The DRACO folder comes through
+    `import.meta.resolve("three/addons/libs/draco/gltf/")` and is the same URL as before.
+  - The model cache, the splat sniff cache and `threeCtls` are per factory instance. The decoders and the soft-shadow
+    shader patch are module-level.
+  - Left in index.html on purpose: the model inspector, the 3D settings panel, the 3D keys and the thumbnails.
+    The thumbnails use `loadModel` / `applyCompanions` / `isSplatAsset` / `getModelTurns` from the module.
+  - One tiny difference: the "open in an external viewer" placeholder now escapes the extension.
+- **Review:** a fresh agent diffed the moved code region by region against the old index.html and ran a free-variable
+  scan. It found no bug: the URLs are byte-identical, the keys are unchanged, there is no TDZ, the getters and setters
+  hit the same globals, and the module instances are shared. It found cosmetic leftovers: two comments split from
+  their functions, the threeCtls note cut short, and two unused exports. All were fixed, and the same reviewer
+  confirmed the fixes (no code line lost).
+- **Bench** (`tools/bench_lightbox.py`, this machine, 3 runs each, run alternately before (812522a) / after, medians):
+  open image 14 / 14 / 14 ms both; open video 48 both; frame step 31 both; close 245 / 245 / 245 before,
+  244 / 245 / 245 after. No change. An earlier after-run gave open image 19–20 ms while the reviewer was loading the
+  machine; the alternating runs show that was noise.
+- **Suite** (Windows, SIGHT_REQUIRE_E2E=1, ffmpeg from D:\AI_dev\.testbin, merged with R0f 0.146.0): every R0 test
+  passes (`test_r0_3d`, `_annotate`, `_lightbox`, `_review`, `_views`, `test_r0a_store`, `test_r0d_narrow`,
+  `test_r0e_labels`, `test_r0f_caps`, `test_merge_parity`; 20 tests). One earlier run of the set, before the merge,
+  failed `test_r0_annotate`'s `g_pic` geometry (a brush stroke ~5 % off its golden). That test does not touch 3D, and
+  run alone it passed 3 / 3 on this branch and on the base: flaky under load.
+
 ## 0.146.0 — 2026-11-30 — R0f: the permissions hook (`host.can`, `refreshCaps`)
 - **What:** for Coreline's per-role review rights (ADR-0039; its GET returns `caps`), annotate.js asks an optional
   `host.can(cap)`: `"write"` (draw, notes, replies, edit / delete, reference images, picture texts, screenshots, import,

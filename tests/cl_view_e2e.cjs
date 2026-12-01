@@ -44,9 +44,12 @@ const KEY = "coreline:" + new URL(site).host;
   assert.deepStrictEqual(scr, [true, "100% 0%", "240 / 136"]);
   await p.mouse.move(5, 5);
   // status filter, inspector
-  await p.selectOption(".trkb-stat", "apr"); await p.waitForFunction(() => document.querySelectorAll(".card").length === 1, null, { timeout: 5000 });
+  await p.click("#filterBtn"); await p.waitForSelector("#filterPop .trk-ctx-stat select option[value='apr']", { state: "attached" });
+  await p.selectOption("#filterPop .trk-ctx-stat select", "apr"); await p.waitForFunction(() => document.querySelectorAll(".card").length === 1, null, { timeout: 5000 });
   assert.deepStrictEqual(await ids(), ["trk:version:23:media"]);
-  await p.selectOption(".trkb-stat", ""); await p.waitForFunction(() => document.querySelectorAll(".card").length === 4, null, { timeout: 5000 });
+  assert.ok(await p.$eval("#filterBtn", (b) => b.classList.contains("on")), "a status lights the Filter button");
+  await p.selectOption("#filterPop .trk-ctx-stat select", ""); await p.waitForFunction(() => document.querySelectorAll(".card").length === 4, null, { timeout: 5000 });
+  await p.click("#filterBtn"); await p.waitForSelector("#filterPop", { state: "hidden" });
   await p.click(".card[data-id='trk:version:24:media']");
   await p.waitForFunction(() => /Coreline Version/.test(document.querySelector("#insp")?.textContent || ""), null, { timeout: 5000 });
   // a note written on Coreline by another reviewer

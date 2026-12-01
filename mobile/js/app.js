@@ -722,7 +722,8 @@ async function renderHome(){
     const t = tl.find((x) => x.key === k);
     if (t && !trkViews.has(k)) trkViews.set(k, trackerBrowser({ el, btn, toast, busy, sheet,
       reviews: () => homeMetas, openReview: (key, file, sure) => openLinked(key, file, sure), openFile: (file, link) => openMedia(file, null, link),
-      ask, hasFile: (key) => DB.get("files", key).then((f) => !!(f && f.blob)).catch(() => false), markMedia: markTrkMedia }, trkMains.get(k), t));
+      ask, hasFile: (key) => DB.get("files", key).then((f) => !!(f && f.blob)).catch(() => false), markMedia: markTrkMedia,
+      reviewRows: (key) => DB.get("rows", key).then((r) => (r && r.rows) || []).catch(() => []) }, trkMains.get(k), t));
     if (changed) window.scrollTo(0, 0);
   };
   homeSwipe = tl.length ? (dx) => {

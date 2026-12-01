@@ -420,7 +420,7 @@
   Settings → Trackers → *Connect a tracker…* → Coreline: the server's address and an API key (made in Coreline under
   your account → API keys; Sight's server keeps it and never shows it again, and Sight acts with that user's
   permissions). *Coreline · <server>* then appears under Sources like ShotGrid's: its projects, their Versions as tiles
-  (All / Shots / Assets, a status, Fields ▾, Filter ▾; a video's tile plays through its frames under the pointer or a
+  (All / Shots / Assets in the top bar, an entity and a status in Filter, the tile fields in Display options; a video's tile plays through its frames under the pointer or a
   finger dragged sideways). Double-click a Version (on a touch screen: tap it, then tap it again) to download its
   original and open it with its review linked; in the review panel **CL ▾ → Sync now** brings the notes, drawings,
   replies and pictures written in Coreline in and sends the ones written here — the drawings themselves, not
@@ -437,9 +437,22 @@
   name shimmers while Sight is connecting and turns red if the site does not answer; the row stays until you
   disconnect it. Open it for the projects and click one: its Versions fill the library grid as tiles, newest first
   (more load as you scroll). A project or a type you already opened comes back at once from this browser, and Sight
-  then updates only the Versions that changed on the site. The tiles use the grid's own size and layout. A bar above the grid narrows them — All / Shots / Assets /
-  Sequences, an entity, a status — and the top search box finds part of a name; **Fields ▾** lists the site's Version
-  fields: tick the ones the tiles show. Click a Version for its fields in the inspector. Move the pointer over a
+  then updates only the Versions that changed on the site. To read a project again from the site (Versions that left
+  the filter, ones deleted there), right-click its row — or the *ShotGrid · <site>* row, which also lists the projects
+  again — → **Force rescan**, as on a folder source (a long press on a touch screen); a message says what came back,
+  and pictures that failed are asked for again. A Version with no picture on the site (a scene file such as a `.ma`:
+  ShotGrid makes none) shows *No preview*. Like a library file's, a Version's tile shows **N open** (its open notes)
+  and the red dot (drawings not added to a note) — counted as the tracker has them, not only as this computer does:
+  the Version's open notes on the tracker (a note's state there wins, even if it was closed here and not synced yet)
+  plus the notes on its local copy that were not sent yet; the dot comes from the local copy (on the tracker every
+  drawing belongs to a note). Force rescan reads the tracker's notes again; a note added or changed here updates the
+  tile at once. The inspector of a selected Version lists them too (*Open notes*, *Drawings not in a note*). The tiles use the grid's own size and layout. The top bar narrows them:
+  **All / Shots / Assets / Sequences** left of the search box (which finds part of a name), and the **Filter** menu
+  (the funnel) holds, under its conditions, the entity of the type picked (a shot, an asset…) and the status — the
+  funnel lights up while one is set. **Display options** (▤) lists the site's Version fields with a search: tick the
+  ones the tiles show; right-click it (a long press on a touch screen) for the default fields. Right-click / long
+  press resets the library's Display options to theirs too. Every top-bar menu opens under its button and scrolls
+  with a middle-button drag. Click a Version for its fields in the inspector. Move the pointer over a
   video's tile to play through its frames (on a touch screen: drag a finger sideways over its picture). Double-click
   a Version (Space, or *Open* in the inspector) to open it: its playable copy is downloaded into Sight's cache and
   opens in the preview with its review linked (*SG ▾ → Sync now*); ← / → in the preview step to the next Version
@@ -475,7 +488,9 @@
   opens the same builder as Sight's Filter ▾ in a sheet (field · operator · value rows, All / Any, *+ Group*; the
   site's Version fields), applied together with the filters above and remembered per project — the button shows
   how many conditions apply; *Fields* picks what the tiles show, and a finger dragged sideways over a video's tile plays through its frames. Thumbnails
-  are kept on the device and only downloaded again when the Version changes. Tap a Version: its review opens (one
+  are kept on the device and only downloaded again when the Version changes. As in Sight, a tile shows **N open** (the
+  Version's open notes on ShotGrid plus the linked review's notes not sent yet) and the red dot (the review's drawings
+  not added to a note); the page reads them again each time it is shown. Tap a Version: its review opens (one
   you already have is outlined), or its playable copy is downloaded, kept on the device and opened as a review that
   is linked to the Version — *Export and more → ShotGrid… → Sync now* exchanges the notes. A Version whose copy is
   kept on the device opens from there, with nothing downloaded; if ShotGrid has a newer upload of it, the app asks:
@@ -842,7 +857,8 @@
   are also in the palette.
 - **Force rescan** — right-click a source in the sidebar → "Force rescan" to walk its folder again
   right away, instead of waiting on the live file-watcher (useful after changes on a network share,
-  or to reconcile a move immediately — see above).
+  or to reconcile a move immediately — see above). On a tracker's row (ShotGrid, Coreline) or one of its projects it
+  reads the project again from the tracker.
 - **Refresh thumbnails** — thumbnails are cached once made. To force new ones for the current
   selection (stale or black-backed tiles), use the ⟳ button in the details panel, "Refresh
   thumbnail(s)" in the right-click menu, or "Refresh thumbnails of selection" in the palette.

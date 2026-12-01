@@ -396,6 +396,10 @@ input:focus, textarea:focus { border-color: var(--accent); }
 .sgb-tile .cap b { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sgb-tile .cap small { font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sgb-tile.has { border-color: var(--accent); }
+/* review chips (as Sight's grid tiles): the loose-drawing dot and "N open", top left of the picture */
+.sgb-tile .chips { position: absolute; left: 6px; top: 6px; display: flex; align-items: center; gap: 4px; max-width: calc(100% - 12px); pointer-events: none; }
+.sgb-tile .chips .loose { flex: none; width: 8px; height: 8px; border-radius: 50%; background: #ff3b30; box-shadow: 0 1px 4px rgb(0 0 0 / .4); }
+.sgb-tile .chips .rv { min-width: 0; padding: 2px 7px; border-radius: 999px; font-size: 10px; font-weight: 600; line-height: 15px; color: #fff; background: rgb(208 52 44 / .92); box-shadow: 0 1px 4px rgb(0 0 0 / .4); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-style: normal; }
 .sgb-more { display: block; margin: 14px auto 0; }
 .sgb-empty { text-align: center; padding: 40px 10px; } .sgb-empty p { color: var(--muted); }
 .sheet .lab { display: block; font-size: 13px; color: var(--muted); font-weight: 500; margin: 0 0 4px; }

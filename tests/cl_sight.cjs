@@ -172,5 +172,17 @@ const via = base + "/api/trackers/coreline/fetch?url=";
   const dup2 = await CL.adapter.sync(Object.assign(o2, { state: dup.state }));
   assert.strictEqual(dup2.pushed.notes + dup2.pushed.updated, 0, "not on a later sync either");
   assert.strictEqual((await j(await fetch(fakeSite + "/__fake/db"))).reviews["version:21:media"].rows.length, before, "no duplicates on Coreline");
+  // the tile chips' tracker half: the record's live notes on Coreline (open = not done), keyed by row id as a local
+  // note's noteKey; a record with no review / a malformed id gives none
+  {
+    const rows = (await j(await fetch(fakeSite + "/__fake/db"))).reviews["version:21:media"].rows
+      .filter((x) => x.kind === "note" && x.deleted_at == null);
+    const got = await CL.adapter.openNotes(client, ["version:21:media", "version:9999:media", "nonsense"]);
+    assert.deepStrictEqual(got.get("version:21:media").map((n) => n.key).sort(), rows.map((x) => x.id.toLowerCase()).sort());
+    assert.deepStrictEqual(got.get("version:21:media").filter((n) => n.open).length, rows.filter((x) => (x.data || {}).status !== "done").length);
+    assert.ok(!got.has("nonsense"));
+    assert.strictEqual(CL.adapter.noteKey({ id: "ABC" }), "abc");
+    assert.strictEqual(CL.adapter.noteKey({ id: "d1" }, { foreign: { d1: 1 } }), false, "a copy another file holds: never counted");
+  }
   console.log("cl_sight: ok");
 })().catch((e) => { console.error(e); process.exit(1); });

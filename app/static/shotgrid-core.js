@@ -787,6 +787,30 @@ var SightShotGrid = (function(){
     linkProject: function(l){ return l && l.project ? l.project.name || "" : ""; },
     linkedIdOf: linkedVersionOf,
     recordSub: function(v){ return v && v.entity && v.entity.name ? String(v.entity.name) : ""; },
+    // The tile chips' tracker half: every Note on these Versions (one search), open = not the "done" status code
+    // (o.settings.statusMap; a Note with no status is open, as a note with no status is in Sight). Map Version id ->
+    // [{key: Note id, open}].
+    openNotes: async function(client, ids, o){
+      var done = statusMap(((o && o.settings) || {}).statusMap).done, out = new Map();
+      var want = new Set(ids.map(function(id){ return Number(id); }));
+      want.forEach(function(id){ out.set(id, []); });
+      if (!want.size) return out;
+      var refs = Array.from(want).map(function(id){ return { type: "Version", id: id }; });
+      var notes = await client.search("Note", [["note_links", "in", refs]], ["note_links", "sg_status_list"], { sort: "id" });   // (a stable order across pages)
+      notes.forEach(function(n){
+        (n.note_links || []).forEach(function(l){
+          if (l && l.type === "Version" && want.has(Number(l.id))) out.get(Number(l.id)).push({ key: String(n.id), open: n.sg_status_list !== done });
+        });
+      });
+      return out;
+    },
+    // A local note's key in openNotes (null: not on ShotGrid yet): the Note it was sent to / pulled from — on this
+    // site (host given: a note bound to another site's Note is not this one's, and counts as not sent here).
+    noteKey: function(n, state, host){
+      var sg = n && n.data && n.data.sg, s = state && state.notes && state.notes[n.id];
+      if (sg && sg.id != null) return host && sg.site && String(sg.site).toLowerCase() !== String(host).toLowerCase() ? null : String(sg.id);
+      return s && s.sg != null ? String(s.sg) : null;
+    },
     // o.settings: the connection's settings (Sight: /api/trackers/shotgrid/status, the phone: its connection)
     sync: function(o){
       var st = o.settings || {};
