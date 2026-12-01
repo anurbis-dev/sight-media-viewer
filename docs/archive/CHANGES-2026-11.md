@@ -2,6 +2,118 @@
 
 Older entries moved out of RECENT.md; newest first. Append-only history.
 
+## 0.146.1 — 2026-11-30 — R0c: the 3D viewer is a module (viewers/model3d.js)
+- **What:** pure refactor, no behaviour change. The lightbox's 3D viewer (~1450 lines of index.html) moved into
+  `app/static/viewers/model3d.js`, `createModel3d(host)`. It covers:
+  - dispose3d and the loaders (glTF with DRACO / meshopt, OBJ, FBX, STL, PLY, USD*, the .usdz → GLB conversion),
+    the parsed-model RAM cache, the splat sniff and companions;
+  - the light / floor / PCSS / sky-occlusion rig, shading, explode and animation;
+  - the fly camera rig with saved views and turns, bind3dZoom, renderStill;
+  - the annotator binding and boot3d.
+
+  Its server ties go through the store's new `model` namespace (sight-store.js): `resUrl` / `nameUrl` (/api/model-res),
+  `glbUrl` (/api/model-glb), `companions`, and `turns` / `setTurns` / `cam` / `setCam` (same keys `sight.v3dRot` /
+  `sight.v3dCams`, through `putSetting`, now passed to `createSightStore`). annotate.js `bind(viewer)` takes
+  `kind: "model3d"` (→ the unchanged `bind3d`). The 3D strings go through labels.js `m3d.*` (same English).
+- **Where:** `app/static/viewers/model3d.js` (new); `index.html` (`model3dHost`, `fillStage` → `mountModel3d`, the
+  imports, `flashV3DToast` stays); `sight-store.js`; `annotate.js` `bind`; `viewers/viewer.js` (kind `model3d`,
+  `viewerFor`); `labels.js`. `docs/ARCHITECTURE.md`, `docs/PLAN-coreline.md`.
+- **Notes:**
+  - `model3dHost` is defined after `annot` / `camKeys` / the 3D globals and before anything can open a model. The old
+    functions were hoisted; the destructured `const`s are not.
+  - The 3D globals index.html reads (v3dCam, v3dInspect, v3dAnim, onV3DRotate, onV3DEnvPresetChange, onV3DEnvFile)
+    stay in index.html. The module writes them through getter / setter properties on the host.
+  - three.js / Spark come in only through bare specifiers (the page's import map). The DRACO folder comes through
+    `import.meta.resolve("three/addons/libs/draco/gltf/")` and is the same URL as before.
+  - The model cache, the splat sniff cache and `threeCtls` are per factory instance. The decoders and the soft-shadow
+    shader patch are module-level.
+  - Left in index.html on purpose: the model inspector, the 3D settings panel, the 3D keys and the thumbnails.
+    The thumbnails use `loadModel` / `applyCompanions` / `isSplatAsset` / `getModelTurns` from the module.
+  - One tiny difference: the "open in an external viewer" placeholder now escapes the extension.
+- **Review:** a fresh agent diffed the moved code region by region against the old index.html and ran a free-variable
+  scan. It found no bug: the URLs are byte-identical, the keys are unchanged, there is no TDZ, the getters and setters
+  hit the same globals, and the module instances are shared. It found cosmetic leftovers: two comments split from
+  their functions, the threeCtls note cut short, and two unused exports. All were fixed, and the same reviewer
+  confirmed the fixes (no code line lost).
+- **Bench** (`tools/bench_lightbox.py`, this machine, 3 runs each, run alternately before (812522a) / after, medians):
+  open image 14 / 14 / 14 ms both; open video 48 both; frame step 31 both; close 245 / 245 / 245 before,
+  244 / 245 / 245 after. No change. An earlier after-run gave open image 19–20 ms while the reviewer was loading the
+  machine; the alternating runs show that was noise.
+- **Suite** (Windows, SIGHT_REQUIRE_E2E=1, ffmpeg from D:\AI_dev\.testbin, merged with R0f 0.146.0): every R0 test
+  passes (`test_r0_3d`, `_annotate`, `_lightbox`, `_review`, `_views`, `test_r0a_store`, `test_r0d_narrow`,
+  `test_r0e_labels`, `test_r0f_caps`, `test_merge_parity`; 20 tests). One earlier run of the set, before the merge,
+  failed `test_r0_annotate`'s `g_pic` geometry (a brush stroke ~5 % off its golden). That test does not touch 3D, and
+  run alone it passed 3 / 3 on this branch and on the base: flaky under load.
+
+## 0.146.0 — 2026-11-30 — R0f: the permissions hook (`host.can`, `refreshCaps`)
+- **What:** for Coreline's per-role review rights (ADR-0039; its GET returns `caps`), annotate.js asks an optional
+  `host.can(cap)`: `"write"` (draw, notes, replies, edit / delete, reference images, picture texts, screenshots, import,
+  carry-over, tracker sync), `"noteState"`, `"reviewState"`. No hook / any answer but `false` = allowed, so Sight (no
+  hook) is unchanged; a throw = refused. `annotator.refreshCaps()` re-reads them live; `annotator.can(cap)`.
+- **Where:** `annotate.js` (`can` / `allowed`, `commit(…, cap)` and the undo entry's `cap`, `revertDrag`, guards in
+  undo / redo, the drag / size-op / eraser ends, `toggle`, `renderPanel` / `repliesHtml` / `paintStatus`,
+  `onListClick` / `onListDblClick`, the editors, `showShot`'s plate, `renderVersions` / `carryOver`, `setStatus`,
+  `importFile`, `paintTrkBtns` / `trkSync`, `onRefDrop`, `addNote` / `addRefs` / `screenshot` / `paste` /
+  `duplicateSelection`, `setAsset`, `refreshCaps`; `.an-panel button:disabled`); `labels.js` (`msg.notAllowed`);
+  `tests/r0a_host.html?caps=1`, `tests/r0f_caps_e2e.cjs`, `tests/test_r0f_caps.py`. ARCHITECTURE "Annotator store" →
+  "Permissions (R0f)"; PLAN-coreline (R0f; the R2 note-state question answered).
+- **Notes:**
+  - Without `write` the panel is read-only (no edit / reply / delete buttons, composer hidden as drawing cannot start);
+    reading, picking a note, its frame still work. `noteState` / `reviewState` off = their buttons `disabled`.
+  - Every path refuses on its own too (a host that forgets `refreshCaps`): `commit` refuses before `mutate` and
+    returns false — callers restore their live preview before committing (finishEdit's emptied text now too), and
+    callers with follow-up state (addNote, addRefs, paste, duplicate) check the return.
+  - `refreshCaps` without `write` first blurs an open panel editor (repainting under it threw "node no longer a
+    child" — found by the new test), aborts a drag, leaves drawing, closes the attached-picture view.
+  - Import and tracker sync are gated on `write` alone (they may change note states). Previews cache and settings are
+    not gated. Queued rows are still sent (the server judges).
+- **Review:** a fresh agent found no change for Sight and no permission hole. It found: addNote ignoring a commit
+  refused mid-upload (stamped the previous undo step, lost the words); refreshCaps not repainting carry-over / import;
+  finishEdit emptying a live text before a refusable delete; paste / duplicate / addRefs leaving phantom selection /
+  clip; no `:disabled` style outside Sight; a misplaced comment; a vacuous composer check and a drag check that never
+  dragged. All fixed (tests strengthened: a refused typed note keeps its words, setAsset leaves drawing). The same
+  reviewer confirmed every fix and found nothing new (finishEdit's undo in Sight now restores the visible text —
+  better than the empty item before).
+- **Suite** (Linux, SIGHT_REQUIRE_E2E=1, psd-tools + usd-core, 16 tests): every R0 test passes, including the R0-0
+  tests (unchanged) and `test_r0f_caps` (59 checks, desktop + touch), except R0Export's PDF check (known).
+
+## 0.145.3 — 2026-11-30 — R0e: the labels hook (every annotator / viewer string by key)
+- **What:** pure refactor, Sight looks and reads the same. Every user-facing string of `annotate.js` and
+  `app/static/viewers/` (buttons, tooltips, menus, the `?` list, badges, toasts, aria labels, placeholders, the PDF's
+  meta / exported picture names, copied text) is looked up by key in the new `app/static/labels.js` (`LABELS`: Sight's
+  English, ~590 keys). A host passes `host.t(key, vars)` (Coreline's i18n); Sight passes nothing.
+- **Where:** `labels.js` (`LABELS`, `makeLabels` → `t` / `th` / `has`, `defaultLabel`, `defaultT`); `annotate.js`
+  (`T` / `TH` / `hasLabel` / `optName` in `createAnnotator`; the TOOLS / P / HOLDS / BODIES / DASHES / PATTERN_OPTS /
+  FONTS tables now hold keys, resolved at render; `OBT()` for the module-level queue badge); `key-help.js`
+  (`closeTitle` / `closeLabel`); `caption-plate.js` (`opts.t`, own `PLATE_TEXT`); `viewers/viewer.js` (`viewerT`,
+  `escHtml`), `view2d.js`, `video-bar.js`, `video-cache.js`, `scrub-audio.js`. Tests: `tests/test_r0e_labels.py` +
+  `tests/r0e_labels_e2e.cjs`; `tests/r0a_host.html?t=mark`. ARCHITECTURE "Annotator store" → "Labels (R0e)" (rules, key groups).
+- **Notes:**
+  - Plurals: `<key>_one` / `<key>_other`, asked by the base key with `vars.count`. Strings that were glued from parts
+    are whole sentences per case now (`notes.hintVideo`, `eye.show.guides`, `views.restoreAllHidden`, …).
+  - `th`: the text is escaped, string vars go in raw (callers escape or pass `<b>…</b>`); number vars as text. A host's
+    answer must be plain text. The host is asked only for keys the table knows; non-string / throw = English.
+  - `keyTable` groups are the translated `help.group.*` texts (the `?` list merges by label + group; the video-only
+    key filter compares with `T("help.group.video")`). A host giving two groups the same text would merge them.
+  - `caption-plate.js` keeps its own English copy (`PLATE_TEXT`, a test checks it equals labels.js): review.py
+    `plate_js()` and the PWA inline it as a plain script, so it must not import labels.js.
+  - Not covered: index.html around the viewers (lightbox, the video bar's DOM), `dictation.js`, tracker adapters'
+    own messages, review-core's names on the review page / phone. The `prop.*.title` keys of numeric props are never
+    shown (numbers always show `props.numTitle`, as before).
+- **Review:** a fresh agent compared every hunk with its default and found no change in Sight. It found: a ZIP toast
+  inserting two host-translated vars unescaped (fixed: `esc`); English left in exported picture titles / ZIP file
+  names (now `report.notePic` / `report.noteShot`); the key test missing run-time keys (now listed) and the stamp
+  popover check able to pass on an empty popover (now counts its nodes). The same reviewer then checked the fixes:
+  it confirmed all four and found nothing new (it noted the run-time key list is hand-kept: a new type / font /
+  pattern needs a line there).
+- **Suite** (Linux, SIGHT_REQUIRE_E2E=1): every R0 test passes (`test_r0_lightbox` / `test_r0_3d` with psd-tools /
+  usd-core) except R0Export's PDF check (known); `test_r0a_store`, `test_r0d_narrow`, `test_r0e_labels` and the R0-0
+  text snapshot pass. Older annotation / review / tracker / cache tests: only the known failures
+  (`test_annot_tools.test_tools`, `test_review_page.test_cut_copy_paste`, `test_review_all.test_pdf_all`). The suite
+  also caught a `const esc` shadowing in video-bar's position menu (TDZ); fixed, the reviewer confirmed it.
+- **For the owner (Windows):** nothing to see; worth a glance at tooltips, the `?` list, the export menu and the
+  video bar's position menu (right-click the frame counter).
+
 ## 0.145.2 — 2026-11-30 — R0b-3: compare and sequences use the video viewer's calls
 - **What:** pure refactor, no behaviour change. Compare and the sequence make no media / video server calls of their
   own any more. They go through the store (`sight-store.js`), the same calls `viewers/video.js` / `video-cache.js` make:

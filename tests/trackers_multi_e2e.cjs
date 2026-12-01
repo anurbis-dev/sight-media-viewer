@@ -53,7 +53,7 @@ const X = { "X-Sight": "1", "content-type": "application/json" };
   assert.strictEqual(await p.locator(`.trk-proj[data-tracker="${K1}"][data-proj='71']`).count(), 0, "site 1 lists its own projects");
   // site 2's project opens with its Versions (through its own key)
   await p.click(`.trk-proj[data-tracker="${K2}"][data-proj='71']`);
-  await p.waitForSelector("#trkBar:not([hidden])");
+  await p.waitForSelector("#trkSeg:not([hidden])");
   // a smart collection of site 2 sits under site 2's project only
   const col = await j("/api/collections", { method: "POST", headers: X, body: JSON.stringify({ name: "Site2 smart", rule: { op: "and", c: [] }, tracker: K2, trackerProject: 71 }) });
   await p.reload(); await p.waitForSelector(".trk-src");

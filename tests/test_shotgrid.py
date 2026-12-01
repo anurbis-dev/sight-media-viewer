@@ -231,6 +231,13 @@ class SightPathTest(unittest.TestCase):
                            capture_output=True, text=True, timeout=180, cwd=ROOT / "tests")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
+    def test_sg_chips_in_the_browser(self):
+        if subprocess.run([NODE, "-e", "require('playwright')"], capture_output=True, cwd=ROOT / "tests").returncode:
+            self.skipTest("Playwright is not available")
+        r = subprocess.run([NODE, str(ROOT / "tests" / "sg_chips_e2e.cjs"), f"http://127.0.0.1:{self.port}", self.site],
+                           capture_output=True, text=True, timeout=180, cwd=ROOT / "tests")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
     def test_thumb_cache_and_open(self):
         base = f"http://127.0.0.1:{self.port}"
         r = urllib.request.urlopen(base + "/api/sg/thumb/78?u=a")

@@ -2262,6 +2262,14 @@ def build_app(lib: Library, settings: SettingsStore | None = None, dev: bool = F
         got = lib.get_tracker_link(aid, key) if key else None
         return JSONResponse(got or {"link": None, "state": {}}, headers={"Cache-Control": "no-store"})
 
+    # The local half of a tracker tile's review chips: every file linked under this site's tracker key, its notes'
+    # open / done and tracker ids, its loose drawings (Library.tracker_reviews). The tracker's half is the adapter's
+    # openNotes, read by the page itself.
+    def trk_reviews(kind: str) -> JSONResponse:
+        a = _adapter(kind)
+        key = tracker_key(a.kind, a.site())
+        return JSONResponse({"items": lib.tracker_reviews(key) if key else []}, headers={"Cache-Control": "no-store"})
+
     async def trk_link_put(kind: str, aid: str, request: Request) -> dict:
         a = _adapter(kind)
         _sg_guard(request)
@@ -2338,6 +2346,10 @@ def build_app(lib: Library, settings: SettingsStore | None = None, dev: bool = F
     @app.get("/api/trackers/{kind}/link/{aid}")
     def r_trk_link_get(kind: str, aid: str) -> JSONResponse:
         return trk_link_get(kind, aid)
+
+    @app.get("/api/trackers/{kind}/reviews")
+    def r_trk_reviews(kind: str) -> JSONResponse:
+        return trk_reviews(kind)
 
     @app.put("/api/trackers/{kind}/link/{aid}")
     async def r_trk_link_put(kind: str, aid: str, request: Request) -> dict:

@@ -14,6 +14,102 @@ Entry format (heading must be exactly `## <version> — <YYYY-MM-DD> — <title>
 
 Add new entries directly below this line.
 
+## 0.156.0 — 2026-12-01 — Phone tracker tiles get the review chips; inspector rows; the phone app's brand icon
+- **What:** (a) the phone's tracker page (ShotGrid) shows the same chips as Sight's tracker tiles: **N open** (the
+  record's open notes on the tracker merged with the linked review's) and the loose-drawing dot (the review's drawings
+  in no note). (b) Sight's inspector of a selected tracker record lists *Open notes* / *Drawings not in a note*.
+  (c) ShotGrid `noteKey` checks the site: a local note bound to another site's Note counts as not sent here.
+  (d) The phone app's icons (home screen / install: `mobile/icons/*.png`) are the Sight mark (ring + blue focus dot,
+  `favicon.svg`) instead of the old plain black ring.
+- **Where:** `app/static/trackers-core.js` `openCount(a, remote, notes, host)` / `reviewTally(rows, state)` — the one
+  merge rule for both apps (tracker-source.js `chips` now calls it; `noteKey` gets the host as a third argument);
+  `mobile/js/trackers.js` `paintChips` / `paintChip` (one `openNotes` read per page loaded, the linked review's rows
+  through the new `ctx.reviewRows` in `mobile/js/app.js`), `.sgb-tile .chips` CSS in `mobile/index.html`;
+  `index.html` `trkInspChips` + `renderTrkInsp`, `trkRvRepaint` re-renders the inspector when its chips changed;
+  `tools/make_app_icons.py` `build_phone_icons` (any icons = rounded tile on transparent corners; maskable and
+  apple-touch = square, opaque, the mark in the middle 80%). Tests: `tests/sg_unit.cjs` (openCount / reviewTally /
+  site), `tests/sg_chips_e2e.cjs` (inspector rows), `tests/pwa_sg_browser.cjs` (phone chips).
+- **Notes:** the phone's home screen is rebuilt on every return, so its chips are read afresh then (no reset logic as
+  in Sight). `make_app_icons.py` also rewrites `app/sight.ico` / `.icns`; they come out byte-different though the same
+  picture — they were put back as they were (re-encoding churn only). Unrelated failures on Windows in
+  `test_pwa` (console encoding of non-ASCII test strings: test_bundle / test_model_tools / test_round_trip;
+  test_model3d's overlay counts) — none touch the tracker page.
+- **Review (fresh agent):** no medium / high bugs. Found: the inspector rebuilt on every stroke (now its chip rows are a
+  `dl.trk-chips` patched in place); the phone counting only the first review linked to a record (`linkedReviews`, all
+  of them merged); the phone's local half waiting for the tracker (painted first now); an unused `my` argument; an
+  uncaught `paintChips` rejection; the inspector never asking for unread chips (`renderTrkInsp` → `trkRvQueue`); a test
+  gap (the inspector following a rescan while selected). All fixed; the same reviewer confirmed each fix. Left: a note
+  bound to another Version on the same site counts as not sent (as in 0.155.0, the documented rule).
+
+## 0.155.0 — 2026-12-01 — Tracker tiles: review chips synced with the tracker
+- **What:** a tracker record's tile (ShotGrid / Coreline Version) shows the library tile's chips: **N open** and the red
+  loose-drawing dot. Open = the record's open notes *on the tracker* + the linked local copy's open notes not on the
+  tracker yet; a note the tracker has counts as the tracker has it (closed here but not synced: still open). The dot
+  is the local copy's drawings not in a note (only local: on a tracker every drawing belongs to a note). Tooltip:
+  "… (ShotGrid and this computer)". Force rescan / opening the project reads the tracker's notes again; a sync, or a
+  local note change that alters the notes, re-reads that record's.
+- **Where:** `app/library.py` `tracker_reviews(key)` + `app/server.py` `GET /api/trackers/{ref}/reviews` (every linked
+  file of the key: link, sync state, loose count, notes `{id, open, data}` with text / pictures / replies stripped);
+  adapter hooks `openNotes(client, ids, {settings})` / `noteKey(note, linkState)` (`shotgrid-core.js`: one `Note`
+  search on `note_links in [...]`, open = status ≠ statusMap.done, null = open; key = `data.sg.id` or the sync state's
+  `notes[id].sg`; `coreline-core.js`: `GET /api/review/…` per record, 3 at a time, key = row id, `false` for a
+  `state.foreign` copy); `tracker-source.js` `reviewsReset / reviewsLoad / pending / chips / looseLive`;
+  `index.html` `paintCardBadges` tracker branch, `trkRvQueue`, `trkReviewChanged(aid, o)`, `trkLooseChanged`;
+  `annotate.js` trkSync calls `onReviewChanged(aid, {tracker: key})` (after success and failure). Tests:
+  `tests/sg_chips_e2e.cjs` (own project 72, purged), `tests/sg_unit.cjs`, `tests/cl_sight.cjs`.
+- **Notes:** both halves are stale-while-revalidate (what is on screen stays until the new read lands: no flicker on
+  every stroke). Tracker reads are owned per id (`rv.asked: id -> gen`); a failed read is **not** retried until a reset
+  (no request loop while the tracker is down: the tile then shows the local half). A loose stroke never reads the
+  tracker. A local note key counts once across several files linked to one record. Not done: the inspector has no
+  "open notes" row for a record; ShotGrid `noteKey` does not check `data.sg.site` (the hook has no host); an unmapped
+  ShotGrid status counts as open (tracker wins); the phone app's tracker tiles have no chips. Coreline costs one
+  request per tile painted (it has no summary of several). Pre-existing failures on Windows, unrelated:
+  `test_trackers.KeyTest.test_js_settings_form`, `test_coreline.ConfigTest.test_store`, and `test_annot_tools` (a tap
+  timeout; fails on a clean HEAD too).
+- **Review (fresh agent):** found (1) every reset blanking the local half (tiles flickered on each stroke); (2) a loose
+  stroke re-reading the tracker; (3) Coreline notes double-counted when one record is linked to two files (the import's
+  derived-id copies, `state.foreign`); (4) duplicates across files without the tracker half; (5) an `{asset}` reset
+  missing its record while a read was in flight; (6) stale answers dropping ids a newer read re-asked; (7) a vacuous
+  "no re-read" test assertion. All fixed (stale-while-revalidate, per-id generations, dedupe by key, `noteKey` false,
+  the sync flag from annotate.js). Second round: a double tracker read per sync, a failed `/reviews` wiping a good map,
+  a single-slot `reask`, a newly linked file not joining its tile — fixed (`resetGen`, keep the map, a Set, `show` →
+  `trkReviewChanged`). The same reviewer confirmed every fix.
+
+## 0.154.0 — 2026-12-01 — Tracker view: no bar of its own; one top-bar menu base
+- **What:** a tracker project no longer adds a second bar above the grid (owner: interface consistency). The project
+  name is gone; All / Shots / Assets / Sequences sit in the main top bar left of the search (`#trkSeg`); the entity
+  of the type picked and the status moved into the Filter menu, a section under the conditions (they light the
+  Filter button and count in its title); **Fields ▾ is gone** — Display options (▤) shows the tracker's tile fields
+  (search + checkboxes) while a project is open, the library's Name / Type / … otherwise. Its **Default** button is
+  gone: right-click on ▤ (a long press on touch) resets the open list's fields — the library's Display options too.
+  Every top-bar menu (Sort, Filter, Display options) now opens under its own button (it opened at the right end of the
+  button group) and scrolls with a middle-button drag (`attachPanScroll`, before: the browser's autoscroll).
+- **Where:** `app/static/tracker-source.js` (`opts.seg` instead of `opts.bar` / `registerAutoClose`; `bindSeg`,
+  `mountContext(host)` / `contextCount`, `mountFields(host)` / `resetFields()`, entity list cached as `entList`;
+  the document pointerdown listener and the `hotkey` import gone, `dispose()` a no-op), `app/static/index.html`
+  (`#trkSeg` markup + CSS, `.trkbar` / `.trkb-*` CSS gone, `renderFilterPop` [conditions][`.flt-ctx`][foot],
+  `renderFilterBtn` adds `contextCount`, `renderViewOptPop` tracker branch (`.vo-trk`), `placeTopPop`,
+  `bindResetPress` (generalised from `bindAnnoReset`), `.top-pop` → `attachPanScroll`, viewOptPop Esc / key
+  isolation), `MANUAL.md`, `docs/ARCHITECTURE.md`. Tests: `tests/sg_view_e2e.cjs` (menu under its button, no Default,
+  middle-drag scroll, right-click reset, entity in Filter + button lit), `tests/cl_view_e2e.cjs` (status in Filter),
+  `tests/trackers_e2e.cjs`, `tests/trackers_multi_e2e.cjs` (`#trkSeg`).
+- **Notes:** the rule the owner set: any window with overflowing content uses the base menu (`.top-pop`: placement,
+  middle-drag scroll, auto-close), never a new box with the browser's own scrolling; resets are right-click / long
+  press on the button or on a numeric control, never a "Default" button. "Save as smart collection" still saves the
+  conditions only (a note says the entity / status are not in it). The phone app's own *Fields* sheet is unchanged.
+  Opening / leaving a project closes an open Display options (its content changes). Pre-existing Windows failures
+  as before: `test_trackers.KeyTest.test_js_settings_form`, `test_coreline.ConfigTest.test_store`.
+- **Review (fresh agent):** found (1) a late schema answer of `mountFields` able to land in the library's Display
+  options or another tracker's (host is a permanent element) — now a per-source counter + the caller's `alive()`;
+  (2) `placeTopPop` pushing menus off the bar on a phone / beside the lightbox — now clamped inside `.main > .top`
+  (width measured from the bar's left end, then frozen; `right: auto`, the CSS `right: 0` stretched it);
+  (3) the type buttons able to push Filter / ▤ off a phone's bar — `.trk-seg` now shrinks and scrolls sideways
+  (middle-drag too); (4) the library reset used `DEFAULT_THEME`, not `RUNTIME_DEFAULT_THEME`; (5) an entity gone from
+  the list cleared silently (button count stale) — now `onChange("filter")`; (6) the foot's "not the entity / status"
+  note not following picks made while open; (7) the entity label not refreshed; (8) a reset while open wiping the
+  field search (`_trkRepaint`); (9) leftover `.trkbar` / "Fields ▾" mentions. All fixed; the same reviewer confirmed
+  all nine. Known, not new: in non-fixed mode `#filterPop` (up to 640 px) is not capped to a very narrow bar.
+
 ## 0.152.0 — 2026-12-01 — Tracker tiles: "No preview" instead of a broken image; Force rescan on tracker rows
 - **What:** (a) a tracker record with no picture (a ShotGrid Version of a `.ma` scene: ShotGrid makes no thumbnail, its
   `image` is empty, Sight's thumb route answers 204) or whose picture failed showed the browser's broken-image icon on
@@ -363,115 +459,3 @@ Add new entries directly below this line.
   - Without the secret the job only warns, and Coreline syncs only when someone starts its workflow by hand.
   - A failed notification is not retried; start Coreline's "Sync Sight" workflow by hand.
 - **Review:** a fresh reviewer found no workflow bugs (path filters, JSON, token scope, a missing secret, push triggers). It flagged a stale "every 3 hours" line in PLAN-coreline and the missing RECENT / version bump; both are fixed here.
-
-## 0.146.1 — 2026-11-30 — R0c: the 3D viewer is a module (viewers/model3d.js)
-- **What:** pure refactor, no behaviour change. The lightbox's 3D viewer (~1450 lines of index.html) moved into
-  `app/static/viewers/model3d.js`, `createModel3d(host)`. It covers:
-  - dispose3d and the loaders (glTF with DRACO / meshopt, OBJ, FBX, STL, PLY, USD*, the .usdz → GLB conversion),
-    the parsed-model RAM cache, the splat sniff and companions;
-  - the light / floor / PCSS / sky-occlusion rig, shading, explode and animation;
-  - the fly camera rig with saved views and turns, bind3dZoom, renderStill;
-  - the annotator binding and boot3d.
-
-  Its server ties go through the store's new `model` namespace (sight-store.js): `resUrl` / `nameUrl` (/api/model-res),
-  `glbUrl` (/api/model-glb), `companions`, and `turns` / `setTurns` / `cam` / `setCam` (same keys `sight.v3dRot` /
-  `sight.v3dCams`, through `putSetting`, now passed to `createSightStore`). annotate.js `bind(viewer)` takes
-  `kind: "model3d"` (→ the unchanged `bind3d`). The 3D strings go through labels.js `m3d.*` (same English).
-- **Where:** `app/static/viewers/model3d.js` (new); `index.html` (`model3dHost`, `fillStage` → `mountModel3d`, the
-  imports, `flashV3DToast` stays); `sight-store.js`; `annotate.js` `bind`; `viewers/viewer.js` (kind `model3d`,
-  `viewerFor`); `labels.js`. `docs/ARCHITECTURE.md`, `docs/PLAN-coreline.md`.
-- **Notes:**
-  - `model3dHost` is defined after `annot` / `camKeys` / the 3D globals and before anything can open a model. The old
-    functions were hoisted; the destructured `const`s are not.
-  - The 3D globals index.html reads (v3dCam, v3dInspect, v3dAnim, onV3DRotate, onV3DEnvPresetChange, onV3DEnvFile)
-    stay in index.html. The module writes them through getter / setter properties on the host.
-  - three.js / Spark come in only through bare specifiers (the page's import map). The DRACO folder comes through
-    `import.meta.resolve("three/addons/libs/draco/gltf/")` and is the same URL as before.
-  - The model cache, the splat sniff cache and `threeCtls` are per factory instance. The decoders and the soft-shadow
-    shader patch are module-level.
-  - Left in index.html on purpose: the model inspector, the 3D settings panel, the 3D keys and the thumbnails.
-    The thumbnails use `loadModel` / `applyCompanions` / `isSplatAsset` / `getModelTurns` from the module.
-  - One tiny difference: the "open in an external viewer" placeholder now escapes the extension.
-- **Review:** a fresh agent diffed the moved code region by region against the old index.html and ran a free-variable
-  scan. It found no bug: the URLs are byte-identical, the keys are unchanged, there is no TDZ, the getters and setters
-  hit the same globals, and the module instances are shared. It found cosmetic leftovers: two comments split from
-  their functions, the threeCtls note cut short, and two unused exports. All were fixed, and the same reviewer
-  confirmed the fixes (no code line lost).
-- **Bench** (`tools/bench_lightbox.py`, this machine, 3 runs each, run alternately before (812522a) / after, medians):
-  open image 14 / 14 / 14 ms both; open video 48 both; frame step 31 both; close 245 / 245 / 245 before,
-  244 / 245 / 245 after. No change. An earlier after-run gave open image 19–20 ms while the reviewer was loading the
-  machine; the alternating runs show that was noise.
-- **Suite** (Windows, SIGHT_REQUIRE_E2E=1, ffmpeg from D:\AI_dev\.testbin, merged with R0f 0.146.0): every R0 test
-  passes (`test_r0_3d`, `_annotate`, `_lightbox`, `_review`, `_views`, `test_r0a_store`, `test_r0d_narrow`,
-  `test_r0e_labels`, `test_r0f_caps`, `test_merge_parity`; 20 tests). One earlier run of the set, before the merge,
-  failed `test_r0_annotate`'s `g_pic` geometry (a brush stroke ~5 % off its golden). That test does not touch 3D, and
-  run alone it passed 3 / 3 on this branch and on the base: flaky under load.
-
-## 0.146.0 — 2026-11-30 — R0f: the permissions hook (`host.can`, `refreshCaps`)
-- **What:** for Coreline's per-role review rights (ADR-0039; its GET returns `caps`), annotate.js asks an optional
-  `host.can(cap)`: `"write"` (draw, notes, replies, edit / delete, reference images, picture texts, screenshots, import,
-  carry-over, tracker sync), `"noteState"`, `"reviewState"`. No hook / any answer but `false` = allowed, so Sight (no
-  hook) is unchanged; a throw = refused. `annotator.refreshCaps()` re-reads them live; `annotator.can(cap)`.
-- **Where:** `annotate.js` (`can` / `allowed`, `commit(…, cap)` and the undo entry's `cap`, `revertDrag`, guards in
-  undo / redo, the drag / size-op / eraser ends, `toggle`, `renderPanel` / `repliesHtml` / `paintStatus`,
-  `onListClick` / `onListDblClick`, the editors, `showShot`'s plate, `renderVersions` / `carryOver`, `setStatus`,
-  `importFile`, `paintTrkBtns` / `trkSync`, `onRefDrop`, `addNote` / `addRefs` / `screenshot` / `paste` /
-  `duplicateSelection`, `setAsset`, `refreshCaps`; `.an-panel button:disabled`); `labels.js` (`msg.notAllowed`);
-  `tests/r0a_host.html?caps=1`, `tests/r0f_caps_e2e.cjs`, `tests/test_r0f_caps.py`. ARCHITECTURE "Annotator store" →
-  "Permissions (R0f)"; PLAN-coreline (R0f; the R2 note-state question answered).
-- **Notes:**
-  - Without `write` the panel is read-only (no edit / reply / delete buttons, composer hidden as drawing cannot start);
-    reading, picking a note, its frame still work. `noteState` / `reviewState` off = their buttons `disabled`.
-  - Every path refuses on its own too (a host that forgets `refreshCaps`): `commit` refuses before `mutate` and
-    returns false — callers restore their live preview before committing (finishEdit's emptied text now too), and
-    callers with follow-up state (addNote, addRefs, paste, duplicate) check the return.
-  - `refreshCaps` without `write` first blurs an open panel editor (repainting under it threw "node no longer a
-    child" — found by the new test), aborts a drag, leaves drawing, closes the attached-picture view.
-  - Import and tracker sync are gated on `write` alone (they may change note states). Previews cache and settings are
-    not gated. Queued rows are still sent (the server judges).
-- **Review:** a fresh agent found no change for Sight and no permission hole. It found: addNote ignoring a commit
-  refused mid-upload (stamped the previous undo step, lost the words); refreshCaps not repainting carry-over / import;
-  finishEdit emptying a live text before a refusable delete; paste / duplicate / addRefs leaving phantom selection /
-  clip; no `:disabled` style outside Sight; a misplaced comment; a vacuous composer check and a drag check that never
-  dragged. All fixed (tests strengthened: a refused typed note keeps its words, setAsset leaves drawing). The same
-  reviewer confirmed every fix and found nothing new (finishEdit's undo in Sight now restores the visible text —
-  better than the empty item before).
-- **Suite** (Linux, SIGHT_REQUIRE_E2E=1, psd-tools + usd-core, 16 tests): every R0 test passes, including the R0-0
-  tests (unchanged) and `test_r0f_caps` (59 checks, desktop + touch), except R0Export's PDF check (known).
-
-## 0.145.3 — 2026-11-30 — R0e: the labels hook (every annotator / viewer string by key)
-- **What:** pure refactor, Sight looks and reads the same. Every user-facing string of `annotate.js` and
-  `app/static/viewers/` (buttons, tooltips, menus, the `?` list, badges, toasts, aria labels, placeholders, the PDF's
-  meta / exported picture names, copied text) is looked up by key in the new `app/static/labels.js` (`LABELS`: Sight's
-  English, ~590 keys). A host passes `host.t(key, vars)` (Coreline's i18n); Sight passes nothing.
-- **Where:** `labels.js` (`LABELS`, `makeLabels` → `t` / `th` / `has`, `defaultLabel`, `defaultT`); `annotate.js`
-  (`T` / `TH` / `hasLabel` / `optName` in `createAnnotator`; the TOOLS / P / HOLDS / BODIES / DASHES / PATTERN_OPTS /
-  FONTS tables now hold keys, resolved at render; `OBT()` for the module-level queue badge); `key-help.js`
-  (`closeTitle` / `closeLabel`); `caption-plate.js` (`opts.t`, own `PLATE_TEXT`); `viewers/viewer.js` (`viewerT`,
-  `escHtml`), `view2d.js`, `video-bar.js`, `video-cache.js`, `scrub-audio.js`. Tests: `tests/test_r0e_labels.py` +
-  `tests/r0e_labels_e2e.cjs`; `tests/r0a_host.html?t=mark`. ARCHITECTURE "Annotator store" → "Labels (R0e)" (rules, key groups).
-- **Notes:**
-  - Plurals: `<key>_one` / `<key>_other`, asked by the base key with `vars.count`. Strings that were glued from parts
-    are whole sentences per case now (`notes.hintVideo`, `eye.show.guides`, `views.restoreAllHidden`, …).
-  - `th`: the text is escaped, string vars go in raw (callers escape or pass `<b>…</b>`); number vars as text. A host's
-    answer must be plain text. The host is asked only for keys the table knows; non-string / throw = English.
-  - `keyTable` groups are the translated `help.group.*` texts (the `?` list merges by label + group; the video-only
-    key filter compares with `T("help.group.video")`). A host giving two groups the same text would merge them.
-  - `caption-plate.js` keeps its own English copy (`PLATE_TEXT`, a test checks it equals labels.js): review.py
-    `plate_js()` and the PWA inline it as a plain script, so it must not import labels.js.
-  - Not covered: index.html around the viewers (lightbox, the video bar's DOM), `dictation.js`, tracker adapters'
-    own messages, review-core's names on the review page / phone. The `prop.*.title` keys of numeric props are never
-    shown (numbers always show `props.numTitle`, as before).
-- **Review:** a fresh agent compared every hunk with its default and found no change in Sight. It found: a ZIP toast
-  inserting two host-translated vars unescaped (fixed: `esc`); English left in exported picture titles / ZIP file
-  names (now `report.notePic` / `report.noteShot`); the key test missing run-time keys (now listed) and the stamp
-  popover check able to pass on an empty popover (now counts its nodes). The same reviewer then checked the fixes:
-  it confirmed all four and found nothing new (it noted the run-time key list is hand-kept: a new type / font /
-  pattern needs a line there).
-- **Suite** (Linux, SIGHT_REQUIRE_E2E=1): every R0 test passes (`test_r0_lightbox` / `test_r0_3d` with psd-tools /
-  usd-core) except R0Export's PDF check (known); `test_r0a_store`, `test_r0d_narrow`, `test_r0e_labels` and the R0-0
-  text snapshot pass. Older annotation / review / tracker / cache tests: only the known failures
-  (`test_annot_tools.test_tools`, `test_review_page.test_cut_copy_paste`, `test_review_all.test_pdf_all`). The suite
-  also caught a `const esc` shadowing in video-bar's position menu (TDZ); fixed, the reviewer confirmed it.
-- **For the owner (Windows):** nothing to see; worth a glance at tooltips, the `?` list, the export menu and the
-  video bar's position menu (right-click the frame counter).

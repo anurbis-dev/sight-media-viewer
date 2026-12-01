@@ -234,6 +234,54 @@ function host(rows){
     assert.deepStrictEqual(names(await A.browseRetired(c, { project: 1, since: "2026-11-10T00:00:00Z" }, [], 1, 50)), ["gone"]);
   }
 
+  // the tile chips' tracker half: every Note on the Versions asked, open = not the "done" code (a custom map too)
+  {
+    const f = createFakeShotGrid();
+    f.add("Project", { id: 1, name: "P" });
+    [1, 2, 3].forEach((id) => f.add("Version", { id, code: "v" + id, project: { type: "Project", id: 1 } }));
+    const V = (id) => ({ type: "Version", id });
+    f.add("Note", { id: 11, subject: "a", note_links: [V(1)], sg_status_list: "opn" });
+    f.add("Note", { id: 12, subject: "b", note_links: [V(1), V(2)], sg_status_list: "fin" });
+    f.add("Note", { id: 13, subject: "c", note_links: [V(2)], sg_status_list: "clsd" });
+    f.add("Note", { id: 14, subject: "d", note_links: [V(3)] });   // (no status: open, as in Sight)
+    const c = SG.createClient({ site: f.site, script: f.script, key: f.key, fetch: f.fetch });
+    const A = SG.adapter;
+    const plain = (m) => Object.fromEntries([...m].map(([k, v]) => [k, v.map((n) => n.key + (n.open ? "+" : "-")).sort()]));
+    assert.deepStrictEqual(plain(await A.openNotes(c, [1, "2"], { settings: {} })), { 1: ["11+", "12+"], 2: ["12+", "13-"] });
+    assert.deepStrictEqual(plain(await A.openNotes(c, [1, 2, 3], { settings: { statusMap: { done: "fin" } } })), { 1: ["11+", "12-"], 2: ["12-", "13+"], 3: ["14+"] });
+    assert.deepStrictEqual(plain(await A.openNotes(c, [], {})), {});
+    // a local note's key: data.sg first, else the sync state's
+    assert.strictEqual(A.noteKey({ id: "n1", data: { sg: { site: "x", id: 12, v: 1 } } }, {}), "12");
+    assert.strictEqual(A.noteKey({ id: "n1", data: {} }, { notes: { n1: { sg: 13 } } }), "13");
+    assert.strictEqual(A.noteKey({ id: "n1", data: {} }, { notes: {} }), null);
+    // another site's Note is not this one's: not sent here
+    assert.strictEqual(A.noteKey({ id: "n1", data: { sg: { site: "other.example", id: 12, v: 1 } } }, {}, "studio.example"), null);
+    assert.strictEqual(A.noteKey({ id: "n1", data: { sg: { site: "Studio.example", id: 12, v: 1 } } }, {}, "studio.example"), "12");
+    // the shared count (Sight's tracker tiles and the phone's): the tracker's state wins for its notes, a note not sent
+    // yet counts, a key counts once, a copy (noteKey false) never; without the tracker half, the local notes alone
+    const TS = require("../app/static/trackers-core.js");
+    const R = [{ key: "11", open: true }, { key: "12", open: false }];
+    const loc = [
+      { id: "a", open: true, data: {}, state: {} },                                   // not sent: counts
+      { id: "b", open: true, data: { sg: { site: "h", id: 12 } }, state: {} },        // closed on ShotGrid: does not
+      { id: "c", open: false, data: { sg: { site: "h", id: 11 } }, state: {} },       // open on ShotGrid: counted there
+      { id: "d", open: true, data: {}, state: { notes: { d: { sg: 99 } } } },         // sent, unknown to this read: once
+      { id: "e", open: true, data: {}, state: { notes: { e: { sg: 99 } } } },         // the same Note from another review
+    ];
+    assert.strictEqual(TS.openCount(A, R, loc, "h"), 1 + 1 + 1);
+    assert.strictEqual(TS.openCount(A, null, loc, "h"), 3);
+    assert.strictEqual(TS.openCount({ noteKey: () => false }, R, loc), 1);
+    const tally = TS.reviewTally([
+      { id: "n", kind: "note", data: { status: "progress" }, deleted_at: null },
+      { id: "m", kind: "note", data: { status: "done" }, deleted_at: null },
+      { id: "x", kind: "note", data: {}, deleted_at: 5 },
+      { id: "s", kind: "stroke", data: {}, deleted_at: null },
+      { id: "t", kind: "stroke", data: { note: "n" }, deleted_at: null },
+      { id: "r", kind: "status", data: { state: "approved" }, deleted_at: null },
+    ], { k: 1 });
+    assert.deepStrictEqual([tally.notes.map((n) => n.id + (n.open ? "+" : "-")), tally.loose, tally.notes[0].state], [["n+", "m-"], 1, { k: 1 }]);
+  }
+
   // helpers
   assert.strictEqual(SG.siteUrl("studio.shotgrid.autodesk.com/"), "https://studio.shotgrid.autodesk.com");
   assert.strictEqual(SG.siteUrl("https://x.shotgunstudio.com/api/v1.1"), "https://x.shotgunstudio.com");

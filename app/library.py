@@ -4855,6 +4855,36 @@ class Library:
             self.conn.execute("DELETE FROM tracker_links WHERE asset_id=? AND tracker=?", (aid, tracker))
             self.conn.commit()
 
+    def tracker_reviews(self, tracker: str) -> list[dict]:
+        """Every file linked to this tracker key, with what its tracker tile's chips need from the local review: the
+        link and its sync state (the adapter's own), the loose-drawing count (_LOOSE_DRAW_SQL) and each live note
+        as {id, open, data} — `open` as _OPEN_NOTES_SQL counts it, `data` without the note's heavy keys (text,
+        pictures, replies…), kept for the adapter's tracker ids (ShotGrid: data.sg)."""
+        light = ("CASE WHEN json_valid(an.data) THEN json_remove(an.data, '$.text', '$.shots', '$.replies', "
+                 "'$.captions', '$.ctx', '$.compare', '$.more') ELSE '{}' END")
+        out = []
+        for r in self.query("SELECT asset_id, link, state FROM tracker_links WHERE tracker=?", (tracker,)):
+            aid = r["asset_id"]
+            try:
+                link, state = json.loads(r["link"]), json.loads(r["state"] or "{}")
+            except json.JSONDecodeError:
+                continue
+            notes = []
+            for n in self.query(
+                "SELECT an.id AS id, (CASE WHEN json_valid(an.data) THEN COALESCE(json_extract(an.data, '$.status'), 'open') "
+                f"ELSE 'open' END) != 'done' AS open, {light} AS d "
+                "FROM annotations an WHERE an.scope='asset' AND an.kind='note' AND an.target_asset_id=? "
+                "AND an.deleted_at IS NULL", (aid,)):
+                try:
+                    d = json.loads(n["d"] or "{}")
+                except json.JSONDecodeError:
+                    d = {}
+                notes.append({"id": n["id"], "open": bool(n["open"]), "data": d if isinstance(d, dict) else {}})
+            loose = self.query("SELECT " + _LOOSE_DRAW_SQL.replace("assets.id", "?") + " AS n", (aid,))
+            out.append({"asset": aid, "link": link, "state": state if isinstance(state, dict) else {},
+                        "loose": int(loose[0]["n"]) if loose else 0, "notes": notes})
+        return out
+
     @staticmethod
     def merge_replies(a: list | None, b: list | None) -> list[dict]:
         """Union of two reply lists by id; for the same id the later edit (or delete) wins."""

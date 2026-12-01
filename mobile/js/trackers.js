@@ -569,7 +569,8 @@ export function trackerBrowser(ctx, box, t){
       if (my !== seq) return;
       if (!append) unfiltered = warn;
       page++;
-      vs.forEach((v) => { const s = v[statusField]; if (s && !statuses.has(s)){ statuses.add(s); paintStat(); } grid.appendChild(tile(v)); });
+      const tiles = vs.map((v) => { const s = v[statusField]; if (s && !statuses.has(s)){ statuses.add(s); paintStat(); } const x = tile(v); grid.appendChild(x); return x; });
+      paintChips(tiles).catch(() => {});   // (display only: a failure leaves the tiles as they are)
       msg.textContent = [warn, grid.childNodes.length ? "" : `No ${one} matches.`].filter(Boolean).join(" · ");
       more.hidden = vs.length < PAGE;
     } catch (e){ if (my === seq){ msg.textContent = errText(e) + hint(e); more.hidden = true; } }
@@ -612,9 +613,47 @@ export function trackerBrowser(ctx, box, t){
     if (have && fields.some((k) => !(k in have._v))) load();   // a field the loaded records lack: load again
     else grid.querySelectorAll(".sgb-tile").forEach((x) => paintCap(x));
   }
-  function linkedReview(v){
+  function linkedReviews(v){
     const id = String(A.recordId(v));
-    return ctx.reviews().find((m) => { const e = reviewLink(m, t.key); return !!e && String(A.linkId(e.link)) === id; });
+    return ctx.reviews().filter((m) => { const e = reviewLink(m, t.key); return !!e && String(A.linkId(e.link)) === id; });
+  }
+  const linkedReview = (v) => linkedReviews(v)[0];
+  // ---- the tiles' review chips, as Sight's tracker tiles: "N open" = the record's open notes on the tracker merged with
+  // the linked review's (SightTrackers.openCount: the tracker's state wins for its notes, a note not sent yet counts),
+  // the dot = the review's drawings in no note (only on the device). One tracker read per page loaded; a failed read
+  // leaves the review's own notes. The home screen is built again on every return, so the page reads afresh then.
+  async function paintChips(tiles){
+    if (!tiles.length) return;
+    const local = new Map();
+    // the local half first (on the device: at once), then again with the tracker's notes once they are read
+    for (const x of tiles){
+      if (gone) return;
+      const id = A.recordId(x._v), tal = { notes: [], loose: 0 };
+      // (every review linked to the record: one key counts once — openCount)
+      for (const m of linkedReviews(x._v)){
+        const e = reviewLink(m, t.key), r = TRK().reviewTally(ctx.reviewRows ? await ctx.reviewRows(m.key) : [], e && e.state);
+        tal.notes = tal.notes.concat(r.notes); tal.loose += r.loose;
+      }
+      local.set(id, tal);
+      if (!gone && x.isConnected) paintChip(x, TRK().openCount(A, null, tal.notes, host), tal.loose);
+    }
+    if (!A.openNotes || gone) return;
+    let remote;
+    try { remote = await A.openNotes(cl, tiles.map((x) => A.recordId(x._v)), { settings: c }); } catch { return; }   // (failed: the local half stays)
+    for (const x of tiles){
+      if (gone) return;
+      if (!x.isConnected) continue;   // (a new grid since: its own read paints it)
+      const id = A.recordId(x._v), R = remote.get(id) ?? remote.get(String(id)) ?? null, tal = local.get(id);
+      paintChip(x, TRK().openCount(A, R, tal.notes, host), tal.loose);
+    }
+  }
+  function paintChip(x, open, loose){
+    let box = x.querySelector(".chips");
+    if (!open && !loose){ box?.remove(); return; }
+    if (!box){ box = el("div", "chips"); x.querySelector(".th").appendChild(box); }
+    box.textContent = "";
+    if (loose){ const d = el("i", "loose"); d.title = `${loose} drawing${loose > 1 ? "s" : ""} not in a note`; box.appendChild(d); }
+    if (open){ const p = el("span", "rv", `${open} open`); p.title = `${open} open review note${open > 1 ? "s" : ""} (${A.name} and this device)`; box.appendChild(p); }
   }
   function tile(v){
     const tl = btn("sgb-tile", "", () => open(v)), gen = gridGen;  // (a new grid drops this tile's waiting thumbnail; "More" keeps it)

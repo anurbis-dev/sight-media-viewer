@@ -34,7 +34,6 @@ let b = null;
   let thumbAsks = 0;
   await p.route("**/api/trackers/*/thumb/90*", (r) => { thumbAsks++; r.continue(); });
   await p.route("**/api/trackers/*/fetch*", async (r) => { await new Promise((ok) => setTimeout(ok, 400)); r.continue(); });
-  assert.strictEqual(await p.$$eval(".trkb-refresh", (x) => x.length), 0, "no reload button in the bar");
   await rescan(p, ".trk-proj[data-proj='71']");
   await p.waitForFunction(() => /Rescanning Reload on/.test(document.querySelector(".cmp-toast.on")?.textContent || ""), null, { timeout: 3000 });
   await p.waitForSelector(".card[data-id='trk:91']", { timeout: 10000 });

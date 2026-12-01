@@ -143,6 +143,22 @@ const FILTER = "sight-review:sgfilter@" + new URL(site).host;   // the quick fil
   const home = async () => { await p.goto(base); await p.waitForSelector(".sgb-tile[data-ver='78']"); };
   await home();
   assert.ok(await p.evaluate(() => document.querySelector(".sgb-tile[data-ver='78']").classList.contains("has")), "linked Version outlined");
+  // review chips (as Sight's tracker tiles): a Note open on ShotGrid + the review's note not sent yet = "2 open"; its
+  // drawing in no note = the dot. Put back as it was afterwards (the rest of the test opens this review).
+  {
+    const sgNote = await (await fetch(site + "/__fake/add", { method: "POST", body: JSON.stringify({ type: "Note", subject: "c", content: "chip", sg_status_list: "opn", note_links: [{ type: "Version", id: 78 }] }) })).json();
+    const before = await p.evaluate(async (k) => (await window.__sightReview.DB.get("rows", k)) || null, key);
+    await p.evaluate(async (k) => {
+      const D = window.__sightReview.DB, cur = (await D.get("rows", k)) || { key: k, rows: [] }, t = Date.now();
+      const row = (id, kind, data) => ({ id, kind, shape_kind: kind === "note" ? null : "brush", x: 0, y: 0, w: 1, h: 1, rotation: 0, z_index: 0, color: null, locked: 0, data, created_at: t, updated_at: t, deleted_at: null });
+      await D.put("rows", { key: k, rows: cur.rows.concat([row("c1c1c1c1c1c1c1c1", "note", { text: "here", status: "open" }), row("c2c2c2c2c2c2c2c2", "stroke", { pts: [0, 0, .5, 1, 1, .5] })]) });
+    }, key);
+    await home();
+    await p.waitForFunction(() => document.querySelector(".sgb-tile[data-ver='78'] .chips .rv")?.textContent === "2 open", null, { timeout: 8000 });
+    assert.ok(await p.$(".sgb-tile[data-ver='78'] .chips .loose"), "the loose-drawing dot");
+    await p.evaluate(async ([k, b]) => { const D = window.__sightReview.DB; if (b) await D.put("rows", b); else await D.del("rows", k); }, [key, before]);
+    await fetch(site + "/__fake/del", { method: "POST", body: JSON.stringify({ type: "Note", id: sgNote.id, purge: true }) });
+  }
   const movieReqs = [], movieUrl = async () => (await (await fetch(site + "/__fake/db")).json()).Version.find((v) => v.id === 78).sg_uploaded_movie.url;
   let watchUrl = await movieUrl();
   ctx.on("request", (r) => { if (r.url() === watchUrl) movieReqs.push(r.url()); });

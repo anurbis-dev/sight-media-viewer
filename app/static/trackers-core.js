@@ -13,9 +13,9 @@
 // The adapter interface (what the UI uses; ShotGrid's is SightShotGrid.adapter):
 //   id, name, short                      "shotgrid", "ShotGrid", "SG" (the review panel's button: short + " ▾")
 //   media: {one, many}                   what its media entities are called ("Version", "Versions")
-//   entityTypes: [[value, label]]        the browser bar's quick type filter ("" = all)
-//   statusField                          the field the bar's status filter and the builder's "seen" values use
-//   defaultTileFields: [name]            tile captions until the user picks (Fields ▾)
+//   entityTypes: [[value, label]]        the top bar's quick type buttons ("" = all)
+//   statusField                          the field the Filter menu's status select and the builder's "seen" values use
+//   defaultTileFields: [name]            tile captions until the user picks (Display options while a project is open)
 //   siteHost(site)                       the host a link and the review rows carry for that site (= the client's host;
 //                                        a stored link is compared by it)
 //   serverClient(site, ref)              a client for Sight's page: every request through Sight's server
@@ -40,6 +40,13 @@
 //   linkId(link), linkLabel(link), linkProject(link)
 //   linkedIdOf(rows, host) -> id|null    the media entity a review's rows already name (synced by another client)
 //   recordSub(rec) -> text               a record's second line in a pick list (ShotGrid: the Version's Shot / Asset)
+//   openNotes(client, ids, {settings}) -> Map(id -> [{key, open}])   optional: the notes on these media entities as
+//                                        the tracker has them (the grid tiles' "N open" chip; open = not done). An id
+//                                        the tracker could not answer for is left out
+//   noteKey(note, linkState, host) -> key|null|false   optional with openNotes: a local note's key in openNotes (null:
+//                                        not on the tracker yet; false: a copy of a tracker note another linked file
+//                                        holds, never counted); note = {id, open, data}, linkState = the link's sync
+//                                        state, host = the site's host. openCount / reviewTally below use them
 //   sync(o) -> result                    two-way notes sync of one review with its linked media entity; o.settings = the
 //                                        connection's settings (Sight: its status, the phone: the device's connection),
 //                                        the adapter reads its own options from them (ShotGrid: statusMap, logins, sudo)
@@ -108,6 +115,36 @@ var SightTrackers = (function(){
     var l = list();
     for (var i = 0; i < l.length; i++) if (l[i] && l[i].id === kind) return l[i];
     return null;
+  }
+  // A tracker tile's "N open" (Sight's tracker grid, the phone's tracker page): the record's notes as the tracker has
+  // them merged with the local reviews linked to it. remote = adapter.openNotes' [{key, open}] for the record (null: not
+  // read — the local notes only); notes = those reviews' live notes [{id, open, data, state}] (state: that link's sync
+  // state); host = the site's host (adapter.siteHost). A note the tracker has counts as the tracker has it; a local note
+  // not on the tracker counts if open; one key counts once across reviews; noteKey false (a copy of a tracker note
+  // another review holds) never counts.
+  function openCount(a, remote, notes, host){
+    var open = 0, keys = new Set();
+    (remote || []).forEach(function(n){ keys.add(n.key); if (n.open) open++; });
+    (notes || []).forEach(function(n){
+      if (!n || !n.open) return;
+      var k = a && a.noteKey ? a.noteKey(n, n.state, host) : null;
+      if (k === false) return;
+      if (k != null){ if (keys.has(k)) return; keys.add(k); }
+      open++;
+    });
+    return open;
+  }
+  // A review's rows -> what openCount and the loose-drawing dot need: its live notes {id, open, data, state} and the
+  // drawings in no note (FORMAT.md: a drawing's data.note; notes and the review-state row are no drawings).
+  function reviewTally(rows, state){
+    var notes = [], loose = 0;
+    (rows || []).forEach(function(r){
+      if (!r || r.deleted_at != null) return;
+      var d = r.data || {};
+      if (r.kind === "note") notes.push({ id: r.id, open: (d.status || "open") !== "done", data: d, state: state || {} });
+      else if (r.kind !== "status" && !d.note) loose++;
+    });
+    return { notes: notes, loose: loose };
   }
   // The kinds this client can connect, in the order they were registered: [{id, name}].
   function kinds(){ return list().filter(function(a){ return a && a.id; }).map(function(a){ return { id: a.id, name: a.name }; }); }
@@ -257,7 +294,7 @@ var SightTrackers = (function(){
 
   return { hostOf: hostOf, key: key, split: split, adapter: adapter, adapterOf: adapterOf, kinds: kinds,
     shortHost: shortHost, siteLabel: siteLabel, storeName: storeName, readStored: readStored, claimLegacy: claimLegacy,
-    legacyConnectionHost: legacyConnectionHost,
+    legacyConnectionHost: legacyConnectionHost, openCount: openCount, reviewTally: reviewTally,
     pick: pick, formFields: formFields, secretOf: secretOf, formReady: formReady, secretLost: secretLost, formStored: formStored, mountForm: mountForm };
 })();
 if (typeof globalThis !== "undefined") globalThis.SightTrackers = SightTrackers;

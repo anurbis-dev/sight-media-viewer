@@ -589,6 +589,32 @@ var SightCoreline = (function(){
     // (Coreline's rows carry no per-note link: the review is the record's own, so nothing to find in the notes)
     linkedIdOf: function(){ return null; },
     recordSub: function(v){ return v ? fmtField(v, "entity") : ""; },
+    // The tile chips' tracker half: each record's review rows (GET /api/review/…, three at a time — Coreline has no
+    // summary of several), its live notes as {key: row id, open: status not "done"}. A record with no review yet (404 /
+    // 403) has none; one that failed otherwise is left out of the map (the tile shows the local half only).
+    openNotes: async function(client, ids){
+      var out = new Map(), queue = ids.slice();
+      async function one(id){
+        var r = parseRecId(id);
+        if (!r) return;
+        try {
+          var rv = await client.api("GET", reviewPath(r));
+          var rows = Array.isArray(rv && rv.rows) ? rv.rows : [];
+          out.set(id, rows.filter(function(x){ return x && x.id && x.kind === "note" && x.deleted_at == null; })
+            .map(function(x){ return { key: String(x.id).toLowerCase(), open: ((x.data || {}).status || "open") !== "done" }; }));
+        } catch (e){ if (e.status === 404 || e.status === 403) out.set(id, []); }
+      }
+      async function worker(){ while (queue.length) await one(queue.shift()); }
+      await Promise.all([worker(), worker(), worker()]);
+      return out;
+    },
+    // A local note's key in openNotes: Coreline keeps Sight's own row ids (whether it is there yet is what openNotes
+    // answers). false: a copy of a Coreline row that another linked file holds (sync's state.foreign: the import gave it
+    // an id derived for this file) — the tracker's own row counts, the copy never.
+    noteKey: function(n, state){
+      if (!n || !n.id) return null;
+      return state && state.foreign && state.foreign[String(n.id)] ? false : String(n.id).toLowerCase();
+    },
     sync: function(o){ return sync(o); },
     storeKey: function(n, app){ return app === "phone" ? "sight-review:coreline." + n : "sight.coreline." + n; },
     settings: SETTINGS,

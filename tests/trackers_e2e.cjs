@@ -97,7 +97,7 @@ const put = (body) => fetch(base + "/api/sg/config", { method: "PUT", headers: {
   await p.click(SG + " [data-act=disconnect]");
   await p.waitForSelector(".trk-src", { state: "detached", timeout: 5000 });
   await p.waitForFunction(() => !document.querySelector(".card[data-id^='trk:']") && document.querySelectorAll(".card[data-id]").length > 0, null, { timeout: 8000 });
-  assert.ok(await p.locator("#trkBar").isHidden());
+  assert.ok(await p.locator("#trkSeg").isHidden());
   assert.ok(await p.locator(SG).isHidden() && await p.locator("#trkAdd").isVisible());
   const st = await (await fetch(base + "/api/sg/status")).json();
   assert.deepStrictEqual([st.configured, st.script, st.logins["Ann Lee"]], [false, "sight", "ann"], "Disconnect kept the stored settings, not the form's edit");

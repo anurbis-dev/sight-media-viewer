@@ -22,7 +22,7 @@ app/static/index.html    the whole UI: one inline <script type="module"> (no bui
 app/static/canvas.js     the Canvas (board) view — ES module imported by index.html
 app/static/annotate.js   lightbox annotations + review notes panel — ES module imported by index.html
 app/static/review-core.js  drawing primitives + merge rules shared with the HTML page / mobile app (docs/FORMAT.md)
-app/static/tracker-source.js  a tracker project's media entities (ShotGrid Versions) as an item source of the library grid: filter bar, Fields ▾ captions, filmstrip, open as a library file (through the adapter)
+app/static/tracker-source.js  a tracker project's media entities (ShotGrid Versions) as an item source of the library grid: entity-type buttons in the top bar (`#trkSeg`), the Filter menu's entity / status section (`mountContext`), Display options' tile fields (`mountFields`), filmstrip, open as a library file (through the adapter)
 app/static/trackers-core.js  the client tracker registry (SightTrackers: keys, adapter lookup) + the client adapter interface; also the phone's (core/)
 app/static/filter-core.js  the filter builder (Filter ▾): model, the library wire form, the UI (SightFilter) — a tracker's fields / conditions come from its adapter; also the phone's (core/)
 app/static/shotgrid-core.js  ShotGrid REST client + two-way sync of a review with a Version + the ShotGrid client adapter (SightShotGrid.adapter), shared with the phone app (docs/SHOTGRID.md)
@@ -151,6 +151,12 @@ build_app_macos.sh       macOS build (dist/Sight.app); on Linux the same script 
   {embedded:true})` shows any picture with the image lightbox's pan/zoom/fit and returns
   `{fit, zoom, destroy}`; hover picks the pane that gets F/digits (`activePane`, `lightPane`).
   `attachPanScroll` handles nested scrollers (inner one wins via `e._panScroll`).
+- Top-bar menus: one base, `.top-pop` (Sort, Filter, Display options) — opened by `toggleTopPop(id, render)`, placed
+  under their own button by `placeTopPop` (right edges lined up, or from the button's left edge when there is no room;
+  a menu its render made `fixed` is left alone), middle-drag scrolled (`attachPanScroll` on every `.top-pop`),
+  auto-closed (`registerAutoClose`). A new menu with overflowing content is a `.top-pop`, not a box of its own with
+  the browser's scrolling. Resetting to defaults is never a "Default" button in a menu: right-click on the control /
+  a long press on touch (`bindResetPress(btn, go)`; `bindAnnoReset` is it for the annotate buttons).
 - Info panel / sidebar: The inspector is shown by `state.details` (wide) or `.open` (narrow drawer) via `toggleDetails()` / `applyDetails()`, driven by `#infoBtn`, the `D` key and the palette; its File block collapse is `state.navCollapse.inspFile`. The file counter is `#srcCount` in the Sources header (`statusHtml()`, repainted by `renderStatus()`). Sidebar row icons: `row(..., iconId)`, `KIND_ICON`.
 - Theme (desktop look): every Settings knob is a key of `state.theme` (`DEFAULT_THEME`, overridden by
   `app/static/defaults.json`), turned into CSS variables by `applyUi()`. The default look is
@@ -1126,7 +1132,7 @@ hostname is refused, never converted — Python's IDNA 2003 differs from the bro
   open/{id} | local/{id} | forget/{id} | cache | cache/clear | link/{asset}` (`open` → `{asset, record, fresh}`, or
   `{errors, gone: true}` when the entity was deleted on the tracker — `TrackerError(gone=True)` from the adapter's
   record lookup (ShotGrid: its own 404, confirmed by a read with `options[return_only]=retired` — 200 = in the trash,
-  its 404 again = purged; anything else is not "gone", `ShotGridService._raise_if_gone`); `local` → `{asset | null}` from the cache without a tracker call, `cached_media()`; `forget` deletes
+  its 404 again = purged; anything else is not "gone", `ShotGridService._raise_if_gone`); `local` → `{asset | null}` from the cache without a tracker call, `cached_media()`; `GET reviews` → `{items: [{asset, link, state, loose, notes: [{id, open, data}]}]}` — every file linked under the site's key with its local review for the tile chips (`Library.tracker_reviews`; `data` without text / pictures / replies); `forget` deletes
   the cached file + upload mark, link and index entry, `forget_media()` + `Library.drop_entries`) — ref = a tracker key (URL-encoded or not; any stored site) or a kind
   (its primary site); `status` / `config` / `cache` with a kind and `?spare=1` = `spare(kind)` (`&slot=<n>`: pinned to
   the slot a first answer named — status carries `slot`); `cache?idle=1` /
@@ -1194,8 +1200,8 @@ hostname is refused, never converted — Python's IDNA 2003 differs from the bro
   `trkStat` (ref → status: every kind's primary + every connected key) / `trkCacheIds`; everything else is keyed by the
   tracker key, never the kind; the sidebar draws a source row per connected tracker (`renderTrackerSources` →
   `renderTrackerSource(wrap, t)`, state per key in `trkTree`), a project opens through `openTrkProject(t, p, smartId)`
-  with that tracker's item source (`trackerSource(t)`: one `createTrackerSource` per key, the bar `#trkBar` shared);
-  grid items are `{id: "trk:<id>", trk: record, kind: "trkmedia"}`. A view (tracker + project + type + entity +
+  with that tracker's item source (`trackerSource(t)`: one `createTrackerSource` per key, the top bar's type buttons `#trkSeg` shared; no bar of its own — entity / status sit in `#filterPop`'s `.flt-ctx` section under the conditions and count on the Filter button, the tile fields are `#viewOptPop` while a project is open);
+  grid items are `{id: "trk:<id>", trk: record, kind: "trkmedia"}`. Their review chips (`paintCardBadges`, 0.155): open = the record's open notes from `adapter.openNotes` (asked for the tiles painted, batched by `trkRvQueue`) + the linked local copy's open notes whose `adapter.noteKey` is null or not listed by the tracker; the dot = the local copy's loose drawings (`/reviews`, `looseLive` ahead of the save). `tracker-source.js reviewsReset(true | {asset} | {record})`: Force rescan / project opened, a local review changed (`onReviewChanged` → `trkReviewChanged`); a failed read is not retried until a reset. A view (tracker + project + type + entity +
   status + search + filter) is kept in memory and in IndexedDB `sight-tracker-views` (`tracker-view.js`): opening it
   paints the stored rows, then `sync()` reads only records newer than the newest stored stamp and merges them by id
   (a newer stamp replaces that row; a new row is inserted by time when it belongs in the pages already loaded; a
@@ -1846,7 +1852,7 @@ import map: `three` → `./three/three.module.js`, `three/addons/` → `./three/
 
 ## Interface scale (CSS zoom)
 Settings → Interface `uiScale` / `iconScale` → `--ui-k` / `--icon-k` (applyUi). The chrome (`.side`, `.main > .top`,
-`.trkbar`, `.insp`, `.light-bar`, `.cmp-bar`, `.an-top`, `.ctx`, `.color-pop`, `.theme-pop`) has `zoom: var(--ui-k)`;
+`.insp`, `.light-bar`, `.cmp-bar`, `.an-top`, `.ctx`, `.color-pop`, `.theme-pop`) has `zoom: var(--ui-k)`;
 icon buttons `zoom: var(--icon-k)`. Under CSS zoom rects / clientX are screen px while a zoomed element's style px,
 vw / vh and offsetWidth are its own: place zoomed elements with `placeMenu` / `uiPx` (index.html), divide vw / vh calc
 by `--ui-k`. Overlays under a zoomed bar use `--bar-h` (`trackBarH`).
