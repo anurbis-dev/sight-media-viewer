@@ -53,16 +53,18 @@
 // open(ids, focusId, session) / close() / isOpen() / onKey(e) (true when the key was used) / session() — the
 // set to store with a note (FORMAT.md `compare`) / pause() / seekLayer(id, t) — the selected clip's local time.
 
-import { hotkey, runHotkeys } from "/static/keys.js";
-import { cacheBarHtml } from "/static/video-cache-bar.js";
-import { attachViewerInput, FINE_SCRUB } from "/static/viewer-input.js";
-import { setCursor } from "/static/cursors.js";
-import { HELP_HINT } from "/static/key-help.js";
+// (relative imports: Coreline vendors this file and its imports under /vendor/sight/, R5)
+import { hotkey, runHotkeys } from "./keys.js";
+import { cacheBarHtml } from "./video-cache-bar.js";
+import { attachViewerInput, FINE_SCRUB } from "./viewer-input.js";
+import { setCursor } from "./cursors.js";
+import { makeLabels } from "./labels.js";
 import "./review-core.js";
 const RC = globalThis.SightReviewCore;
 
 const COLORS = ["#4c9aff", "#ff9f0a", "#34c759", "#ff453a", "#af52de", "#32ade6", "#ffd60a", "#ff6482"];
-const LAYOUTS = [["stack", "Stack", "Digit1"], ["grid", "Tile", "Digit2"], ["row", "Row", "Digit3"], ["col", "Column", "Digit4"]];
+// [layout, its label key (compare.layout.<k>: the name, .title: the button's tooltip), its key]
+const LAYOUTS = [["stack", "compare.layout.stack", "Digit1"], ["grid", "compare.layout.grid", "Digit2"], ["row", "compare.layout.row", "Digit3"], ["col", "compare.layout.col", "Digit4"]];
 // A layout as stored (prefs, a note) → {layout, swipe}: "swipe" (before 0.112, and what a note writes for
 // Stack with Swipe on) is Stack with Swipe on; "stack" in a note is Stack with Swipe off; swipe null = keep.
 function readLayout(v){
@@ -75,7 +77,7 @@ const PREF_KEY = "sight.compare";
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const isVideo = (a) => a.kind === "video";
-// The top bar shows one line (HELP_HINT); the controls themselves are listed by helpGroups() in the "?" overlay.
+// The top bar shows one line (compare.hint, key-help.js's HELP_HINT); the controls themselves are listed by helpGroups() in the "?" overlay.
 export const comparable = (a) => !!a && a.status !== "missing" && (a.kind === "image" || a.kind === "video" || a.ext === ".psd");
 
 function fmtT(t, fps){
@@ -102,6 +104,9 @@ export function flash(text, ms = 2400){
 
 export function createCompare(host){
   injectStyles();
+  // Strings by key (labels.js, compare.*): host.t(key, vars) answers them, or English (Sight passes none). Read at call time.
+  const { t: T } = makeLabels((key, vars) => host.t?.(key, vars));
+  const ea = (key, vars) => esc(T(key, vars)); // (an attribute / HTML text)
   let P = { layout: "stack", swipe: true, blend: "over", dir: "x", loop: true, thru: false };
   try { P = { ...P, ...(JSON.parse(localStorage.getItem(PREF_KEY)) || {}) }; } catch {}
   {
@@ -144,35 +149,35 @@ export function createCompare(host){
     // The right end of the bar is the lightbox's (notes, eye, compare, annotate, mirror, guides, close), so every viewer looks alike.
     el.innerHTML = `
       <div class="cmp-bar">
-        <b>Compare</b>
-        <div class="cmp-seg" data-g="layout">${LAYOUTS.map(([k, n], i) => `<button type="button" data-v="${k}" title="${n} (${i + 1})">${n}</button>`).join("")}</div>
-        <button type="button" class="cmp-b" data-a="swipe" title="Swipe — cut the stack with split lines, one region per layer; off: the layers lie whole, the first chip on top (S)">Swipe</button>
-        <button type="button" class="cmp-b" data-a="dir" title="Split direction (V)"></button>
-        <button type="button" class="cmp-b" data-a="thru" title="See-through — a layer's alpha and the space past its picture show the layers below, and a clip past its end disappears; off: every layer covers the ones below it whole (T)">See-through</button>
-        <div class="cmp-seg" data-g="blend"><button type="button" data-v="over" title="Layers as they are, the first chip on top (D toggles)">Over</button><button type="button" data-v="difference" title="Difference — each layer against all the layers below it: the difference of the whole visible stack (hide a layer to take it out) — equal pixels go black (D)">Difference</button></div>
+        <b>${ea("compare.title")}</b>
+        <div class="cmp-seg" data-g="layout">${LAYOUTS.map(([k, n]) => `<button type="button" data-v="${k}" title="${ea(n + ".title")}">${ea(n)}</button>`).join("")}</div>
+        <button type="button" class="cmp-b" data-a="swipe" title="${ea("compare.swipe.title")}">${ea("compare.swipe")}</button>
+        <button type="button" class="cmp-b" data-a="dir" title="${ea("compare.dir.title")}"></button>
+        <button type="button" class="cmp-b" data-a="thru" title="${ea("compare.thru.title")}">${ea("compare.thru")}</button>
+        <div class="cmp-seg" data-g="blend"><button type="button" data-v="over" title="${ea("compare.blend.over.title")}">${ea("compare.blend.over")}</button><button type="button" data-v="difference" title="${ea("compare.blend.difference.title")}">${ea("compare.blend.difference")}</button></div>
         <span class="cmp-hint"></span>
-        <button class="btn ghost cmp-helpb" data-a="help" type="button" style="width:40px;padding:0" title="Controls and shortcuts (?)" aria-label="Controls and shortcuts">?</button>
+        <button class="btn ghost cmp-helpb" data-a="help" type="button" style="width:40px;padding:0" title="${ea("compare.helpBtn.title")}" aria-label="${ea("compare.helpBtn.aria")}">?</button>
         <div class="vmodes cmp-modes" hidden></div>
-        <button class="btn ghost an-btn cmp-notesb" type="button" style="width:40px;padding:0" title="Notes — read them, click a picture to go there (C)" aria-label="Notes" hidden><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5"/></svg><span class="an-badge" hidden></span></button>
-        <button class="btn ghost cmp-eyeb" type="button" style="width:40px;padding:0" aria-label="Show / hide drawings" hidden></button>
-        <button class="btn ghost cmp-lbtn on" data-a="close" type="button" style="width:40px;padding:0" title="Close the comparison (K)" aria-label="Close the comparison" aria-pressed="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="3" y="5" width="11" height="14" rx="1.5"/><path d="M14 8h5.5A1.5 1.5 0 0 1 21 9.5v8a1.5 1.5 0 0 1-1.5 1.5H14"/><path d="M14 3v18" stroke-dasharray="2 2"/></svg></button>
-        <button class="btn ghost an-btn cmp-annb" data-a="annot" type="button" style="width:40px;padding:0" title="Draw &amp; write notes on the selected layer (A) — notes go to its file and remember this comparison. Right-click or long-press: reset every tool's settings" aria-label="Annotate"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20l1-4.5L16 4.5a2.1 2.1 0 0 1 3 3L8 18.5z"/><path d="M14 20h6"/></svg></button>
-        <button class="btn ghost" id="mirBtn" type="button" style="width:40px;padding:0" title="Mirror the selected layer (Shift+M)" aria-label="Mirror"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18"/><path d="M8 7 3 17h5z"/><path d="M16 7l5 10h-5z"/></svg></button>
-        <button class="btn ghost" id="mirVBtn" type="button" style="width:40px;padding:0" title="Flip the selected layer upside down (Shift+V)" aria-label="Flip upside down"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h18"/><path d="M7 8 17 3v5z"/><path d="M7 16l10 5v-5z"/></svg></button>
+        <button class="btn ghost an-btn cmp-notesb" type="button" style="width:40px;padding:0" title="${ea("compare.notes.title")}" aria-label="${ea("compare.notes.aria")}" hidden><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5"/></svg><span class="an-badge" hidden></span></button>
+        <button class="btn ghost cmp-eyeb" type="button" style="width:40px;padding:0" aria-label="${ea("compare.eye.aria")}" hidden></button>
+        <button class="btn ghost cmp-lbtn on" data-a="close" type="button" style="width:40px;padding:0" title="${ea("compare.leave.title")}" aria-label="${ea("compare.leave.aria")}" aria-pressed="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="3" y="5" width="11" height="14" rx="1.5"/><path d="M14 8h5.5A1.5 1.5 0 0 1 21 9.5v8a1.5 1.5 0 0 1-1.5 1.5H14"/><path d="M14 3v18" stroke-dasharray="2 2"/></svg></button>
+        <button class="btn ghost an-btn cmp-annb" data-a="annot" type="button" style="width:40px;padding:0" title="${ea("compare.annot.title")}" aria-label="${ea("compare.annot.aria")}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20l1-4.5L16 4.5a2.1 2.1 0 0 1 3 3L8 18.5z"/><path d="M14 20h6"/></svg></button>
+        <button class="btn ghost" id="mirBtn" type="button" style="width:40px;padding:0" title="${ea("compare.mirror.title")}" aria-label="${ea("compare.mirror.aria")}"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18"/><path d="M8 7 3 17h5z"/><path d="M16 7l5 10h-5z"/></svg></button>
+        <button class="btn ghost" id="mirVBtn" type="button" style="width:40px;padding:0" title="${ea("compare.flipV.title")}" aria-label="${ea("compare.flipV.aria")}"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h18"/><path d="M7 8 17 3v5z"/><path d="M7 16l10 5v-5z"/></svg></button>
         <span class="gd-anchor">
-          <button class="btn ghost" id="guidesBtn" type="button" style="width:40px;padding:0" title="Guides — grid rulers, or 1-, 2- or 3-point perspective" aria-label="Guides" aria-haspopup="menu" aria-expanded="false" aria-controls="guidesPop"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 3v18M3 4h18"/><path d="M4 8h2.2M4 12h2.2M4 16h2.2M8 4v2.2M12 4v2.2M16 4v2.2M20 4v2.2"/><path d="M12 8v12M8 14h12" stroke-dasharray="1.6 2.2"/></svg></button>
+          <button class="btn ghost" id="guidesBtn" type="button" style="width:40px;padding:0" title="${ea("compare.guides.title")}" aria-label="${ea("compare.guides.aria")}" aria-haspopup="menu" aria-expanded="false" aria-controls="guidesPop"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 3v18M3 4h18"/><path d="M4 8h2.2M4 12h2.2M4 16h2.2M8 4v2.2M12 4v2.2M16 4v2.2M20 4v2.2"/><path d="M12 8v12M8 14h12" stroke-dasharray="1.6 2.2"/></svg></button>
           <div class="top-pop gd-pop" id="guidesPop" hidden role="menu"></div>
         </span>
-        <button class="btn ghost" data-a="close" type="button" style="width:40px;padding:0" title="Close (Esc)" aria-label="Close">✕</button>
+        <button class="btn ghost" data-a="close" type="button" style="width:40px;padding:0" title="${ea("compare.close.title")}" aria-label="${ea("compare.close.aria")}">✕</button>
       </div>
       <div class="cmp-stage"></div>
       <div class="cmp-foot">
         <div class="cmp-tl" hidden>
-          <button type="button" class="cmp-b" data-a="start" title="To start (Home)">⏮</button>
-          <button type="button" class="cmp-b" data-a="prev" title="Previous frame (,)">‹</button>
-          <button type="button" class="cmp-b cmp-play" data-a="play" title="Play / pause (Space)">▶</button>
-          <button type="button" class="cmp-b" data-a="next" title="Next frame (.)">›</button>
-          <button type="button" class="cmp-b" data-a="loop" title="Loop (L — while annotating, L is the Lasso)">⟲</button>
+          <button type="button" class="cmp-b" data-a="start" title="${ea("compare.tl.start")}">⏮</button>
+          <button type="button" class="cmp-b" data-a="prev" title="${ea("compare.tl.prev")}">‹</button>
+          <button type="button" class="cmp-b cmp-play" data-a="play" title="${ea("compare.tl.play")}">▶</button>
+          <button type="button" class="cmp-b" data-a="next" title="${ea("compare.tl.next")}">›</button>
+          <button type="button" class="cmp-b" data-a="loop" title="${ea("compare.tl.loop")}">⟲</button>
           <span class="cmp-time"></span>
           <div class="cmp-track"><div class="cmp-spans"></div><i class="cmp-head"></i></div>
         </div>
@@ -180,7 +185,11 @@ export function createCompare(host){
       </div>
       <div class="cmp-menu" hidden></div>
       <div class="cmp-toast"></div>`;
-    document.body.appendChild(el);
+    // host.container (an element): the compare fills it (position: absolute; inset: 0), so the host keeps its own top
+    // bar around it; without one it is the fixed overlay over the whole window (Sight).
+    const mount = host.container || document.body;
+    if (host.container) el.classList.add("cmp-in");
+    mount.appendChild(el);
     window.sightTrackBarH?.(el, el.querySelector(".cmp-bar")); // (--bar-h: the annotate toolbar sits under the zoomed bar)
     C = {
       el, stage: el.querySelector(".cmp-stage"), layers: [], sel: null, sound: null, splits: [],
@@ -218,6 +227,7 @@ export function createCompare(host){
     // The panel opening / closing (annotating) or anything else that resizes the stage re-places the media.
     C.ro = new ResizeObserver(() => place());
     C.ro.observe(C.stage);
+    if (mount !== document.body) C.ro.observe(mount); // (a host's container resized: the stage follows it)
     return true;
   }
   function close(){
@@ -502,7 +512,7 @@ export function createCompare(host){
     // (prefixed: a bare "row" is the sidebar's menu-row class, whose fixed height flattened the Row layout to nothing)
     st.className = "cmp-stage lay-" + P.layout + curs.map((c) => " " + c).join(""); // (cursors.js keeps its classes)
     setCursor(st, "base", vids().length ? null : "grab"); // pictures only: a left drag pans
-    C.el.querySelector(".cmp-hint").textContent = HELP_HINT;
+    C.el.querySelector(".cmp-hint").textContent = T("compare.hint");
     host.paintModes?.(C.el.querySelector(".cmp-modes"), C.layers.map((l) => l.a)); // (One / Sequence / Compare)
     setCursor(st, "hover", null); // (the splits are rebuilt: the next pointer move finds one again)
     const name = (l) => `<i style="background:${l.color}"></i>${esc(l.a.name)}`;
@@ -1109,7 +1119,7 @@ export function createCompare(host){
     th.setAttribute("aria-pressed", P.thru ? "true" : "false");
     const dir = el.querySelector("[data-a=dir]");
     dir.hidden = !swiping();
-    dir.textContent = P.dir === "x" ? "⇹ Side by side" : "⇳ Top / bottom";
+    dir.textContent = T(P.dir === "x" ? "compare.dir.x" : "compare.dir.y");
     paintMirBtns();
   }
   function paintLayers(){
@@ -1117,15 +1127,15 @@ export function createCompare(host){
     const more = C.candidates.filter((a) => !C.layers.some((l) => l.id === a.id));
     box.innerHTML = C.layers.map((l) => {
       const v = isVideo(l.a);
-      return `<div class="cmp-chip${l.id === C.sel ? " sel" : ""}${l.vis ? "" : " off"}" data-id="${l.id}" draggable="true" title="${esc(l.a.path || l.a.name)} — click shows / hides (H) · Ctrl+click solos this layer (again: all) · middle-click removes · drag to reorder">
+      return `<div class="cmp-chip${l.id === C.sel ? " sel" : ""}${l.vis ? "" : " off"}" data-id="${l.id}" draggable="true" title="${ea("compare.chip.title", { name: l.a.path || l.a.name })}">
         <i class="cmp-dot" style="background:${l.color}"></i>
         <span class="cmp-nm">${esc(l.a.name)}</span>
-        ${v ? `<span class="cmp-off" title="Where this clip's first frame sits on the timeline — drag sideways to slide it (Shift slower), click to type · [ ] (Shift ×10)"><em data-a="ov">${l.start > 0 ? "+" : ""}${l.start}f</em></span>
-          <button type="button" data-a="snd" class="${C.sound === l.id ? "on" : ""}" title="${C.sound === l.id ? "Sound from this clip" : "Play this clip's sound"}">${C.sound === l.id ? "🔊" : "🔈"}</button>` : ""}
-        <button type="button" data-a="lb" title="Open in the viewer">⤢</button>
-        <button type="button" data-a="rm" title="Remove from compare">×</button>
+        ${v ? `<span class="cmp-off" title="${ea("compare.chip.offset")}"><em data-a="ov">${l.start > 0 ? "+" : ""}${l.start}f</em></span>
+          <button type="button" data-a="snd" class="${C.sound === l.id ? "on" : ""}" title="${ea(C.sound === l.id ? "compare.chip.soundOn" : "compare.chip.soundOff")}">${C.sound === l.id ? "🔊" : "🔈"}</button>` : ""}
+        <button type="button" data-a="lb" title="${ea("compare.chip.open")}">⤢</button>
+        <button type="button" data-a="rm" title="${ea("compare.chip.remove")}">×</button>
       </div>`;
-    }).join("") + (more.length ? `<button type="button" class="cmp-b cmp-addb" data-a="add" title="Add another version">+ Add</button>` : "");
+    }).join("") + (more.length ? `<button type="button" class="cmp-b cmp-addb" data-a="add" title="${ea("compare.add.title")}">${ea("compare.add")}</button>` : "");
   }
   // Green on a lane: cacheBarHtml (video-cache-bar.js), the same painter as the lightbox.
   // The faint colour is only where the clip sits. Bytes map like the playhead (size · t / duration).
@@ -1157,12 +1167,12 @@ export function createCompare(host){
         if (l.dur > 0 && m.t > l.dur + 1e-3) continue;
         const x = (l.start / C.fps + m.t - lo) / span * 100;
         if (x < -0.01 || x > 100.01) continue;
-        mks += `<i class="cmp-mk${m.note ? " note" : ""}" data-id="${l.id}" data-t="${m.t}" style="left:${x.toFixed(4)}%;--mk:${l.color}" title="${esc(l.a.name)} — ${m.note ? "note" : "drawing"} at ${fmtT(m.t, C.fps)}"></i>`;
+        mks += `<i class="cmp-mk${m.note ? " note" : ""}" data-id="${l.id}" data-t="${m.t}" style="left:${x.toFixed(4)}%;--mk:${l.color}" title="${ea(m.note ? "compare.mark.note" : "compare.mark.drawing", { name: l.a.name, time: fmtT(m.t, C.fps) })}"></i>`;
       }
     }
     C.el.querySelector(".cmp-spans").innerHTML = shown.map((l) => {
       const a = (l.start / C.fps - lo) / span * 100, w = (l.dur || 0) / span * 100;
-      return `<span class="cmp-lane" data-id="${l.id}" style="left:${a}%;width:${Math.max(0, w)}%" title="${esc(l.a.name)} — green is the part in RAM"><i style="background:${l.color}"></i><span class="cmp-caches"></span></span>`;
+      return `<span class="cmp-lane" data-id="${l.id}" style="left:${a}%;width:${Math.max(0, w)}%" title="${ea("compare.lane", { name: l.a.name })}"><i style="background:${l.color}"></i><span class="cmp-caches"></span></span>`;
     }).join("") + mks; // (marks after the lanes: the lanes' nth-child rows count from the first child)
     C.el.querySelector("[data-a=loop]").classList.toggle("on", P.loop);
     paintCmpCaches();
@@ -1311,7 +1321,7 @@ export function createCompare(host){
     const head = C.el.querySelector(".cmp-head");
     if (head) head.style.left = ((C.T - lo) / span * 100) + "%";
     const t = C.el.querySelector(".cmp-time");
-    if (t) t.textContent = `${fmtT(C.T, C.fps)}  ·  f ${Math.round(C.T * C.fps)}${C.wait ? "  ·  loading" : ""}`;
+    if (t) t.textContent = T(C.wait ? "compare.timeLoading" : "compare.time", { time: fmtT(C.T, C.fps), frame: Math.round(C.T * C.fps) });
     host.onTime?.();
     paintDraws();
     if (fast) return;
@@ -1331,7 +1341,7 @@ export function createCompare(host){
   const layer = (id) => C.layers.find((l) => l.id === id);
   function shift(id, n){
     const l = layer(id);
-    if (!l || !isVideo(l.a)){ toast("Offsets are for video layers"); return; }
+    if (!l || !isVideo(l.a)){ toast(T("compare.msg.offsetsVideo")); return; }
     l.start += n;
     C.syncNow = true;
     paintLayers(); paintTimeline();
@@ -1339,7 +1349,7 @@ export function createCompare(host){
   function toggleVis(id){
     const l = layer(id);
     if (!l) return;
-    if (l.vis && visible().length === 1){ toast("At least one layer stays visible"); return; }
+    if (l.vis && visible().length === 1){ toast(T("compare.msg.oneVisible")); return; }
     l.vis = !l.vis;
     if (l.vis) l._catch = true; // it was not seeking while hidden: land on the clock once
     if (l.vis && C.scrub) armScrubs(); // shown mid-drag: its proxy follows the pointer too
@@ -1462,8 +1472,16 @@ export function createCompare(host){
     if (!more.length){ menu.hidden = true; return; }
     menu.innerHTML = more.map((a) => `<button type="button" data-id="${a.id}">${esc(a.name)}</button>`).join("");
     const r = btn.getBoundingClientRect();
-    menu.style.left = r.left + "px";
-    menu.style.bottom = (innerHeight - r.top + 6) + "px";
+    if (C.el.classList.contains("cmp-in")){
+      // In a host's container: placed inside the overlay (padding box), no taller than the room above the button.
+      const E = C.el.getBoundingClientRect();
+      menu.style.left = (r.left - E.left - C.el.clientLeft) + "px";
+      menu.style.bottom = (E.top + C.el.clientTop + C.el.clientHeight - r.top + 6) + "px";
+      menu.style.maxHeight = Math.max(80, r.top - E.top - 12) + "px";
+    } else {
+      menu.style.left = r.left + "px";
+      menu.style.bottom = (innerHeight - r.top + 6) + "px";
+    }
     menu.hidden = false;
   }
 
@@ -2004,9 +2022,9 @@ export function createCompare(host){
       ["Shift+BracketLeft", () => shift(C.sel, -10)], ["Shift+BracketRight", () => shift(C.sel, 10)],
       ["ArrowUp", () => selectStep(-1)], ["ArrowDown", () => selectStep(1)],
       ...LAYOUTS.map(([k, , combo]) => [combo, () => setPref("layout", k)]),
-      ["KeyD", () => { if (stacked()) setPref("blend", P.blend === "difference" ? "over" : "difference"); else toast("Over / Difference are Stack options (1)"); }],
-      ["KeyS", () => { if (stacked()) setPref("swipe", !P.swipe); else toast("Swipe is a Stack option (1)"); }],
-      ["KeyT", () => { if (stacked()) setPref("thru", !P.thru); else toast("See-through is a Stack option (1)"); }],
+      ["KeyD", () => { if (stacked()) setPref("blend", P.blend === "difference" ? "over" : "difference"); else toast(T("compare.msg.blendStack")); }],
+      ["KeyS", () => { if (stacked()) setPref("swipe", !P.swipe); else toast(T("compare.msg.swipeStack")); }],
+      ["KeyT", () => { if (stacked()) setPref("thru", !P.thru); else toast(T("compare.msg.thruStack")); }],
       ["KeyV", () => { if (swiping()) setPref("dir", P.dir === "x" ? "y" : "x"); }],
       ["KeyF", () => fit()], ["Digit0", () => actual()],
       ["KeyH", () => toggleVis(C.sel)],
@@ -2147,55 +2165,56 @@ export function createCompare(host){
   // and touch controls; with pictures only (no video) a left drag pans and the video rows are left out.
   function helpGroups(){
     const vid = !!C && vids().length > 0;
+    const k = (key) => T("compare.help.key." + key), h = (key) => T("compare.help." + key);
     return [
-      { group: "Layout", rows: [
-        ...LAYOUTS.map(([, n, combo]) => [[combo.replace("Digit", "")], n]),
-        [["S"], "Swipe on / off (Stack): split lines cut the stack, one region per layer"],
-        [["V"], "Split direction: side by side / top and bottom (Swipe)"],
-        [["D"], "Over / Difference (Stack): equal pixels go black"],
-        [["T"], "See-through (Stack): alpha and the space past a picture show the layers below"],
+      { group: h("group.layout"), rows: [
+        ...LAYOUTS.map(([, n, combo]) => [[combo.replace("Digit", "")], T(n)]),
+        [["S"], h("swipe")],
+        [["V"], h("dir")],
+        [["D"], h("blend")],
+        [["T"], h("thru")],
       ] },
-      { group: "Layers", rows: [
-        [["↑", "↓"], "Select the previous / next layer"],
-        [["H"], "Hide / show the selected layer"],
-        [["Click a chip"], "Hide / show that layer (while annotating: pick it to annotate)"],
-        [["Ctrl+click a chip"], "Solo that layer (again: every layer)"],
-        [["Middle-click a chip", "×"], "Remove the layer"],
-        [["Drag a chip"], "Reorder the layers (touch: hold, then drag)"],
-        [["⤢"], "Open the file in the viewer (the set is kept)"],
-        [["+ Add"], "Bring in another version"],
+      { group: h("group.layers"), rows: [
+        [["↑", "↓"], h("selStep")],
+        [["H"], h("hideSel")],
+        [[k("clickChip")], h("clickChip")],
+        [[k("ctrlClickChip")], h("solo")],
+        [[k("middleClickChip"), "×"], h("remove")],
+        [[k("dragChip")], h("reorder")],
+        [["⤢"], h("open")],
+        [[T("compare.add")], h("add")],
       ] },
-      { group: "View", rows: [
-        [["Wheel", "Right-drag"], "Zoom around the cursor"],
-        [vid ? ["Middle-drag", "Alt+drag"] : ["Drag", "Middle-drag"], "Pan"],
-        [["Double-click", "F"], "Fit"],
-        [["0"], "First visible layer at 100 %"],
-        [["Shift+M"], "Mirror the selected layer — the mirror button"],
-        [["Shift+V"], "Flip the selected layer upside down — the flip button"],
-        [["Guides"], "Grid rulers, or perspective with 1, 2 or 3 vanishing points — the guides button"],
-        [["Drag a split line"], "Move that split (Swipe)"],
-        [["Shift (held)"], "Slower drags: scrub, zoom, pan, a split, a clip's offset"],
-        [["Pinch"], "Touch: zoom and pan with two fingers"],
+      { group: h("group.view"), rows: [
+        [[k("wheel"), k("rightDrag")], h("zoom")],
+        [vid ? [k("middleDrag"), k("altDrag")] : [k("drag"), k("middleDrag")], h("pan")],
+        [[k("doubleClick"), "F"], h("fit")],
+        [["0"], h("actual")],
+        [["Shift+M"], h("mirror")],
+        [["Shift+V"], h("flipV")],
+        [[k("guides")], h("guides")],
+        [[k("dragSplit")], h("split")],
+        [[k("shiftHeld")], h("slow")],
+        [[k("pinch")], h("pinch")],
       ] },
-      ...(vid ? [{ group: "Video", rows: [
-        [["Space", "Click"], "Play / pause every clip in sync (touch: tap)"],
-        [["Drag"], "Scrub every clip (the view's width is the whole timeline; touch: one finger)"],
-        [["Ctrl (held)"], "While scrubbing (the picture or the timeline): snap to the nearest drawing or note frame"],
-        [[",", "."], "Previous / next frame (also ← / →)"],
-        [["Shift+,", "Shift+."], "10 frames back / on (also Shift+← / Shift+→)"],
-        [["Home", "End"], "Start / end of the timeline"],
-        [["L"], "Loop on / off"],
-        [["[", "]"], "Shift the selected clip's first frame 1 frame (Shift: 10)"],
-        [["Drag the offset"], "Slide a clip frame by frame on its chip (click it to type a number)"],
-        [["Click a tick"], "Go to a frame with a drawing / note on the timeline"],
+      ...(vid ? [{ group: h("group.video"), rows: [
+        [["Space", k("click")], h("play")],
+        [[k("drag")], h("scrub")],
+        [[k("ctrlHeld")], h("snap")],
+        [[",", "."], h("step")],
+        [["Shift+,", "Shift+."], h("step10")],
+        [["Home", "End"], h("ends")],
+        [["L"], h("loop")],
+        [["[", "]"], h("offset")],
+        [[k("dragOffset")], h("dragOffset")],
+        [[k("clickTick")], h("tick")],
       ] }] : []),
-      { group: "General", rows: [
-        [["?"], "Show / hide this list"],
-        [["A"], "Annotate the selected layer (its own ? lists the drawing keys)"],
-        [["C"], "Notes of the selected layer"],
-        [["Shift+H"], "Hide / show the drawings and the guides — the eye button"],
-        [["Esc", "K"], "Close the comparison"],
-        [["Ctrl+K"], "Command palette"],
+      { group: h("group.gen"), rows: [
+        [["?"], h("toggle")],
+        [["A"], h("annotate")],
+        [["C"], h("notes")],
+        [["Shift+H"], h("eye")],
+        [["Esc", "K"], h("close")],
+        [["Ctrl+K"], h("palette")],
       ] },
     ];
   }
@@ -2213,6 +2232,8 @@ function injectStyles(){
   st.textContent = `
 .cmp { position: fixed; inset: 0; z-index: 60; display: flex; flex-direction: column; background: #050506; color: var(--fg); opacity: 0; transition: opacity 140ms ease; font-size: 12px; }
 .cmp.on { opacity: 1; }
+/* host.container: the compare fills the host's element (its top bar stays the host's) */
+.cmp.cmp-in { position: absolute; inset: 0; }
 .cmp-bar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--border); background: var(--surface, #1b1c20); flex: none; flex-wrap: wrap; }
 /* (a narrow compare — beside the library — wraps its bar instead of squeezing the buttons' labels; --bar-h follows) */
 .cmp-bar > * { flex-shrink: 0; }
@@ -2303,6 +2324,8 @@ function injectStyles(){
 .cmp-menu button:hover { background: var(--surface-2); }
 .cmp-toast { position: fixed; left: 50%; bottom: 120px; transform: translateX(-50%); z-index: 62; padding: 7px 14px; border-radius: 999px; background: rgb(10 10 11 / .85); border: 1px solid var(--border); pointer-events: none; opacity: 0; transition: opacity 160ms ease; }
 .cmp-toast.on { opacity: 1; }
+/* host.container: the menu and the compare's toast inside it (Sight: fixed on the window, also beside the library) */
+.cmp-in > .cmp-menu, .cmp-in > .cmp-toast { position: absolute; }
 `;
   document.head.appendChild(st);
 }

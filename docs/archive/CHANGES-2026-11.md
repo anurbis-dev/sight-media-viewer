@@ -2,6 +2,69 @@
 
 Older entries moved out of RECENT.md; newest first. Append-only history.
 
+## 0.147.0 — 2026-11-30 — Tracker records open from the cache at once; notes locked until the tracker confirms
+- **What:** opening a ShotGrid / Coreline Version that was opened before no longer waits on the site behind a misleading
+  "Downloading …". The cached copy opens at once and the page says "Syncing <name> with ShotGrid…". While the site is
+  asked whether the Version still exists and is the same upload, that file's notes panel is locked: it is covered,
+  only its close button works, and drawing cannot be turned on. Then:
+  - unchanged: the panel unlocks;
+  - a newer upload: the copy on screen is closed, the new one downloads and reopens;
+  - deleted on the tracker: the panel asks *Delete local copy* (file, upload mark, library entry and link go) or
+    *Keep, unlinked* (the link goes, the file stays);
+  - the site cannot be reached: the panel stays locked with *Try again*.
+
+  A record never opened says "Syncing with ShotGrid and downloading …" (it really downloads).
+- **Where:**
+  - `app/server.py` `trk_open` (`?check=1` → `{stale}`, `fresh`, `gone`), new `trk_local` / `trk_forget` and the
+    routes `POST /api/trackers/{ref}/local/{id}` and `/forget/{id}`.
+  - `app/trackers.py`: `TrackerError(gone=)`, `newest_marked`, `replace_retry`.
+  - `app/shotgrid.py` / `app/coreline.py`: `fetch_media(check_only)`, a 404 on the record lookup → `gone`,
+    `cached_media`, `forget_media`.
+  - `app/library.py` `drop_entries` (factored out of `purge_missing`).
+  - `tracker-source.js` `open1(a, check)`, `local1`, `forget1`, `unlink1`, `drop`.
+  - `index.html` `openTrkItem` (rewritten), `trkGone`.
+  - `annotate.js` `lock(assetId, text, actions)`: `LOCKS`, `setLock`, `paintLock`, `.an-lock` CSS; `toggle` and
+    `setAsset` refuse drawing on a locked file.
+  - Tests: `tests/sg_local_e2e.cjs` (new), `test_shotgrid.py`, and `/__fake/del` in the fake site.
+  - Docs: MANUAL, ARCHITECTURE, SHOTGRID.
+- **Notes:**
+  - The lock is per file id (a Map) and lives in the lightbox annotator only. It lifts when the check completes,
+    even if the user has left the project meanwhile. It is kept on an error or a question.
+  - The question can be closed; C / the notes button bring it back. The record leaves the grid only once the
+    question is answered.
+  - The check (`?check=1`) exists because Windows cannot replace a file the server is still streaming. The page
+    closes the copy before the real download, and `replace_retry` covers the last range response.
+  - **Not done (owner to decide):**
+    - (Superseded by 0.148.0: a 404 is now confirmed with `options[return_only]=retired`.)
+    - A copy kept with *Keep, unlinked* stays in the hidden, evictable media cache. *Clear cache* or eviction can
+      remove it.
+    - `/api/file` has `max-age=60`, so a same-path re-download may show cached old bytes for up to a minute.
+    - (Wrong, corrected in 0.148.0: the phone already opened a kept copy without downloading.)
+  - **Review (fresh agent):**
+    - It found six confirmed bugs, all fixed:
+      1. replacing a shown file on Windows;
+      2. a delete/keep question that could be lost;
+      3. drawing could stay on when returning to a locked file;
+      4. there was only one lock slot;
+      5. leaving the project mid-sync lifted the lock;
+      6. the question panel could not be closed.
+    - Of its "plausible" items, these were also fixed: a stem holding `__v<id>.` matched the wrong file; a file
+      vanishing between glob and stat; orphaned link rows on forget.
+    - The same reviewer confirmed every fix.
+  - Windows-only test failures that were already there: `test_coreline ConfigTest.test_store` (chmod 0o600) and
+    `test_trackers test_js_settings_form` (console encoding).
+
+## 0.146.2 — 2026-11-30 — Coreline gets Sight's review code when master changes
+- **What:** a push to master that touches files Coreline copies (`app/static/**/*.js`, `app/static/vendor/**`, `tests/fixtures/merge_cases.json`) now sends Coreline a `sight-updated` repository_dispatch.
+  - Coreline's `sync-sight.yml` then copies the files, runs Coreline's CI and merges the new pin when it is green.
+  - Coreline no longer syncs on a schedule; the owner wants a sync only when master changes.
+- **Where:** `.github/workflows/notify-coreline.yml` (new); `docs/PLAN-coreline.md` R6.
+- **Notes:**
+  - Needs the repository secret `CORELINE_DISPATCH_TOKEN`: a fine-grained token for `anurbis-dev/Coreline` with "Contents: Read and write". It expires, so note its expiry date.
+  - Without the secret the job only warns, and Coreline syncs only when someone starts its workflow by hand.
+  - A failed notification is not retried; start Coreline's "Sync Sight" workflow by hand.
+- **Review:** a fresh reviewer found no workflow bugs (path filters, JSON, token scope, a missing secret, push triggers). It flagged a stale "every 3 hours" line in PLAN-coreline and the missing RECENT / version bump; both are fixed here.
+
 ## 0.146.1 — 2026-11-30 — R0c: the 3D viewer is a module (viewers/model3d.js)
 - **What:** pure refactor, no behaviour change. The lightbox's 3D viewer (~1450 lines of index.html) moved into
   `app/static/viewers/model3d.js`, `createModel3d(host)`. It covers:

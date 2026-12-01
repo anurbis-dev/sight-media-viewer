@@ -110,6 +110,55 @@ Add new entries directly below this line.
   field search (`_trkRepaint`); (9) leftover `.trkbar` / "Fields ▾" mentions. All fixed; the same reviewer confirmed
   all nine. Known, not new: in non-fixed mode `#filterPop` (up to 640 px) is not capped to a very narrow bar.
 
+## 0.153.0 — 2026-12-01 — compare.js hostable: relative imports, labels, host.container (Coreline R5)
+- **What:** no change in Sight. compare.js (version compare) can now be vendored by Coreline under `/vendor/sight/`
+  and hosted in its screening screen: (1) its imports are relative (`./keys.js`, `./video-cache-bar.js`,
+  `./viewer-input.js`, `./cursors.js`, `./labels.js`, `./review-core.js`; key-help.js is no longer imported — its
+  `HELP_HINT` text is now `compare.hint`); (2) every string goes through `host.t(key, vars)` by a `compare.*` key of
+  labels.js (≈125 keys: bar, layouts, blends, chips, "+ Add", timeline, time readout, toasts, the "?" list incl. its
+  key-column words); (3) `host.container` (an element): the overlay mounts there as `.cmp.cmp-in` (absolute, inset 0),
+  re-placed by a ResizeObserver on it; without one, Sight's fixed overlay on body.
+- **Where:** `app/static/compare.js` (imports, `T` / `ea` in `createCompare`, `LAYOUTS` holds label keys,
+  `helpGroups()` via `k()` / `h()`, `open()` mount, `showAddMenu` branch, CSS `.cmp-in`), `app/static/labels.js`
+  (`compare.*`), `docs/ARCHITECTURE.md` ("Compare host" paragraph before Store members; `compare.*` in the key groups).
+  Tests: `tests/test_r5_compare_host.py` + `tests/r5_compare_host_e2e.cjs` + `tests/r5_compare_host.html` (served
+  under `/vendor/sight/` with `/static/` blocked; desktop + phone); `tests/test_r0e_labels.py` now checks compare.js's
+  keys too (incl. the `k("…")` / `h("…")` help keys and the layout keys built at run time).
+- **Notes:** in a container the "+ Add" menu and the compare's toast are absolute inside the overlay (the menu capped to
+  the room above its button); without one both stay `fixed` on the window — Sight's split view (`body.light-split
+  .cmp { left: … }`) relies on that (the review caught a toast that would have moved). The chip drag ghost stays fixed
+  (a container under a CSS transform would offset it). `flash()` stays Sight's (body). index.html keeps its literal
+  "Compare — controls" title; `compare.help.title` is for a host's overlay. Not yet (next block): hiding bar buttons
+  whose host hook is missing, optional `store.video` / `convertForPlayback`, an A/B flip key.
+- **Review (fresh agent):** every string, escape and key checked equal to the old output; one finding fixed — the
+  toast / menu had been made absolute for Sight too, which moved them in the split view (now container-only, with a
+  test that they stay fixed without a container). Nits fixed: test comment, host.t vars asserted, menu height in a short
+  container, an unused `C.mount`. Re-review (same agent) confirmed every fix and found nothing new. Suite: test_r0_views / test_r0e_labels / the new test pass except R0Export's PDF
+  check (known, fails on master too).
+
+## 0.152.0 — 2026-12-01 — Host hook focusNote: open the review on a note (Coreline)
+- **What:** `annotator.focusNote(id, assetId?)` → `Promise<boolean>` for a host that embeds annotate.js (Coreline's
+  "Open in review" on a mirrored note). It opens the notes panel, picks the note as a click on its card does (seek / frame
+  / 3D view / board fly-to, but it always picks and never toggles off), puts a status filter that would hide the note
+  back on All and scrolls the card into view. A reply's id picks its note, scrolls to the reply and shows its drawings.
+  Sight does not call it, so Sight sees no change.
+- **Where:** `app/static/annotate.js` (`focusNote` / `focusNow` / `focusPending` next to `goNote`; hooks at the end of
+  `load()`, `bind2d` (both paths), `bind3d`, `setAsset`, `unmount`, the export's `finally`), `docs/ARCHITECTURE.md`
+  ("Annotator store", after `host.userPanel`), `tests/r0a_host.html` (`?seed=`, `?slow=`, `?hold=`). New test:
+  `tests/test_r0h_focus.py` + `tests/r0h_focus_e2e.cjs` (desktop and a narrow touch screen, 62 checks).
+- **Notes:** before the rows arrive (no file yet, a load in flight, no viewer bound, an export gathering) the request
+  **waits** and runs once all is there. One request waits at a time; a newer call replaces it (the older resolves
+  false). `assetId` makes it wait for that file, so the host can call it before `setAsset`. It resolves false when the
+  annotator is not mounted, the kind has no review, the panel cannot show, the id is not in the loaded rows (later
+  `applyRows` rows are not waited for), another file is set first, or on unmount. A 3D model that never binds leaves
+  it waiting until the next setAsset / unmount. Opening the panel stores "panel on" as the reader's choice.
+- **Review (fresh agent):** no race in the setAsset / load / bind ordering. Fixed: a status filter could hide the
+  focused card while the call still returned true (the filter is now reset to All); the call could not say which file
+  the note is on (`assetId` added); a call made while not mounted, or on a kind with no review, waited forever (now false
+  at once); a host with no reading panel got true without a panel (now false); a call made during an export would have
+  edited the export's temporary reply set (it now waits for the export to end); a host-page comment had moved. Not
+  handled, and documented: the lock banner and the eye. The re-review (same agent) confirmed every fix and found nothing new.
+
 ## 0.152.0 — 2026-12-01 — Tracker tiles: "No preview" instead of a broken image; Force rescan on tracker rows
 - **What:** (a) a tracker record with no picture (a ShotGrid Version of a `.ma` scene: ShotGrid makes no thumbnail, its
   `image` is empty, Sight's thumb route answers 204) or whose picture failed showed the browser's broken-image icon on
@@ -396,66 +445,3 @@ Add new entries directly below this line.
   - A hand-linked original with exactly the upload's name but different bytes is still marked. This is rare, and the
     size is not known before the download.
   - An upload name with no extension is never marked, because the download adds one. This errs on the safe side.
-
-## 0.147.0 — 2026-11-30 — Tracker records open from the cache at once; notes locked until the tracker confirms
-- **What:** opening a ShotGrid / Coreline Version that was opened before no longer waits on the site behind a misleading
-  "Downloading …". The cached copy opens at once and the page says "Syncing <name> with ShotGrid…". While the site is
-  asked whether the Version still exists and is the same upload, that file's notes panel is locked: it is covered,
-  only its close button works, and drawing cannot be turned on. Then:
-  - unchanged: the panel unlocks;
-  - a newer upload: the copy on screen is closed, the new one downloads and reopens;
-  - deleted on the tracker: the panel asks *Delete local copy* (file, upload mark, library entry and link go) or
-    *Keep, unlinked* (the link goes, the file stays);
-  - the site cannot be reached: the panel stays locked with *Try again*.
-
-  A record never opened says "Syncing with ShotGrid and downloading …" (it really downloads).
-- **Where:**
-  - `app/server.py` `trk_open` (`?check=1` → `{stale}`, `fresh`, `gone`), new `trk_local` / `trk_forget` and the
-    routes `POST /api/trackers/{ref}/local/{id}` and `/forget/{id}`.
-  - `app/trackers.py`: `TrackerError(gone=)`, `newest_marked`, `replace_retry`.
-  - `app/shotgrid.py` / `app/coreline.py`: `fetch_media(check_only)`, a 404 on the record lookup → `gone`,
-    `cached_media`, `forget_media`.
-  - `app/library.py` `drop_entries` (factored out of `purge_missing`).
-  - `tracker-source.js` `open1(a, check)`, `local1`, `forget1`, `unlink1`, `drop`.
-  - `index.html` `openTrkItem` (rewritten), `trkGone`.
-  - `annotate.js` `lock(assetId, text, actions)`: `LOCKS`, `setLock`, `paintLock`, `.an-lock` CSS; `toggle` and
-    `setAsset` refuse drawing on a locked file.
-  - Tests: `tests/sg_local_e2e.cjs` (new), `test_shotgrid.py`, and `/__fake/del` in the fake site.
-  - Docs: MANUAL, ARCHITECTURE, SHOTGRID.
-- **Notes:**
-  - The lock is per file id (a Map) and lives in the lightbox annotator only. It lifts when the check completes,
-    even if the user has left the project meanwhile. It is kept on an error or a question.
-  - The question can be closed; C / the notes button bring it back. The record leaves the grid only once the
-    question is answered.
-  - The check (`?check=1`) exists because Windows cannot replace a file the server is still streaming. The page
-    closes the copy before the real download, and `replace_retry` covers the last range response.
-  - **Not done (owner to decide):**
-    - (Superseded by 0.148.0: a 404 is now confirmed with `options[return_only]=retired`.)
-    - A copy kept with *Keep, unlinked* stays in the hidden, evictable media cache. *Clear cache* or eviction can
-      remove it.
-    - `/api/file` has `max-age=60`, so a same-path re-download may show cached old bytes for up to a minute.
-    - (Wrong, corrected in 0.148.0: the phone already opened a kept copy without downloading.)
-  - **Review (fresh agent):**
-    - It found six confirmed bugs, all fixed:
-      1. replacing a shown file on Windows;
-      2. a delete/keep question that could be lost;
-      3. drawing could stay on when returning to a locked file;
-      4. there was only one lock slot;
-      5. leaving the project mid-sync lifted the lock;
-      6. the question panel could not be closed.
-    - Of its "plausible" items, these were also fixed: a stem holding `__v<id>.` matched the wrong file; a file
-      vanishing between glob and stat; orphaned link rows on forget.
-    - The same reviewer confirmed every fix.
-  - Windows-only test failures that were already there: `test_coreline ConfigTest.test_store` (chmod 0o600) and
-    `test_trackers test_js_settings_form` (console encoding).
-
-## 0.146.2 — 2026-11-30 — Coreline gets Sight's review code when master changes
-- **What:** a push to master that touches files Coreline copies (`app/static/**/*.js`, `app/static/vendor/**`, `tests/fixtures/merge_cases.json`) now sends Coreline a `sight-updated` repository_dispatch.
-  - Coreline's `sync-sight.yml` then copies the files, runs Coreline's CI and merges the new pin when it is green.
-  - Coreline no longer syncs on a schedule; the owner wants a sync only when master changes.
-- **Where:** `.github/workflows/notify-coreline.yml` (new); `docs/PLAN-coreline.md` R6.
-- **Notes:**
-  - Needs the repository secret `CORELINE_DISPATCH_TOKEN`: a fine-grained token for `anurbis-dev/Coreline` with "Contents: Read and write". It expires, so note its expiry date.
-  - Without the secret the job only warns, and Coreline syncs only when someone starts its workflow by hand.
-  - A failed notification is not retried; start Coreline's "Sync Sight" workflow by hand.
-- **Review:** a fresh reviewer found no workflow bugs (path filters, JSON, token scope, a missing secret, push triggers). It flagged a stale "every 3 hours" line in PLAN-coreline and the missing RECENT / version bump; both are fixed here.
