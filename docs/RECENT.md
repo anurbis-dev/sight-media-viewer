@@ -14,6 +14,32 @@ Entry format (heading must be exactly `## <version> — <YYYY-MM-DD> — <title>
 
 Add new entries directly below this line.
 
+## 0.157.0 — 2026-12-01 — Compare: A / B flip (X); bar buttons and store calls follow the host (Coreline R5)
+- **What:** in Sight, the compare gets an **A / B flip**: in Stack with Swipe off, `X` or the new **A / B** bar button
+  shows the layer under the top one alone (selected); again → the next, round the chips (two versions: A, B, A…).
+  Hidden with Swipe on / in Tile, Row, Column (`X` then toasts). For a host (Coreline): ✎ / ? / guides are hidden without
+  `onAnnotButton` / `showHelp` / with `guides: false` (and their "?" rows dropped); `store.convertForPlayback`,
+  `store.video.focus` / `.cache` / `.scrubUrl` are optional; `host.getSetting` (when given) reads the stored look;
+  `host.assetById` may answer a promise, `host.api` is optional.
+- **Where:** `app/static/compare.js` (`flipOn` / `flip` next to `solo`, `[data-a=flip]` in the bar + `paintBar`, `KeyX` in
+  `onKey`, hook-gated buttons in `open()` and rows in `helpGroups()`, guards in `ensureScrubs` / the playback fallback /
+  `pushFocus` / `pollCaches`, prefs via `getSetting`; CSS `.cmp-bar [hidden] { display: none !important }`),
+  `app/static/labels.js` (`compare.flip[.title]`, `compare.msg.flipStack`, `compare.help.flip`), `MANUAL.md` (Stack
+  options), `docs/ARCHITECTURE.md` (Compare host: hooks, optional store calls). Tests: `tests/r5_compare_host_e2e.cjs`
+  (+ host page `?bare=1`, `?vid=`, `?pref=`; a 4 s clip served by Sight), `tests/r0_ui_snapshot.json` regenerated (only
+  the A / B button and its "?" row are new).
+- **Notes:** flip is `solo()` of the chip after the first visible one, so it selects that layer (the annotator follows)
+  and Ctrl+click on a chip brings every layer back. While annotating, the annotator gets `X` first (delete selection),
+  so the button is the way there. Held `X` flips once (`e.repeat` ignored). Without `scrubUrl` or `convertForPlayback`
+  no scrub copies are made and a drag seeks the files themselves.
+- **Review (fresh agent):** no correctness bug (Sight's bar / rows unchanged, the `!important` hidden rule checked
+  against guides.js / annotate.js / paintModes, every bare-store path guarded, flip edge cases). Its test findings fixed:
+  the getSetting read path was untested (now `?pref=`); the "scrubbed" check passed without a scrub — the drag started
+  on the swipe split (now from ¼ width, time compared before / after); three-layer cycle added. Also fixed: a rejecting
+  async `assetById` now falls back to `api`, held X, the "?" row without `showHelp`. Left: a read-only annotator that
+  does not take X lets it flip (harmless). Re-review (same agent) confirmed every fix and found nothing new (its doc nit
+  on the "?" row fixed). Suite: test_r0_views / test_r0e_labels / test_r5_compare_host pass except R0Export's PDF check (known).
+
 ## 0.153.0 — 2026-12-01 — compare.js hostable: relative imports, labels, host.container (Coreline R5)
 - **What:** no change in Sight. compare.js (version compare) can now be vendored by Coreline under `/vendor/sight/`
   and hosted in its screening screen: (1) its imports are relative (`./keys.js`, `./video-cache-bar.js`,
@@ -420,35 +446,3 @@ Add new entries directly below this line.
   `test_r0e_labels`, `test_r0f_caps`, `test_merge_parity`; 20 tests). One earlier run of the set, before the merge,
   failed `test_r0_annotate`'s `g_pic` geometry (a brush stroke ~5 % off its golden). That test does not touch 3D, and
   run alone it passed 3 / 3 on this branch and on the base: flaky under load.
-
-## 0.146.0 — 2026-11-30 — R0f: the permissions hook (`host.can`, `refreshCaps`)
-- **What:** for Coreline's per-role review rights (ADR-0039; its GET returns `caps`), annotate.js asks an optional
-  `host.can(cap)`: `"write"` (draw, notes, replies, edit / delete, reference images, picture texts, screenshots, import,
-  carry-over, tracker sync), `"noteState"`, `"reviewState"`. No hook / any answer but `false` = allowed, so Sight (no
-  hook) is unchanged; a throw = refused. `annotator.refreshCaps()` re-reads them live; `annotator.can(cap)`.
-- **Where:** `annotate.js` (`can` / `allowed`, `commit(…, cap)` and the undo entry's `cap`, `revertDrag`, guards in
-  undo / redo, the drag / size-op / eraser ends, `toggle`, `renderPanel` / `repliesHtml` / `paintStatus`,
-  `onListClick` / `onListDblClick`, the editors, `showShot`'s plate, `renderVersions` / `carryOver`, `setStatus`,
-  `importFile`, `paintTrkBtns` / `trkSync`, `onRefDrop`, `addNote` / `addRefs` / `screenshot` / `paste` /
-  `duplicateSelection`, `setAsset`, `refreshCaps`; `.an-panel button:disabled`); `labels.js` (`msg.notAllowed`);
-  `tests/r0a_host.html?caps=1`, `tests/r0f_caps_e2e.cjs`, `tests/test_r0f_caps.py`. ARCHITECTURE "Annotator store" →
-  "Permissions (R0f)"; PLAN-coreline (R0f; the R2 note-state question answered).
-- **Notes:**
-  - Without `write` the panel is read-only (no edit / reply / delete buttons, composer hidden as drawing cannot start);
-    reading, picking a note, its frame still work. `noteState` / `reviewState` off = their buttons `disabled`.
-  - Every path refuses on its own too (a host that forgets `refreshCaps`): `commit` refuses before `mutate` and
-    returns false — callers restore their live preview before committing (finishEdit's emptied text now too), and
-    callers with follow-up state (addNote, addRefs, paste, duplicate) check the return.
-  - `refreshCaps` without `write` first blurs an open panel editor (repainting under it threw "node no longer a
-    child" — found by the new test), aborts a drag, leaves drawing, closes the attached-picture view.
-  - Import and tracker sync are gated on `write` alone (they may change note states). Previews cache and settings are
-    not gated. Queued rows are still sent (the server judges).
-- **Review:** a fresh agent found no change for Sight and no permission hole. It found: addNote ignoring a commit
-  refused mid-upload (stamped the previous undo step, lost the words); refreshCaps not repainting carry-over / import;
-  finishEdit emptying a live text before a refusable delete; paste / duplicate / addRefs leaving phantom selection /
-  clip; no `:disabled` style outside Sight; a misplaced comment; a vacuous composer check and a drag check that never
-  dragged. All fixed (tests strengthened: a refused typed note keeps its words, setAsset leaves drawing). The same
-  reviewer confirmed every fix and found nothing new (finishEdit's undo in Sight now restores the visible text —
-  better than the empty item before).
-- **Suite** (Linux, SIGHT_REQUIRE_E2E=1, psd-tools + usd-core, 16 tests): every R0 test passes, including the R0-0
-  tests (unchanged) and `test_r0f_caps` (59 checks, desktop + touch), except R0Export's PDF check (known).

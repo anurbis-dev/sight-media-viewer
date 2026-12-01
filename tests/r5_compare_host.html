@@ -5,7 +5,8 @@
      compare's container (#frame) under it; three pictures made on a canvas (data: URLs), so no media is served.
      Query: ?t=mark (host.t answers «key»; window.__t: [key, vars] asked), ?nocont=1 (no host.container: Sight's fixed overlay),
      ?bare=1 (only the required hooks: no onAnnotButton / showHelp, guides false, a store with no video / convertForPlayback).
-     window.cmp: the compare; window.__open(): opens the first two pictures (the third is a "+ Add" candidate);
+     ?vid=<url> (a video layer "v1" from that URL), ?pref=<json> (the stored look, read through host.getSetting). window.cmp: the compare; window.__open(ids?): opens ids (default the
+     first two pictures; the third is a "+ Add" candidate); settings live in memory (host.getSetting / putSetting);
      window.__log: [{m, a}] host calls. -->
 <html><head><meta charset="utf-8"><title>r5 compare host</title>
 <style>
@@ -29,6 +30,8 @@ const assets = {
   a2: { id: "a2", kind: "image", ext: ".png", name: "shot_v002.png", width: 640, height: 480, src: pic("#3c3") },
   a3: { id: "a3", kind: "image", ext: ".png", name: "shot_v003.png", width: 640, height: 480, src: pic("#33c") },
 };
+// ?vid=<url>: a video layer v1 (a clip Sight's dev server serves)
+if (q.get("vid")) assets.v1 = { id: "v1", kind: "video", ext: ".mp4", name: "clip_v001.mp4", width: 320, height: 240, duration: 4, src: q.get("vid") };
 const bare = q.get("bare") === "1";
 const store = {
   fps: async () => 25,
@@ -37,21 +40,22 @@ const store = {
 };
 if (!bare){
   store.convertForPlayback = async () => ({ ok: false });
-  store.video = { focus: async () => new Response("{}"), cache: async () => new Response("{}"), scrubUrl: (id) => "" };
+  store.video = { focus: async (b) => { rec("focus"); return new Response("{}"); }, cache: async () => { rec("cache"); return new Response("{}"); }, scrubUrl: (id) => "" };
 }
-const settings = new Map();
+const settings = new Map(q.get("pref") ? [["sight.compare", q.get("pref")]] : []);   // ?pref=<json>: the stored look
 const host = {
   store,
   mediaSrc: (a) => a.src,
   assetById: (id) => assets[id] || null,
   versionsOf: async (id) => Object.values(assets),
   putSetting: (k, v) => { rec("putSetting", [k]); settings.set(k, v); },
+  getSetting: (k) => (settings.has(k) ? settings.get(k) : null),
   ...(q.get("nocont") === "1" ? {} : { container: document.getElementById("frame") }),
   ...(q.get("t") === "mark" ? { t: (k, v) => { (window.__t = window.__t || []).push([k, v ?? null]); return "«" + k + "»"; } } : {}),
   ...(bare ? { guides: false } : { onAnnotButton: () => rec("onAnnotButton"), showHelp: () => rec("showHelp") }),
 };
 const cmp = window.cmp = createCompare(host);
-window.__open = () => cmp.open(["a1", "a2"], "a1");
+window.__open = (ids) => cmp.open(ids || ["a1", "a2"], (ids || ["a1"])[0]);
 document.addEventListener("keydown", (e) => { if (cmp.isOpen() && cmp.onKey(e)) e.preventDefault(); });
 window.__ready = true;
 </script></body></html>

@@ -108,7 +108,8 @@ export function createCompare(host){
   const { t: T } = makeLabels((key, vars) => host.t?.(key, vars));
   const ea = (key, vars) => esc(T(key, vars)); // (an attribute / HTML text)
   let P = { layout: "stack", swipe: true, blend: "over", dir: "x", loop: true, thru: false };
-  try { P = { ...P, ...(JSON.parse(localStorage.getItem(PREF_KEY)) || {}) }; } catch {}
+  // (host.getSetting(key) → string | null, as the annotator's; without it localStorage, Sight's)
+  try { P = { ...P, ...(JSON.parse(host.getSetting ? host.getSetting(PREF_KEY) : localStorage.getItem(PREF_KEY)) || {}) }; } catch {}
   {
     // (stored before 0.112: layout "swipe", no swipe key — that is Stack with Swipe on)
     const lay = P.layout === "stack" ? { layout: "stack", swipe: null } : readLayout(P.layout);
@@ -137,8 +138,9 @@ export function createCompare(host){
   async function open(ids, focusId, session){
     const assets = [];
     for (const id of ids){
-      let a = host.assetById?.(id);
-      if (!a){ try { a = await host.api(`/api/assets/${id}`); } catch { a = null; } }
+      let a = null;
+      try { a = await host.assetById?.(id); } catch { a = null; } // (a host's assetById may answer a promise)
+      if (!a && host.api){ try { a = await host.api(`/api/assets/${id}`); } catch { a = null; } }
       if (comparable(a) && !assets.some((x) => x.id === a.id)) assets.push(a);
     }
     if (assets.length < 1) return false;
@@ -153,6 +155,7 @@ export function createCompare(host){
         <div class="cmp-seg" data-g="layout">${LAYOUTS.map(([k, n]) => `<button type="button" data-v="${k}" title="${ea(n + ".title")}">${ea(n)}</button>`).join("")}</div>
         <button type="button" class="cmp-b" data-a="swipe" title="${ea("compare.swipe.title")}">${ea("compare.swipe")}</button>
         <button type="button" class="cmp-b" data-a="dir" title="${ea("compare.dir.title")}"></button>
+        <button type="button" class="cmp-b" data-a="flip" title="${ea("compare.flip.title")}" hidden>${ea("compare.flip")}</button>
         <button type="button" class="cmp-b" data-a="thru" title="${ea("compare.thru.title")}">${ea("compare.thru")}</button>
         <div class="cmp-seg" data-g="blend"><button type="button" data-v="over" title="${ea("compare.blend.over.title")}">${ea("compare.blend.over")}</button><button type="button" data-v="difference" title="${ea("compare.blend.difference.title")}">${ea("compare.blend.difference")}</button></div>
         <span class="cmp-hint"></span>
@@ -189,6 +192,10 @@ export function createCompare(host){
     // bar around it; without one it is the fixed overlay over the whole window (Sight).
     const mount = host.container || document.body;
     if (host.container) el.classList.add("cmp-in");
+    // Bar buttons a host does not back: ✎ without onAnnotButton, ? without showHelp, the guides with guides: false.
+    el.querySelector(".cmp-annb").hidden = !host.onAnnotButton;
+    el.querySelector(".cmp-helpb").hidden = !host.showHelp;
+    el.querySelector(".gd-anchor").hidden = host.guides === false;
     mount.appendChild(el);
     window.sightTrackBarH?.(el, el.querySelector(".cmp-bar")); // (--bar-h: the annotate toolbar sits under the zoomed bar)
     C = {
@@ -301,7 +308,7 @@ export function createCompare(host){
       // No picture from the file itself (a codec the browser cannot decode): play the server's copy.
       let asked = false;
       const fallback = async () => {
-        if (asked || !C) return;
+        if (asked || !C || !host.store.convertForPlayback) return; // (a store without playback copies: the file as it is)
         asked = true;
         const res = await host.store.convertForPlayback(a.id, null, () => !!C);
         if (res.ok && C) m.src = host.store.mediaUrl(a.id, { copy: true });
@@ -433,7 +440,7 @@ export function createCompare(host){
   // A short-GOP proxy per clip, asked as soon as the compare opens (the server encodes a few at once).
   // Clips under 3 s seek from their own keyframes, as in the viewer.
   function ensureScrubs(){
-    if (!C) return;
+    if (!C || !host.store.convertForPlayback || !host.store.video?.scrubUrl) return; // (no scrub copies: a drag seeks the files)
     for (const l of C.layers){
       if (!isVideo(l.a) || l.scrubAsked) continue;
       const known = l.a.duration || l.dur || 0;
@@ -1066,7 +1073,7 @@ export function createCompare(host){
   // in flight carries an older one and the server leaves these windows alone.
   function pushFocus(now){
     const v = vids().filter((l) => l.vis && l.dur > 0 && l.media.some((m) => m.tagName === "VIDEO"));
-    if (!v.length) return;
+    if (!v.length || !host.store.video?.focus) return; // (a store without RAM windows)
     const due = C.focusDirty ? 150 : C.playing ? 1000 : Infinity;
     if (now - (C.focusAt || 0) < due) return;
     C.focusAt = now;
@@ -1091,7 +1098,7 @@ export function createCompare(host){
     if (!C) return;
     const gen = C;
     const ids = vids().map((l) => l.id);
-    if (!ids.length) return;
+    if (!ids.length || !host.store.video?.cache) return;
     host.store.video.cache(ids.slice(0, 64))
       .then((r) => r.json())
       .then((j) => {
@@ -1109,6 +1116,7 @@ export function createCompare(host){
     el.querySelectorAll(".cmp-seg[data-g=blend] button").forEach((b) => b.classList.toggle("on", b.dataset.v === P.blend));
     // Swipe and Over / Difference are Stack options: hidden in Tile / Row / Column (the blend is kept for Stack).
     el.querySelector(".cmp-seg[data-g=blend]").hidden = !stacked();
+    el.querySelector("[data-a=flip]").hidden = !flipOn();
     const sw = el.querySelector("[data-a=swipe]");
     sw.hidden = !stacked();
     sw.classList.toggle("on", !!P.swipe);
@@ -1355,6 +1363,14 @@ export function createCompare(host){
     if (l.vis && C.scrub) armScrubs(); // shown mid-drag: its proxy follows the pointer too
     C.focusDirty = true;
     retune();
+  }
+  // A / B flip (X, the bar's A / B): in Stack with Swipe off, the layer after the one on top is shown alone (selected);
+  // again: the next one, round the chips. Two layers: A, B, A… A stack with every layer on starts with the second.
+  const flipOn = () => stacked() && !P.swipe && C.layers.length > 1;
+  function flip(){
+    if (!flipOn()){ if (C.layers.length > 1) toast(T("compare.msg.flipStack")); return; }
+    const i = C.layers.indexOf(frameLayer());
+    solo(C.layers[(i + 1) % C.layers.length].id);
   }
   // Ctrl+click: this layer alone, or every layer when it already is. The clicked layer ends up selected.
   function solo(id){
@@ -1631,6 +1647,7 @@ export function createCompare(host){
       else if (a === "swipe") setPref("swipe", !P.swipe);
       else if (a === "thru") setPref("thru", !P.thru);
       else if (a === "dir") setPref("dir", P.dir === "x" ? "y" : "x");
+      else if (a === "flip") flip();
     });
     el.querySelector("#mirBtn").onclick = () => toggleMir("x");
     el.querySelector("#mirVBtn").onclick = () => toggleMir("y");
@@ -2026,6 +2043,7 @@ export function createCompare(host){
       ["KeyS", () => { if (stacked()) setPref("swipe", !P.swipe); else toast(T("compare.msg.swipeStack")); }],
       ["KeyT", () => { if (stacked()) setPref("thru", !P.thru); else toast(T("compare.msg.thruStack")); }],
       ["KeyV", () => { if (swiping()) setPref("dir", P.dir === "x" ? "y" : "x"); }],
+      ["KeyX", () => { if (!e.repeat) flip(); }], // (held: one flip, not a strobe)
       ["KeyF", () => fit()], ["Digit0", () => actual()],
       ["KeyH", () => toggleVis(C.sel)],
       ["Shift+KeyM", () => toggleMir("x")], ["Shift+KeyV", () => toggleMir("y")],
@@ -2177,6 +2195,7 @@ export function createCompare(host){
       { group: h("group.layers"), rows: [
         [["↑", "↓"], h("selStep")],
         [["H"], h("hideSel")],
+        [["X"], h("flip")],
         [[k("clickChip")], h("clickChip")],
         [[k("ctrlClickChip")], h("solo")],
         [[k("middleClickChip"), "×"], h("remove")],
@@ -2191,7 +2210,7 @@ export function createCompare(host){
         [["0"], h("actual")],
         [["Shift+M"], h("mirror")],
         [["Shift+V"], h("flipV")],
-        [[k("guides")], h("guides")],
+        ...(host.guides === false ? [] : [[[k("guides")], h("guides")]]),
         [[k("dragSplit")], h("split")],
         [[k("shiftHeld")], h("slow")],
         [[k("pinch")], h("pinch")],
@@ -2209,10 +2228,8 @@ export function createCompare(host){
         [[k("clickTick")], h("tick")],
       ] }] : []),
       { group: h("group.gen"), rows: [
-        [["?"], h("toggle")],
-        [["A"], h("annotate")],
-        [["C"], h("notes")],
-        [["Shift+H"], h("eye")],
+        ...(host.showHelp ? [[["?"], h("toggle")]] : []),
+        ...(host.onAnnotButton ? [[["A"], h("annotate")], [["C"], h("notes")], [["Shift+H"], h("eye")]] : []),
         [["Esc", "K"], h("close")],
         [["Ctrl+K"], h("palette")],
       ] },
@@ -2248,6 +2265,7 @@ function injectStyles(){
 .cmp-b:hover { color: var(--fg); }
 .cmp-b.on { color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 .cmp-b[hidden], .cmp-seg[hidden] { display: none; }
+.cmp-bar [hidden] { display: none !important; } /* (a host's own .btn rules must not show a button the compare hid) */
 .cmp-stage { flex: 1; min-height: 0; position: relative; overflow: hidden; display: grid; gap: 2px; background: #000; touch-action: none; user-select: none; }
 .cmp-stage.lay-grid, .cmp-stage.lay-row, .cmp-stage.lay-col { grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); grid-template-rows: repeat(var(--rows), minmax(0, 1fr)); background: #19191c; }
 .cmp-box, .cmp-cell { position: relative; overflow: hidden; background: #000; isolation: isolate; min-width: 0; min-height: 0; }

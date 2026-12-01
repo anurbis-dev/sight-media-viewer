@@ -718,6 +718,10 @@
       see below), `V` (or the button next to Swipe) switches between side-by-side and top / bottom splits.
       Off — no split lines: every layer lies whole, the first chip on top; a press on the picture selects that
       top layer. Hide a layer (`H`) or drag the chips to see the ones under it.
+    - **A / B flip** (`X`, or the **A / B** button, shown in Stack with Swipe off): the layer under the one on top
+      is shown alone (and selected); press again for the next one — with two versions it flips A, B, A… Ctrl+click
+      a chip (solo it again) or click the hidden chips to show them again. While annotating, `X` deletes the
+      selected drawings, so use the button there. With Difference on, a layer alone is shown as it is.
     - **Over** shows the layers as they are; **Difference** (`D`) — identical pixels turn black, so any
       change stands out. Each layer is compared with all the layers below it, so the picture is the
       difference of the whole visible stack (with 5 files, of all 5); hide a layer (`H`) to take it out. With

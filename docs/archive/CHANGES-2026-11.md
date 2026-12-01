@@ -2,6 +2,38 @@
 
 Older entries moved out of RECENT.md; newest first. Append-only history.
 
+## 0.146.0 — 2026-11-30 — R0f: the permissions hook (`host.can`, `refreshCaps`)
+- **What:** for Coreline's per-role review rights (ADR-0039; its GET returns `caps`), annotate.js asks an optional
+  `host.can(cap)`: `"write"` (draw, notes, replies, edit / delete, reference images, picture texts, screenshots, import,
+  carry-over, tracker sync), `"noteState"`, `"reviewState"`. No hook / any answer but `false` = allowed, so Sight (no
+  hook) is unchanged; a throw = refused. `annotator.refreshCaps()` re-reads them live; `annotator.can(cap)`.
+- **Where:** `annotate.js` (`can` / `allowed`, `commit(…, cap)` and the undo entry's `cap`, `revertDrag`, guards in
+  undo / redo, the drag / size-op / eraser ends, `toggle`, `renderPanel` / `repliesHtml` / `paintStatus`,
+  `onListClick` / `onListDblClick`, the editors, `showShot`'s plate, `renderVersions` / `carryOver`, `setStatus`,
+  `importFile`, `paintTrkBtns` / `trkSync`, `onRefDrop`, `addNote` / `addRefs` / `screenshot` / `paste` /
+  `duplicateSelection`, `setAsset`, `refreshCaps`; `.an-panel button:disabled`); `labels.js` (`msg.notAllowed`);
+  `tests/r0a_host.html?caps=1`, `tests/r0f_caps_e2e.cjs`, `tests/test_r0f_caps.py`. ARCHITECTURE "Annotator store" →
+  "Permissions (R0f)"; PLAN-coreline (R0f; the R2 note-state question answered).
+- **Notes:**
+  - Without `write` the panel is read-only (no edit / reply / delete buttons, composer hidden as drawing cannot start);
+    reading, picking a note, its frame still work. `noteState` / `reviewState` off = their buttons `disabled`.
+  - Every path refuses on its own too (a host that forgets `refreshCaps`): `commit` refuses before `mutate` and
+    returns false — callers restore their live preview before committing (finishEdit's emptied text now too), and
+    callers with follow-up state (addNote, addRefs, paste, duplicate) check the return.
+  - `refreshCaps` without `write` first blurs an open panel editor (repainting under it threw "node no longer a
+    child" — found by the new test), aborts a drag, leaves drawing, closes the attached-picture view.
+  - Import and tracker sync are gated on `write` alone (they may change note states). Previews cache and settings are
+    not gated. Queued rows are still sent (the server judges).
+- **Review:** a fresh agent found no change for Sight and no permission hole. It found: addNote ignoring a commit
+  refused mid-upload (stamped the previous undo step, lost the words); refreshCaps not repainting carry-over / import;
+  finishEdit emptying a live text before a refusable delete; paste / duplicate / addRefs leaving phantom selection /
+  clip; no `:disabled` style outside Sight; a misplaced comment; a vacuous composer check and a drag check that never
+  dragged. All fixed (tests strengthened: a refused typed note keeps its words, setAsset leaves drawing). The same
+  reviewer confirmed every fix and found nothing new (finishEdit's undo in Sight now restores the visible text —
+  better than the empty item before).
+- **Suite** (Linux, SIGHT_REQUIRE_E2E=1, psd-tools + usd-core, 16 tests): every R0 test passes, including the R0-0
+  tests (unchanged) and `test_r0f_caps` (59 checks, desktop + touch), except R0Export's PDF check (known).
+
 ## 0.145.3 — 2026-11-30 — R0e: the labels hook (every annotator / viewer string by key)
 - **What:** pure refactor, Sight looks and reads the same. Every user-facing string of `annotate.js` and
   `app/static/viewers/` (buttons, tooltips, menus, the `?` list, badges, toasts, aria labels, placeholders, the PDF's

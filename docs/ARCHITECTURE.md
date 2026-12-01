@@ -628,7 +628,15 @@ host's overlay title; key combos like `Shift+M` stay as they are), Sight passing
   source), `putSetting(key, string)` (`sight.compare`, the look), and `assetById(id)` (or `api(path)` for
   `/api/assets/<id>`); optional: `versionsOf(id)` (the "+ Add" menu), `t`, `container`, and the hooks listed in
   compare.js's header (`onOpen` / `onView` / `onPlaced` / `onTime` / `onClose`, `onAnnotButton`, `showHelp`,
-  `openInLight`, `paintModes`, `loadTurn` / `saveTurn`, the cache and snap hooks).
+  `openInLight`, `paintModes`, `loadTurn` / `saveTurn`, the cache and snap hooks), `getSetting(key)` → string | null (the
+  look, `sight.compare`; without it localStorage, Sight's). `assetById` may answer a promise.
+- bar buttons follow the hooks: no `onAnnotButton` → no ✎ (`.cmp-annb`) and no A / C / Shift+H rows in `helpGroups()`;
+  no `showHelp` → no `?` button nor its "?" row; `guides: false` → no guides button (`.gd-anchor`) nor its "?" row (Sight binds
+  guides.js to `#guidesBtn` in `onOpen`). `.cmp-bar [hidden]` is `display: none !important`, so a host's own `.btn`
+  rules cannot show them.
+- optional store calls: `convertForPlayback` (missing: no playback copy when the browser cannot decode a file, and no
+  scrub copies), `video.scrubUrl` (missing: no scrub copies — a drag seeks the files), `video.focus` / `video.cache`
+  (missing: no RAM windows, no green on the lanes).
 - `container` (an element, read at `open`): the `.cmp` overlay is appended to it as `.cmp.cmp-in`
   (`position: absolute; inset: 0`), so the host keeps its own top bar and gives the compare a positioned box of a
   definite size; a ResizeObserver on the container (and the stage) re-places the media. Without it: the fixed overlay
