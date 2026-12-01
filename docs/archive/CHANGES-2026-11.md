@@ -2,6 +2,43 @@
 
 Older entries moved out of RECENT.md; newest first. Append-only history.
 
+## 0.145.3 — 2026-11-30 — R0e: the labels hook (every annotator / viewer string by key)
+- **What:** pure refactor, Sight looks and reads the same. Every user-facing string of `annotate.js` and
+  `app/static/viewers/` (buttons, tooltips, menus, the `?` list, badges, toasts, aria labels, placeholders, the PDF's
+  meta / exported picture names, copied text) is looked up by key in the new `app/static/labels.js` (`LABELS`: Sight's
+  English, ~590 keys). A host passes `host.t(key, vars)` (Coreline's i18n); Sight passes nothing.
+- **Where:** `labels.js` (`LABELS`, `makeLabels` → `t` / `th` / `has`, `defaultLabel`, `defaultT`); `annotate.js`
+  (`T` / `TH` / `hasLabel` / `optName` in `createAnnotator`; the TOOLS / P / HOLDS / BODIES / DASHES / PATTERN_OPTS /
+  FONTS tables now hold keys, resolved at render; `OBT()` for the module-level queue badge); `key-help.js`
+  (`closeTitle` / `closeLabel`); `caption-plate.js` (`opts.t`, own `PLATE_TEXT`); `viewers/viewer.js` (`viewerT`,
+  `escHtml`), `view2d.js`, `video-bar.js`, `video-cache.js`, `scrub-audio.js`. Tests: `tests/test_r0e_labels.py` +
+  `tests/r0e_labels_e2e.cjs`; `tests/r0a_host.html?t=mark`. ARCHITECTURE "Annotator store" → "Labels (R0e)" (rules, key groups).
+- **Notes:**
+  - Plurals: `<key>_one` / `<key>_other`, asked by the base key with `vars.count`. Strings that were glued from parts
+    are whole sentences per case now (`notes.hintVideo`, `eye.show.guides`, `views.restoreAllHidden`, …).
+  - `th`: the text is escaped, string vars go in raw (callers escape or pass `<b>…</b>`); number vars as text. A host's
+    answer must be plain text. The host is asked only for keys the table knows; non-string / throw = English.
+  - `keyTable` groups are the translated `help.group.*` texts (the `?` list merges by label + group; the video-only
+    key filter compares with `T("help.group.video")`). A host giving two groups the same text would merge them.
+  - `caption-plate.js` keeps its own English copy (`PLATE_TEXT`, a test checks it equals labels.js): review.py
+    `plate_js()` and the PWA inline it as a plain script, so it must not import labels.js.
+  - Not covered: index.html around the viewers (lightbox, the video bar's DOM), `dictation.js`, tracker adapters'
+    own messages, review-core's names on the review page / phone. The `prop.*.title` keys of numeric props are never
+    shown (numbers always show `props.numTitle`, as before).
+- **Review:** a fresh agent compared every hunk with its default and found no change in Sight. It found: a ZIP toast
+  inserting two host-translated vars unescaped (fixed: `esc`); English left in exported picture titles / ZIP file
+  names (now `report.notePic` / `report.noteShot`); the key test missing run-time keys (now listed) and the stamp
+  popover check able to pass on an empty popover (now counts its nodes). The same reviewer then checked the fixes:
+  it confirmed all four and found nothing new (it noted the run-time key list is hand-kept: a new type / font /
+  pattern needs a line there).
+- **Suite** (Linux, SIGHT_REQUIRE_E2E=1): every R0 test passes (`test_r0_lightbox` / `test_r0_3d` with psd-tools /
+  usd-core) except R0Export's PDF check (known); `test_r0a_store`, `test_r0d_narrow`, `test_r0e_labels` and the R0-0
+  text snapshot pass. Older annotation / review / tracker / cache tests: only the known failures
+  (`test_annot_tools.test_tools`, `test_review_page.test_cut_copy_paste`, `test_review_all.test_pdf_all`). The suite
+  also caught a `const esc` shadowing in video-bar's position menu (TDZ); fixed, the reviewer confirmed it.
+- **For the owner (Windows):** nothing to see; worth a glance at tooltips, the `?` list, the export menu and the
+  video bar's position menu (right-click the frame counter).
+
 ## 0.145.2 — 2026-11-30 — R0b-3: compare and sequences use the video viewer's calls
 - **What:** pure refactor, no behaviour change. Compare and the sequence make no media / video server calls of their
   own any more. They go through the store (`sight-store.js`), the same calls `viewers/video.js` / `video-cache.js` make:

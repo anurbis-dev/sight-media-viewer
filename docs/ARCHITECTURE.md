@@ -593,7 +593,7 @@ glued at run time. In HTML the annotator uses `th(key, vars)`: the text is escap
 `onion.*` (toasts), `report.*` / `text.*` (the PDF's meta, copied text), `queue.*` (the write queue's badge: the first
 annotator's labels), `plate.*` (caption-plate.js, which keeps its own English copy: it is inlined as a plain script by
 the review page and the phone app), `vbar.*` / `vpos.*` / `vcache.*` / `view.*` / `m3d.*` (the viewers: their host's
-`t`, Sight's `viewerHost` and `model3dHost` pass none). A key never changes meaning: a new text is a new key.
+`t`, Sight's `viewerHost` and `model3dHost` pass none). `compare.*`: compare.js (see Compare host below). A key never changes meaning: a new text is a new key.
 `tests/test_r0e_labels.py` checks that every key the code names exists and drives a host whose `t` answers «key».
 Not covered: what index.html draws around the viewers (the video bar's own DOM, the lightbox), `dictation.js`, the
 tracker adapters' own messages (`e.message`), RC's pattern names elsewhere (review page, phone app).
@@ -615,6 +615,29 @@ attached-picture view, and repaints the panel and buttons. `setAsset` leaves dra
 no. `annotator.can(cap)` gives the annotator's view. Rows already in the write queue are still sent (the server
 judges them). Gated on `write` alone: a `.srev` import and a tracker sync, which may also change note states. Not gated:
 the stored note previews (`store.previews.put` / `prune`, a cache) and settings. `tests/test_r0f_caps.py` (`tests/r0a_host.html?caps=1`).
+**Compare host (`createCompare(host)`, R5 of docs/PLAN-coreline.md).** compare.js is hostable like annotate.js:
+Coreline vendors it byte-exact under `/vendor/sight/` (its `tools/dev/sync-sight.mjs`) for its screening screen.
+Rules: its imports are relative (`./keys.js`, `./video-cache-bar.js`, `./viewer-input.js`, `./cursors.js`,
+`./labels.js`, `./review-core.js`; none of them imports a `/static/` path) — keep it so; every user-facing string goes
+through `host.t` by a `compare.*` key of labels.js (bar texts / tooltips / aria labels `compare.<button>[.title|.aria]`,
+layouts `compare.layout.<k>[.title]`, blends `compare.blend.*`, the timeline `compare.tl.*` / `compare.time*` /
+`compare.mark.*` / `compare.lane`, chips `compare.chip.*`, `compare.add[.title]`, toasts `compare.msg.*`, the "?" list
+`compare.help.*` — groups `compare.help.group.*`, key-column words `compare.help.key.*`, `compare.help.title` for the
+host's overlay title; key combos like `Shift+M` stay as they are), Sight passing none. Host members:
+- required: `store` (`mediaUrl`, `fps`, `loadRows` — the calls the video viewer makes), `mediaSrc(asset)` (the frame's
+  source), `putSetting(key, string)` (`sight.compare`, the look), and `assetById(id)` (or `api(path)` for
+  `/api/assets/<id>`); optional: `versionsOf(id)` (the "+ Add" menu), `t`, `container`, and the hooks listed in
+  compare.js's header (`onOpen` / `onView` / `onPlaced` / `onTime` / `onClose`, `onAnnotButton`, `showHelp`,
+  `openInLight`, `paintModes`, `loadTurn` / `saveTurn`, the cache and snap hooks).
+- `container` (an element, read at `open`): the `.cmp` overlay is appended to it as `.cmp.cmp-in`
+  (`position: absolute; inset: 0`), so the host keeps its own top bar and gives the compare a positioned box of a
+  definite size; a ResizeObserver on the container (and the stage) re-places the media. Without it: the fixed overlay
+  on `document.body` (Sight). In a container the "+ Add" menu and the compare's toast are placed inside the overlay
+  (`.cmp-in > …` absolute; without one both stay fixed on the window, as Sight's split view needs); the chip drag
+  ghost stays `position: fixed` (a container under a CSS transform would offset it). `flash()` (module-level) is
+  Sight's, always on body.
+Tests: `tests/test_r5_compare_host.py` (`tests/r5_compare_host.html` served under `/vendor/sight/`, `/static/` blocked).
+
 Store members (`?` = optional: missing hides the control and skips the feature):
 - rows: `loadRows(scope "asset"|"board", id)` → rows; `writeRow(req, extra)` → a Response-like `{ok, status}`, with
   `req` = `{op: "create", id, body}` (the full row, an upsert) | `{op: "patch", id, body}` (only `obFields`: `data`,

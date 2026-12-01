@@ -1,0 +1,57 @@
+<!doctype html>
+<!-- A host page that is not Sight for compare.js (Coreline R5, docs/PLAN-coreline.md): tests/r5_compare_host_e2e.cjs
+     serves it at /vendor/sight/__host.html, next to app/static/ copied under /vendor/sight/ (the way Coreline vendors
+     Sight), and blocks /static/ — so a single absolute import fails the page. A fake top bar (#top) and the
+     compare's container (#frame) under it; three pictures made on a canvas (data: URLs), so no media is served.
+     Query: ?t=mark (host.t answers «key»; window.__t: [key, vars] asked), ?nocont=1 (no host.container: Sight's fixed overlay),
+     ?bare=1 (only the required hooks: no onAnnotButton / showHelp, guides false, a store with no video / convertForPlayback).
+     window.cmp: the compare; window.__open(): opens the first two pictures (the third is a "+ Add" candidate);
+     window.__log: [{m, a}] host calls. -->
+<html><head><meta charset="utf-8"><title>r5 compare host</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #222; color: #ddd; font: 13px sans-serif; }
+  #top { position: absolute; left: 0; right: 0; top: 0; height: 48px; background: #335; }
+  #frame { position: absolute; left: 0; right: 0; top: 48px; bottom: 0; }
+</style></head>
+<body><div id="top">Host top bar</div><div id="frame"></div>
+<script type="module">
+import { createCompare } from "./compare.js";
+const q = new URLSearchParams(location.search);
+const log = window.__log = [];
+const rec = (m, a) => log.push({ m, a: a ?? null });
+const pic = (rgb, w = 640, h = 480) => {
+  const c = document.createElement("canvas"); c.width = w; c.height = h;
+  const x = c.getContext("2d"); x.fillStyle = rgb; x.fillRect(0, 0, w, h);
+  return c.toDataURL("image/png");
+};
+const assets = {
+  a1: { id: "a1", kind: "image", ext: ".png", name: "shot_v001.png", width: 640, height: 480, src: pic("#c33") },
+  a2: { id: "a2", kind: "image", ext: ".png", name: "shot_v002.png", width: 640, height: 480, src: pic("#3c3") },
+  a3: { id: "a3", kind: "image", ext: ".png", name: "shot_v003.png", width: 640, height: 480, src: pic("#33c") },
+};
+const bare = q.get("bare") === "1";
+const store = {
+  fps: async () => 25,
+  mediaUrl: (aid) => assets[aid]?.src || "",
+  loadRows: async (scope, id) => { rec("loadRows", [scope, id]); return []; },
+};
+if (!bare){
+  store.convertForPlayback = async () => ({ ok: false });
+  store.video = { focus: async () => new Response("{}"), cache: async () => new Response("{}"), scrubUrl: (id) => "" };
+}
+const settings = new Map();
+const host = {
+  store,
+  mediaSrc: (a) => a.src,
+  assetById: (id) => assets[id] || null,
+  versionsOf: async (id) => Object.values(assets),
+  putSetting: (k, v) => { rec("putSetting", [k]); settings.set(k, v); },
+  ...(q.get("nocont") === "1" ? {} : { container: document.getElementById("frame") }),
+  ...(q.get("t") === "mark" ? { t: (k, v) => { (window.__t = window.__t || []).push([k, v ?? null]); return "«" + k + "»"; } } : {}),
+  ...(bare ? { guides: false } : { onAnnotButton: () => rec("onAnnotButton"), showHelp: () => rec("showHelp") }),
+};
+const cmp = window.cmp = createCompare(host);
+window.__open = () => cmp.open(["a1", "a2"], "a1");
+document.addEventListener("keydown", (e) => { if (cmp.isOpen() && cmp.onKey(e)) e.preventDefault(); });
+window.__ready = true;
+</script></body></html>

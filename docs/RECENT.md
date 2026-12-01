@@ -14,6 +14,32 @@ Entry format (heading must be exactly `## <version> — <YYYY-MM-DD> — <title>
 
 Add new entries directly below this line.
 
+## 0.153.0 — 2026-12-01 — compare.js hostable: relative imports, labels, host.container (Coreline R5)
+- **What:** no change in Sight. compare.js (version compare) can now be vendored by Coreline under `/vendor/sight/`
+  and hosted in its screening screen: (1) its imports are relative (`./keys.js`, `./video-cache-bar.js`,
+  `./viewer-input.js`, `./cursors.js`, `./labels.js`, `./review-core.js`; key-help.js is no longer imported — its
+  `HELP_HINT` text is now `compare.hint`); (2) every string goes through `host.t(key, vars)` by a `compare.*` key of
+  labels.js (≈125 keys: bar, layouts, blends, chips, "+ Add", timeline, time readout, toasts, the "?" list incl. its
+  key-column words); (3) `host.container` (an element): the overlay mounts there as `.cmp.cmp-in` (absolute, inset 0),
+  re-placed by a ResizeObserver on it; without one, Sight's fixed overlay on body.
+- **Where:** `app/static/compare.js` (imports, `T` / `ea` in `createCompare`, `LAYOUTS` holds label keys,
+  `helpGroups()` via `k()` / `h()`, `open()` mount, `showAddMenu` branch, CSS `.cmp-in`), `app/static/labels.js`
+  (`compare.*`), `docs/ARCHITECTURE.md` ("Compare host" paragraph before Store members; `compare.*` in the key groups).
+  Tests: `tests/test_r5_compare_host.py` + `tests/r5_compare_host_e2e.cjs` + `tests/r5_compare_host.html` (served
+  under `/vendor/sight/` with `/static/` blocked; desktop + phone); `tests/test_r0e_labels.py` now checks compare.js's
+  keys too (incl. the `k("…")` / `h("…")` help keys and the layout keys built at run time).
+- **Notes:** in a container the "+ Add" menu and the compare's toast are absolute inside the overlay (the menu capped to
+  the room above its button); without one both stay `fixed` on the window — Sight's split view (`body.light-split
+  .cmp { left: … }`) relies on that (the review caught a toast that would have moved). The chip drag ghost stays fixed
+  (a container under a CSS transform would offset it). `flash()` stays Sight's (body). index.html keeps its literal
+  "Compare — controls" title; `compare.help.title` is for a host's overlay. Not yet (next block): hiding bar buttons
+  whose host hook is missing, optional `store.video` / `convertForPlayback`, an A/B flip key.
+- **Review (fresh agent):** every string, escape and key checked equal to the old output; one finding fixed — the
+  toast / menu had been made absolute for Sight too, which moved them in the split view (now container-only, with a
+  test that they stay fixed without a container). Nits fixed: test comment, host.t vars asserted, menu height in a short
+  container, an unused `C.mount`. Re-review (same agent) confirmed every fix and found nothing new. Suite: test_r0_views / test_r0e_labels / the new test pass except R0Export's PDF
+  check (known, fails on master too).
+
 ## 0.152.0 — 2026-12-01 — Host hook focusNote: open the review on a note (Coreline)
 - **What:** `annotator.focusNote(id, assetId?)` → `Promise<boolean>` for a host that embeds annotate.js (Coreline's
   "Open in review" on a mirrored note). It opens the notes panel, picks the note as a click on its card does (seek / frame
@@ -426,40 +452,3 @@ Add new entries directly below this line.
   better than the empty item before).
 - **Suite** (Linux, SIGHT_REQUIRE_E2E=1, psd-tools + usd-core, 16 tests): every R0 test passes, including the R0-0
   tests (unchanged) and `test_r0f_caps` (59 checks, desktop + touch), except R0Export's PDF check (known).
-
-## 0.145.3 — 2026-11-30 — R0e: the labels hook (every annotator / viewer string by key)
-- **What:** pure refactor, Sight looks and reads the same. Every user-facing string of `annotate.js` and
-  `app/static/viewers/` (buttons, tooltips, menus, the `?` list, badges, toasts, aria labels, placeholders, the PDF's
-  meta / exported picture names, copied text) is looked up by key in the new `app/static/labels.js` (`LABELS`: Sight's
-  English, ~590 keys). A host passes `host.t(key, vars)` (Coreline's i18n); Sight passes nothing.
-- **Where:** `labels.js` (`LABELS`, `makeLabels` → `t` / `th` / `has`, `defaultLabel`, `defaultT`); `annotate.js`
-  (`T` / `TH` / `hasLabel` / `optName` in `createAnnotator`; the TOOLS / P / HOLDS / BODIES / DASHES / PATTERN_OPTS /
-  FONTS tables now hold keys, resolved at render; `OBT()` for the module-level queue badge); `key-help.js`
-  (`closeTitle` / `closeLabel`); `caption-plate.js` (`opts.t`, own `PLATE_TEXT`); `viewers/viewer.js` (`viewerT`,
-  `escHtml`), `view2d.js`, `video-bar.js`, `video-cache.js`, `scrub-audio.js`. Tests: `tests/test_r0e_labels.py` +
-  `tests/r0e_labels_e2e.cjs`; `tests/r0a_host.html?t=mark`. ARCHITECTURE "Annotator store" → "Labels (R0e)" (rules, key groups).
-- **Notes:**
-  - Plurals: `<key>_one` / `<key>_other`, asked by the base key with `vars.count`. Strings that were glued from parts
-    are whole sentences per case now (`notes.hintVideo`, `eye.show.guides`, `views.restoreAllHidden`, …).
-  - `th`: the text is escaped, string vars go in raw (callers escape or pass `<b>…</b>`); number vars as text. A host's
-    answer must be plain text. The host is asked only for keys the table knows; non-string / throw = English.
-  - `keyTable` groups are the translated `help.group.*` texts (the `?` list merges by label + group; the video-only
-    key filter compares with `T("help.group.video")`). A host giving two groups the same text would merge them.
-  - `caption-plate.js` keeps its own English copy (`PLATE_TEXT`, a test checks it equals labels.js): review.py
-    `plate_js()` and the PWA inline it as a plain script, so it must not import labels.js.
-  - Not covered: index.html around the viewers (lightbox, the video bar's DOM), `dictation.js`, tracker adapters'
-    own messages, review-core's names on the review page / phone. The `prop.*.title` keys of numeric props are never
-    shown (numbers always show `props.numTitle`, as before).
-- **Review:** a fresh agent compared every hunk with its default and found no change in Sight. It found: a ZIP toast
-  inserting two host-translated vars unescaped (fixed: `esc`); English left in exported picture titles / ZIP file
-  names (now `report.notePic` / `report.noteShot`); the key test missing run-time keys (now listed) and the stamp
-  popover check able to pass on an empty popover (now counts its nodes). The same reviewer then checked the fixes:
-  it confirmed all four and found nothing new (it noted the run-time key list is hand-kept: a new type / font /
-  pattern needs a line there).
-- **Suite** (Linux, SIGHT_REQUIRE_E2E=1): every R0 test passes (`test_r0_lightbox` / `test_r0_3d` with psd-tools /
-  usd-core) except R0Export's PDF check (known); `test_r0a_store`, `test_r0d_narrow`, `test_r0e_labels` and the R0-0
-  text snapshot pass. Older annotation / review / tracker / cache tests: only the known failures
-  (`test_annot_tools.test_tools`, `test_review_page.test_cut_copy_paste`, `test_review_all.test_pdf_all`). The suite
-  also caught a `const esc` shadowing in video-bar's position menu (TDZ); fixed, the reviewer confirmed it.
-- **For the owner (Windows):** nothing to see; worth a glance at tooltips, the `?` list, the export menu and the
-  video bar's position menu (right-click the frame counter).

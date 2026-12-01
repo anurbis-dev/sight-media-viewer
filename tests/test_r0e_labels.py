@@ -23,7 +23,7 @@ ROOT = Path(__file__).resolve().parent.parent
 STATIC = ROOT / "app" / "static"
 PREFIXES = ("tool|toolName|opt|pattern|font|prop|queue|bar|msg|props|type|ver|state|ctx|trk|filter|notes|note|prev|reply|"
             "event|compose|views|pic|pin|ref|mark|stamp|shot|ex|report|count|text|imp|bundle|eye|onion|panel|rs|help|"
-            "vbar|vpos|vcache|view|plate")
+            "vbar|vpos|vcache|view|plate|compare")
 
 
 def labels() -> dict:
@@ -41,7 +41,7 @@ class R0eKeys(unittest.TestCase):
         lab = labels()
         known = lambda k: k in lab or k + "_other" in lab  # noqa: E731
         pat = re.compile(r'"((?:' + PREFIXES + r')\.[A-Za-z0-9_.]*[A-Za-z0-9_])"')
-        files = [STATIC / "annotate.js", *sorted((STATIC / "viewers").glob("*.js"))]
+        files = [STATIC / "annotate.js", STATIC / "compare.js", *sorted((STATIC / "viewers").glob("*.js"))]
         missing = sorted({(f.name, m.group(1)) for f in files for m in pat.finditer(f.read_text(encoding="utf-8")) if not known(m.group(1))})
         self.assertEqual(missing, [], "label keys the code names that labels.js lacks")
         # Keys built at run time ("type." + tg.type, `eye.${..}.${..}`, …): every member of each family (hand-kept: a new
@@ -54,6 +54,11 @@ class R0eKeys(unittest.TestCase):
         dynamic += [f"pattern.{x}" for x in "none solid diag diag2 horiz vert grid cross dots dashes random".split()]
         dynamic += [f"toolName.{x}" for x in "select brush pencil marker lasso eraser grade arrow arrows rect text pin image".split()]
         dynamic += [f"bundle.{a}{b}" for a in ("review", "restored") for b in ("", "By")]
+        # compare.js: LAYOUTS names a key and its ".title"; helpGroups() builds "compare.help." / "compare.help.key." + name
+        dynamic += [f"compare.layout.{x}{y}" for x in "stack grid row col".split() for y in ("", ".title")]
+        cmp = (STATIC / "compare.js").read_text(encoding="utf-8")
+        dynamic += ["compare.help.key." + m for m in re.findall(r'\bk\("(\w+)"\)', cmp)]
+        dynamic += ["compare.help." + m for m in re.findall(r'\bh\("([\w.]+)"\)', cmp)]
         self.assertEqual([k for k in dynamic if not known(k)], [], "run-time label keys that labels.js lacks")
         plate = (STATIC / "caption-plate.js").read_text(encoding="utf-8")
         m = re.search(r"const PLATE_TEXT = (\{[^\n]*\});", plate)
