@@ -23,6 +23,8 @@ Add new entries directly below this line.
   `compare.js`, `viewers/model3d.js`; MANUAL, ARCHITECTURE.
 - **Notes:** the divider only scales `zoomSpeed` in a copy of the theme; button choice and Invert are shared. A bad /
   zero stored value falls back to the default. The theme key stays `zoomButton` (only the label changed).
+- **Review (fresh agent):** no correctness bug (hoisting, math, slider binding, preset / old-theme merge, scope to
+  grid + notes only, no leftover "Drag button" all checked).
 
 ## 0.159.0 — 2026-12-01 — Grid tile size and notes thumbnails follow the zoom drag
 - **What:** the library grid's tile-size drag and the notes list's picture-size drag use the common zoom drag: the
