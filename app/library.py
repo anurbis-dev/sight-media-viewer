@@ -2839,22 +2839,35 @@ class Library:
             return None
         dest.parent.mkdir(parents=True, exist_ok=True)
         tmp = dest.with_suffix(".tmp.jpg")
-        cmd = [
-            self.ffmpeg, "-hide_banner", "-loglevel", "error",
-            "-y", "-ss", "0.8", "-i", str(path),
-            "-frames:v", "1", "-vf", f"scale={THUMB_SIZE}:-2", "-q:v", "5", str(tmp),
-        ]
-        try:
-            subprocess.run(cmd, check=True, capture_output=True, timeout=20, creationflags=NO_WINDOW)
-            if tmp.exists():
-                tmp.replace(dest)
-                from PIL import Image
-
-                with Image.open(dest) as im:
-                    return im.size
-        except Exception:
-            if tmp.exists():
+        # 0.8 s in skips a black / slate first frame; a clip shorter than that (a 10-frame shot)
+        # has no frame there — ffmpeg then writes nothing — so the first frame is the fallback.
+        for seek in (["-ss", "0.8"], []):
+            cmd = [
+                self.ffmpeg, "-hide_banner", "-loglevel", "error",
+                "-y", *seek, "-i", str(path),
+                "-frames:v", "1", "-vf", f"scale={THUMB_SIZE}:-2", "-q:v", "5", str(tmp),
+            ]
+            try:
                 tmp.unlink(missing_ok=True)
+                subprocess.run(cmd, check=True, capture_output=True, timeout=20, creationflags=NO_WINDOW)
+                if tmp.exists() and tmp.stat().st_size:
+                    tmp.replace(dest)
+                    from PIL import Image
+
+                    try:
+                        with Image.open(dest) as im:
+                            return im.size
+                    except Exception:
+                        dest.unlink(missing_ok=True)  # unreadable: never left to pass as a thumbnail
+                        raise
+            except subprocess.TimeoutExpired:
+                break  # a file that hangs ffmpeg once would only hang it again
+            except Exception:
+                pass
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
         return None
 
     def _thumb_psd(self, path: Path, dest: Path) -> tuple[int, int] | None:

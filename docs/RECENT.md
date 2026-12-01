@@ -14,6 +14,43 @@ Entry format (heading must be exactly `## <version> — <YYYY-MM-DD> — <title>
 
 Add new entries directly below this line.
 
+## 0.158.0 — 2026-12-01 — Zoom drag in any direction, zoom on the middle or right button; 3D lights raise / lower
+- **What:** (a) Settings → Zoom: *Drag axis* is gone — a zoom drag counts any direction (right / up = in, left / down =
+  out; *Invert* flips). New *Drag button*: **Right** (default, middle pans — as before) or **Middle** (right pans). Applies
+  to the preview, compare, 3D, boards and the text viewer; the "?" lists show the chosen buttons. (b) 3D: Shift+right-drag
+  up / down raises / lowers all lights (new v3d `lightPitch`, added to every light's elevation, clamped ±90°; slider
+  *Raise all* in the 3D settings panel — the touch way); across still turns them (`lightYaw`). The drag locks to the
+  axis it starts along (past 6 px).
+- **Where:** `app/static/viewer-input.js` (`dragButtons(t)` new, `zoomFactorDrag` raw = dx − dy, `attachViewerInput`
+  buttons), `canvas.js` (board pan / zoomdrag by `dragButtons`; a right-button pan starts past 4 px so a right click
+  still opens the item menu; `pointercancel` drops an unmoved pan), `index.html` (text viewer buttons, settings select
+  `zoomButtonSel`, `DEFAULT_THEME.zoomButton`, `DEFAULT_V3D.lightPitch`, *Raise all* slider, `lightHelpGroups`),
+  `viewers/model3d.js` (`bind3dZoom(el, controls, THREE)` sets OrbitControls `mouseButtons` from the theme on every
+  non-touch press in the capture phase; light drag; `syncRig` pitch), `compare.js` help rows, `labels.js`
+  `help.altBoard`, `defaults.json`, MANUAL, ARCHITECTURE.
+- **Notes:** OrbitControls binds its pointerdown at construction, before `bind3dZoom`, hence the capture-phase sync;
+  with enableZoom off its DOLLY button is ignored by it and handled by `bind3dZoom`. Shift+right (lights), Ctrl+right
+  (explode, annotator size) stay on the right button in both modes. The library grid's right-drag tile size and the
+  notes list's thumb drag stay on the right (not zooms of a picture). A diagonal right-down drag does not zoom (dx − dy
+  cancels) — by design. Theme presets reset `zoomButton` like the other zoom keys. Old saved themes keep a stray
+  `zoomAxis` (ignored). Not done: Shift-fine for the 3D pan (OrbitControls: Shift+PAN button = rotate, as before).
+- **Review (fresh agent):** no bug in the button routing, board menu / cancel, capture ordering or pitch. Fixed its
+  findings: compare's "?" and the annotator's board help still named the fixed buttons; the light drag tilted on
+  vertical wobble (now axis-locked). Re-review (same agent) confirmed every fix and found nothing new.
+
+## 0.157.1 — 2026-12-01 — Short video clips get a library thumbnail
+- **What:** a video shorter than 0.8 s (e.g. a 10-frame shot cached from ShotGrid) had no thumbnail in the library
+  sections (only the tracker view, which draws its own filmstrip from the tracker, showed a picture). It now gets
+  its first frame.
+- **Where:** `app/library.py` `Library._thumb_video`: `-ss 0.8` first (skips a black / slate first frame), then no
+  seek as the fallback; a timeout does not retry.
+- **Notes:** ffmpeg with a seek past the end writes nothing, so `has_thumb` stayed 0. Rows that failed before are
+  not marked as failed for good: after a server restart the visible tiles ask again (`/api/visible`) and render.
+- **Review (fresh agent):** no correctness bug (short clip, empty / partial tmp, 1.0 s clip, timeout, held-open
+  orphan checked). Fixed its nit: a dest that PIL cannot read is now deleted, not left to pass as a thumbnail (the old
+  code kept it). Left: a locked tmp skips both passes; a corrupt file runs ffmpeg twice (both fast). Re-review (same
+  agent) confirmed the fix and found nothing new.
+
 ## 0.157.0 — 2026-12-01 — Compare: A / B flip (X); bar buttons and store calls follow the host (Coreline R5)
 - **What:** in Sight, the compare gets an **A / B flip**: in Stack with Swipe off, `X` or the new **A / B** bar button
   shows the layer under the top one alone (selected); again → the next, round the chips (two versions: A, B, A…).
@@ -365,43 +402,3 @@ Add new entries directly below this line.
 - **Suite** (Windows, SIGHT_REQUIRE_E2E=1): every R0 test (`test_r0_*`, `test_r0a_store`, `_r0d_narrow`, `_r0e_labels`,
   `_r0f_caps`), `test_shotgrid`, `test_trackers`, `test_merge_parity` pass except the known Windows-only
   `test_trackers test_js_settings_form` (console encoding); annotate / review / caps / shotgrid re-run after the fix.
-
-## 0.148.2 — 2026-11-30 — Files dropped from the Windows desktop open again
-- **What:** a file dragged off the desktop onto the window showed "Could not open the file". WebView2 gives the page
-  no `File.path`, so `/api/files/drop` (and `/api/sources/drop`) resolve the dropped name against what is selected in
-  the file manager — and `Shell.Application.Windows()` lists Explorer windows only, never the desktop. It looked like
-  "files already in sources fail" because Desktop is one of the owner's sources.
-- **Where:** `app/server.py` `os_manager_selected_paths` — the PowerShell also asks
-  `Windows().FindWindowSW(0, $null, SWC_DESKTOP=8, [ref]$hw, SWFO_NEEDDISPATCH=1)` and reads that view's
-  `Document.SelectedItems()` (in its own try: a failure leaves the Explorer windows' result as before).
-- **Notes:** checked by hand on Windows 11 (desktop + Explorer selection both returned, ~0.4 s, under the 3 s
-  timeout). Drops from apps that are neither Explorer nor the desktop (browsers, messengers) still need a uri list
-  or fail as before. Known edge (accepted): the desktop keeps its selection while the user works elsewhere, so a
-  stale desktop selection with the same file name as the one dragged from Explorer makes the drop "ambiguous" (a
-  miss, never the wrong file) — as two Explorer windows already could. Review (fresh agent): no correctness bugs;
-  it ran the script with zero Explorer windows, with FindWindowSW failing, and checked dedupe / virtual `::{CLSID}`
-  items (rejected by path_is_file).
-
-## 0.148.1 — 2026-11-30 — Benches run on a real Windows library and clean up after themselves
-- **What:** the three benches (`tools/bench_startup.py`, `bench_grid.py`, `bench_lightbox.py`) now run on the owner's
-  Windows library copy without workarounds. Results are in docs/PLAN.md ("Numbers"); they show no bottleneck. Fixed:
-  - Output redirected to a file or pipe crashed on "→" (cp1251 console code page): benchlib forces UTF-8 on
-    stdout / stderr.
-  - `Browser.close()` only terminate()d the browser; on Windows its child processes lived on and kept the profile
-    (201 msedge.exe and 4.6 GB of `%TEMP%\sight-bench-browser-*` had piled up; killed and removed by hand). It now
-    sends DevTools `Browser.close` on the browser target (path from DevToolsActivePort's 2nd line, socket timeout
-    5 s), falls back to `taskkill /T /F /PID` + kill, and retries the profile's rmtree for 5 s.
-  - bench_lightbox failed on a library with "the library beside the lightbox" on (Tab, `lightSplit`): keys follow
-    the pane under the cursor, so Esc cleared the grid's selection and never closed the lightbox. It turns
-    `lightSplit` off in the copied home's settings.json (`ui["sight.layout"]`) and says so.
-  - bench_lightbox's `card_center` threw on a tile the virtualised grid had dropped (picked from the first screen,
-    gone after earlier scrolls): it scrolls the grid to the top and retries, else a clear error. `CDP.eval` now
-    raises the JS error's message instead of a bare "Uncaught".
-- **Where:** `tools/benchlib.py` (stream reconfigure, `CDP.eval`, `Browser.__init__` / `close`),
-  `tools/bench_lightbox.py` (`card_center`, new `full_screen_lightbox`), docs/PLAN.md.
-- **Notes:** no app code changed. Known residual (not fixed): if the browser process exits but a child does not, the
-  tree is no longer reachable by pid and that profile stays; a Windows Job Object (KILL_ON_JOB_CLOSE) is the fix if
-  it shows up. Never kill bench browsers by command-line pattern (benchlib's docstring). Review by a fresh agent:
-  no correctness bugs; 3 robustness findings fixed (wait after kill could raise in `finally` and skip stopping Sight;
-  `Browser.close` could block 60 s on CDP's socket timeout; malformed settings.json crashed `full_screen_lightbox`),
-  1 left as the residual above; the same reviewer confirmed all fixes.

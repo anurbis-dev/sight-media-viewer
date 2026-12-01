@@ -2,6 +2,46 @@
 
 Older entries moved out of RECENT.md; newest first. Append-only history.
 
+## 0.148.2 — 2026-11-30 — Files dropped from the Windows desktop open again
+- **What:** a file dragged off the desktop onto the window showed "Could not open the file". WebView2 gives the page
+  no `File.path`, so `/api/files/drop` (and `/api/sources/drop`) resolve the dropped name against what is selected in
+  the file manager — and `Shell.Application.Windows()` lists Explorer windows only, never the desktop. It looked like
+  "files already in sources fail" because Desktop is one of the owner's sources.
+- **Where:** `app/server.py` `os_manager_selected_paths` — the PowerShell also asks
+  `Windows().FindWindowSW(0, $null, SWC_DESKTOP=8, [ref]$hw, SWFO_NEEDDISPATCH=1)` and reads that view's
+  `Document.SelectedItems()` (in its own try: a failure leaves the Explorer windows' result as before).
+- **Notes:** checked by hand on Windows 11 (desktop + Explorer selection both returned, ~0.4 s, under the 3 s
+  timeout). Drops from apps that are neither Explorer nor the desktop (browsers, messengers) still need a uri list
+  or fail as before. Known edge (accepted): the desktop keeps its selection while the user works elsewhere, so a
+  stale desktop selection with the same file name as the one dragged from Explorer makes the drop "ambiguous" (a
+  miss, never the wrong file) — as two Explorer windows already could. Review (fresh agent): no correctness bugs;
+  it ran the script with zero Explorer windows, with FindWindowSW failing, and checked dedupe / virtual `::{CLSID}`
+  items (rejected by path_is_file).
+
+## 0.148.1 — 2026-11-30 — Benches run on a real Windows library and clean up after themselves
+- **What:** the three benches (`tools/bench_startup.py`, `bench_grid.py`, `bench_lightbox.py`) now run on the owner's
+  Windows library copy without workarounds. Results are in docs/PLAN.md ("Numbers"); they show no bottleneck. Fixed:
+  - Output redirected to a file or pipe crashed on "→" (cp1251 console code page): benchlib forces UTF-8 on
+    stdout / stderr.
+  - `Browser.close()` only terminate()d the browser; on Windows its child processes lived on and kept the profile
+    (201 msedge.exe and 4.6 GB of `%TEMP%\sight-bench-browser-*` had piled up; killed and removed by hand). It now
+    sends DevTools `Browser.close` on the browser target (path from DevToolsActivePort's 2nd line, socket timeout
+    5 s), falls back to `taskkill /T /F /PID` + kill, and retries the profile's rmtree for 5 s.
+  - bench_lightbox failed on a library with "the library beside the lightbox" on (Tab, `lightSplit`): keys follow
+    the pane under the cursor, so Esc cleared the grid's selection and never closed the lightbox. It turns
+    `lightSplit` off in the copied home's settings.json (`ui["sight.layout"]`) and says so.
+  - bench_lightbox's `card_center` threw on a tile the virtualised grid had dropped (picked from the first screen,
+    gone after earlier scrolls): it scrolls the grid to the top and retries, else a clear error. `CDP.eval` now
+    raises the JS error's message instead of a bare "Uncaught".
+- **Where:** `tools/benchlib.py` (stream reconfigure, `CDP.eval`, `Browser.__init__` / `close`),
+  `tools/bench_lightbox.py` (`card_center`, new `full_screen_lightbox`), docs/PLAN.md.
+- **Notes:** no app code changed. Known residual (not fixed): if the browser process exits but a child does not, the
+  tree is no longer reachable by pid and that profile stays; a Windows Job Object (KILL_ON_JOB_CLOSE) is the fix if
+  it shows up. Never kill bench browsers by command-line pattern (benchlib's docstring). Review by a fresh agent:
+  no correctness bugs; 3 robustness findings fixed (wait after kill could raise in `finally` and skip stopping Sight;
+  `Browser.close` could block 60 s on CDP's socket timeout; malformed settings.json crashed `full_screen_lightbox`),
+  1 left as the residual above; the same reviewer confirmed all fixes.
+
 ## 0.148.0 — 2026-11-30 — ShotGrid: "deleted" confirmed in the trash; phone: kept copy reused, newer upload offered
 - **What:**
   - **Desktop.** A Version is "deleted on ShotGrid" only when ShotGrid says so. ShotGrid's Delete *retires* a record:

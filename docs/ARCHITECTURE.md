@@ -105,7 +105,9 @@ build_app_macos.sh       macOS build (dist/Sight.app); on Linux the same script 
   mark above the text; an empty `.ld` = the mark alone. Toasts that take HTML get `<span class="ld">…</span>`.
 - CSS gotcha: a plain `.foo { display:flex }` beats the UA `[hidden]` rule by source order; write
   `.foo:not([hidden]) { display:flex }` (canvas.js injects its own `<style>` this way).
-- Reused controls: right-drag / wheel zoom formula and `zoomAxis/zoomSpeed/zoomInvert` theme settings
+- Reused controls: drag / wheel zoom formula (`zoomFactorDrag`: dx − dy, any direction) and
+  `zoomButton/zoomSpeed/zoomInvert` theme settings (`dragButtons(theme)` → `{zoom, pan}` button numbers: "right"
+  zooms with button 2 and pans with 1, "middle" swaps them; the library grid's tile drag stays on the right)
   (one setting for every zoom: lightbox, canvas, text, 3D via `bind3dZoom` in viewers/model3d.js — OrbitControls'
   own dolly is off there — and version compare via `getZoomSettings`; `review-draw.js` / mobile keep their own),
   (lightbox = canvas), marquee modes via `combineSelection` (plain = replace, Ctrl = toggle,

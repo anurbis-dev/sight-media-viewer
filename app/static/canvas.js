@@ -2,7 +2,7 @@
 // Self-contained ES module: no imports from index.html (an inline <script type="module"> has no
 // URL of its own to import from), so this file owns its own tiny api()/esc() helpers and asset
 // metadata cache instead of receiving them by dependency injection. index.html hands it a mount
-// element and a getZoomSettings() accessor (state.theme.zoomAxis/zoomSpeed/zoomInvert), so the
+// element and a getZoomSettings() accessor (state.theme.zoomButton/zoomSpeed/zoomInvert), so the
 // right-drag/wheel zoom feel matches the lightbox's image zoom exactly — see createCanvasView().
 //
 // The view is always shown split alongside the library grid (index.html's #mainBody puts them
@@ -16,7 +16,7 @@
 // the camera), saves / reloads it per board, gives it the keys while its mode is on, and adds the touch pinch.
 
 import { runHotkeys } from "/static/keys.js";
-import { FINE, pinchTracker, wheelDelta, zoomFactorDrag, zoomFactorWheel } from "/static/viewer-input.js";
+import { FINE, dragButtons, pinchTracker, wheelDelta, zoomFactorDrag, zoomFactorWheel } from "/static/viewer-input.js";
 import { setCursor, zoomCursor } from "/static/cursors.js";
 
 const MIN_ZOOM = 0.1, MAX_ZOOM = 4;
@@ -170,7 +170,7 @@ function fullResUrl(a){
 // pen is: one place for every view). Without it the board gets its own button in the corner.
 export function createCanvasView({ mount, getZoomSettings, combineSelection, markSmallSrc, syncPixelation, keysEnabled, onContextMenu, annot, annButton }){
   injectStyles();
-  const zoomSettings = getZoomSettings || (() => ({ zoomAxis: "y", zoomSpeed: 1, zoomInvert: false }));
+  const zoomSettings = getZoomSettings || (() => ({ zoomButton: "right", zoomSpeed: 1, zoomInvert: false }));
 
   mount.innerHTML = `<div class="canvas-viewport" data-el="viewport"><div class="canvas-world" data-el="world"></div><div class="cframe" data-el="frame" hidden><div class="chandle" data-act="resize"></div><div class="crot" data-act="rotate"></div></div><div class="ccrop" data-el="crop" hidden><i data-edge="l"></i><i data-edge="r"></i><i data-edge="t"></i><i data-edge="b"></i><i data-edge="tl"></i><i data-edge="tr"></i><i data-edge="bl"></i><i data-edge="br"></i></div></div>`
     + (annot && !annButton ? `<button type="button" class="canvas-annbtn" data-el="annbtn" title="Draw and write notes on the board (Shift+A)" aria-label="Annotate the board"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20l1-4.5L16 4.5a2.1 2.1 0 0 1 3 3L8 18.5z"/><path d="M14 20h6"/></svg></button>` : "");
@@ -800,7 +800,7 @@ export function createCanvasView({ mount, getZoomSettings, combineSelection, mar
   // or an item move = grabbing, an item turn = rotate, the right-drag zoom = zoom-in / zoom-out by its direction.
   function syncDragCursor(){
     const d = drag;
-    const k = !d ? null : d.kind === "pan" || (d.kind === "move" && d.moved) ? "pan"
+    const k = !d ? null : (d.kind === "pan" || d.kind === "move") && d.moved ? "pan"
       : d.kind === "rotate" || d.kind === "grotate" ? "rotate"
       : d.kind === "zoomdrag" && d.moved ? zoomCursor(zoom / d.scale0) : null;
     setCursor(viewportEl, "gesture", k);
@@ -964,6 +964,12 @@ export function createCanvasView({ mount, getZoomSettings, combineSelection, mar
       return;
     }
     if (drag && drag.kind === "pan"){
+      if (drag.menu && !drag.moved){
+        // A right-button pan (zoomButton "middle") starts only past the click threshold: a click opens the item menu.
+        if (Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) < 4) return;
+        drag.moved = true;
+        Object.assign(drag, { startClient: { x: e.clientX, y: e.clientY }, startVx: vx, startVy: vy });
+      }
       // Shift: slower (×0.2). The move that sees Shift change still counts at the old speed, then the drag
       // rebases on it, so pressing / releasing Shift mid-drag neither jumps nor drops that step.
       const f = drag.fine ? FINE : 1;
@@ -986,12 +992,12 @@ export function createCanvasView({ mount, getZoomSettings, combineSelection, mar
   function onPointerUp(e){
     if (!drag) return;
     // A cancelled pointer is no click: a press that never moved / never grew into a box just ends.
-    if (e.type === "pointercancel" && (drag.kind === "zoomdrag" || drag.kind === "marquee") && !drag.moved && !drag.active){
+    if (e.type === "pointercancel" && (drag.kind === "zoomdrag" || drag.kind === "marquee" || drag.kind === "pan") && !drag.moved && !drag.active){
       if (drag.el) drag.el.remove();
       drag = null;
       return;
     }
-    if (drag.kind === "zoomdrag" && !drag.moved && onContextMenu){
+    if ((drag.kind === "zoomdrag" || drag.kind === "pan") && drag.menu && !drag.moved && onContextMenu){
       // Same rule as the library grid: right-clicking an item outside the selection selects just it.
       const hit = drag.itemId && items.has(drag.itemId) ? drag.itemId : null;
       if (hit && !selection.has(hit)) setSelection([hit]);
@@ -1012,21 +1018,26 @@ export function createCanvasView({ mount, getZoomSettings, combineSelection, mar
   }
 
   // ---- background: pan (middle button, or Alt+left), right-drag zoom, marquee-select --------
+  // (the theme's zoomButton "middle" swaps the two buttons: viewer-input.js dragButtons; a right click that
+  // never moves opens the item menu whichever drag the right button has)
   // Middle/right-button handling is checked before the "did we actually click the background"
   // gate below so pan/zoom work with the cursor over an item too, not just over empty canvas.
   viewportEl.addEventListener("pointerdown", (e) => {
-    if (e.button === 1 || (e.button === 0 && e.altKey)){
+    const btn = dragButtons(zoomSettings());
+    const menuOn = e.button === 2 ? e.target.closest?.(".citem")?.dataset.id || null : undefined; // (the item a right click's menu is for)
+    if (e.button === btn.pan || (e.button === 0 && e.altKey)){
       e.preventDefault();
-      drag = { kind: "pan", startClient: { x: e.clientX, y: e.clientY }, startVx: vx, startVy: vy, fine: e.shiftKey };
+      drag = { kind: "pan", startClient: { x: e.clientX, y: e.clientY }, startVx: vx, startVy: vy, fine: e.shiftKey,
+        x0: e.clientX, y0: e.clientY, menu: e.button === 2, moved: e.button !== 2, itemId: menuOn };
       el_setPointerCapture(e);
       syncDragCursor();
       return;
     }
-    if (e.button === 2){
+    if (e.button === btn.zoom){
       e.preventDefault();
       const r = viewportEl.getBoundingClientRect();
       // A right-click that never turns into a zoom drag opens the item menu (see onPointerUp).
-      drag = { kind: "zoomdrag", x: e.clientX, y: e.clientY, mx: e.clientX - r.left, my: e.clientY - r.top, scale: zoom, scale0: zoom, moved: false, fine: e.shiftKey, itemId: e.target.closest?.(".citem")?.dataset.id || null };
+      drag = { kind: "zoomdrag", x: e.clientX, y: e.clientY, mx: e.clientX - r.left, my: e.clientY - r.top, scale: zoom, scale0: zoom, moved: false, fine: e.shiftKey, menu: e.button === 2, itemId: menuOn };
       el_setPointerCapture(e);
       return;
     }

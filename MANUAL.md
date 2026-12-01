@@ -320,7 +320,7 @@
     While annotating, left-drag on
     empty space with the select tool orbits; Ctrl+drag draws a selection box instead (a Ctrl+click on
     empty space still picks the model's mesh), and the select tool's *Box* button makes a plain drag
-    box-select — the touch way. The zoom settings (Speed, Drag axis, Invert) apply to the 3D
+    box-select — the touch way. The zoom settings (Speed, Drag button, Invert) apply to the 3D
     camera too — the wheel and right-drag — as they do to images, video, text and version compare.
   - **Drawings past the frame** in exports (PDF, ZIP, report pictures): the picture widens to take them
     in, with a small margin. *Export ▾ → Backdrop past the frame*: **Auto** (the colour of the frame's
@@ -974,6 +974,11 @@
   pause, double-click to switch Frame ↔ 100 %; a left drag on a picture pans it; middle-drag pans,
   right-drag and the wheel zoom. On a touch screen tap plays / pauses, one
   finger scrubs a video or pans a picture, two fingers pinch-zoom and pan.
+- **Zoom drag** (Settings → Zoom): a zoom drag works in any direction — right or up zooms in, left or down
+  zooms out. *Drag button* picks which mouse button zooms: **Right** (default; the middle button pans) or
+  **Middle** (the right button pans). It applies to the preview, version compare, 3D, boards and text
+  documents (the library grid's right-drag tile size stays on the right button). On a board a right
+  *click* still opens the item menu whichever drag the right button has. *Speed* and *Invert* as before.
 - The pointer shows what a drag does, the same everywhere (preview, compare, 3D, board, library, while annotating):
   a grab hand over a picture, a closed hand while panning, zoom-in / zoom-out while zooming (by the drag's direction),
   a turning arrow while rotating (Alt-turn, 3D orbit, a board item's turn handle) and a resize arrow while scrubbing.
@@ -1001,7 +1006,9 @@
 - Video gets automatic thumbnail stills (needs ffmpeg — bundled in the standalone builds,
   otherwise Sight shows an "Install" banner if it can't find one). PSD opens per-layer;
   fonts get a live specimen; 3D models get an interactive viewer (drag to orbit,
-  Shift+right-drag to turn the light, Shift+1–4 to switch shading, Shift+5/6 to toggle wireframe/x-ray,
+  Shift+right-drag to turn the lights — across turns them around, up / down raises / lowers them (the drag
+  keeps the direction it starts in; the
+  settings panel's *Rotate all* / *Raise all* sliders, also for touch), Shift+1–4 to switch shading, Shift+5/6 to toggle wireframe/x-ray,
   Shift+7 to turn the model 90°, `G` for the view-settings panel). The toolbar shown over the
   viewer belongs to the asset's type — images, fonts etc. don't get the 3D one. The explode
   slider only appears for models made of several parts; while parts are pushed below the floor,

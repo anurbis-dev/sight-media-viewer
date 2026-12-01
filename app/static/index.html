@@ -961,7 +961,7 @@ import { createCanvasView } from "/static/canvas.js";
 import { createAnnotator } from "/static/annotate.js";
 import { createSightStore } from "/static/sight-store.js";
 import { createCompare, comparable, flash } from "/static/compare.js";
-import { FINE, FINE_SCRUB, attachViewerInput, pinchTracker, wheelDelta, zoomFactorDrag, zoomFactorWheel } from "/static/viewer-input.js";
+import { FINE, FINE_SCRUB, attachViewerInput, dragButtons, pinchTracker, wheelDelta, zoomFactorDrag, zoomFactorWheel } from "/static/viewer-input.js";
 import { hotkey, runHotkeys } from "/static/keys.js";
 import { showKeyHelp, keyHelpOpen, onKeyHelpKey, isHelpKey, HELP_HINT } from "/static/key-help.js";
 import { setCursor, during as cursorDuring, zoomCursor } from "/static/cursors.js";
@@ -1024,7 +1024,7 @@ const DEFAULT_THEME = {
   secColor: "#e9eaec", secSize: 12, // section titles (the .sec band): Graphite's text colour / text size - 1, see secFallback()
   cardHover: 32, // hover frame brightness, % of the frame color mixed in on top of the base style
   waveColor: "#5b8cff", waveMode: "mirror",
-  zoomSpeed: 1, zoomAxis: "y", zoomInvert: false,
+  zoomSpeed: 1, zoomButton: "right", zoomInvert: false, // zoomButton: "right" (middle pans) | "middle" (right pans)
   uiScale: 1, iconScale: 1, // Settings → Interface: the whole chrome's zoom, and icon buttons' on top (applyUi)
   maskShape: "free", maskRadius: 0, // fullscreen preview frame — see MASKS / applyLightFrame()
 };
@@ -1077,7 +1077,8 @@ const DEFAULT_V3D = {
   l3on: false, l3i: 0.5, l3az: 20,  l3el: -30, l3color: "#ffffff", l3size: 8,
   ambient: 0.35,
   anchor: "world", // "world" | "camera"
-  lightYaw: 0, // Shift+right-drag in the viewport rotates all lights + the env map around Y
+  lightYaw: 0, // Shift+right-drag across the viewport rotates all lights + the env map around Y
+  lightPitch: 0, // Shift+right-drag up / down raises / lowers all lights (added to each elevation, clamped to ±90°)
   floor: false, grid: false, shadowOnly: false, shadowStrength: 0.6,
   env: false, envStrength: 1, envPreset: "studio", // studio | sunset | overcast | night | custom
   shadeBase: "textured", // solid | vertex | textured | normal
@@ -5662,20 +5663,21 @@ async function mountDocStage(stage, a){
       ts.scale = Math.min(12, Math.max(0.2, n));
       applyTextZoom();
     }
-    // Right-click-drag resizes the text the same way it zooms images/video (same axis/speed/invert
-    // settings); middle-click-drag scrolls it, same as MMB pan there — both use pointer capture
+    // Right-click-drag resizes the text the same way it zooms images/video (same button/speed/invert
+    // settings: zoomButton "middle" swaps the two); middle-click-drag scrolls it, same as MMB pan there — both use pointer capture
     // instead of the browser's own middle-click autoscroll, so it's a held drag, not a click-toggle.
     // Left-button drag is untouched either way, so selecting text still works as normal, and the
     // wheel is left alone too — it scrolls the text natively, exactly as it did before this.
     let panD = null;
     wrap.addEventListener("pointerdown", (e) => {
-      if (e.button === 1){
+      const btn = dragButtons(state.theme);
+      if (e.button === btn.pan){
         e.preventDefault();
         wrap.setPointerCapture(e.pointerId);
         panD = { x: e.clientX, y: e.clientY, sl: pre.scrollLeft, st: pre.scrollTop, fine: e.shiftKey };
         return;
       }
-      if (e.button !== 2) return;
+      if (e.button !== btn.zoom) return;
       e.preventDefault();
       wrap.setPointerCapture(e.pointerId);
       ts.zoomD = { x: e.clientX, y: e.clientY, scale: ts.scale, fine: e.shiftKey };
@@ -6667,17 +6669,19 @@ function lightHelpGroups(){
   const a = light.asset || {};
   const d3 = !$("v3dGear").hidden, vid = !!light.video, seq = !!light.seq, psd = a.ext === ".psd";
   const groups = [];
+  const midZoom = dragButtons(state.theme).zoom === 1; // Settings → Zoom → Drag button
+  const ZD = midZoom ? "Middle-drag" : "Right-drag", PD = midZoom ? "Right-drag" : "Middle-drag";
   if (d3){
     const splat = currentAssetIsSplat;
     groups.push({ group: "3D view", rows: [
       [["Drag"], "Orbit (touch: one finger)"],
-      [["Middle-drag"], "Pan (touch: two fingers)"],
-      [["Wheel", "Right-drag"], "Zoom (touch: pinch)"],
+      [[PD], "Pan (touch: two fingers)"],
+      [["Wheel", ZD], "Zoom (touch: pinch)"],
       [["W", "A", "S", "D", "Q", "E"], "Fly the camera — eases in and out; Q down, E up (speed: Camera in the settings panel)"],
       [["F"], splat ? "Back to the opening view" : "Frame the selection, or the whole model as it is now"],
       [["1–9"], "Recall a saved camera view"],
       [["Alt+1–9"], "Save the camera view under that digit"],
-      ...(splat ? [] : [[["Shift+right-drag"], "Turn the lights"], [["Ctrl+right-drag"], "Explode: pull the parts apart (also the slider)"]]),
+      ...(splat ? [] : [[["Shift+right-drag"], "Turn the lights (across) or raise / lower them (up / down)"], [["Ctrl+right-drag"], "Explode: pull the parts apart (also the slider)"]]),
       [["Shift (held)"], "Slower pan / zoom / fly"],
     ] });
     groups.push({ group: "Model", rows: splat ? [[["G"], "View settings panel — the gear button"]] : [
@@ -6693,8 +6697,8 @@ function lightHelpGroups(){
     ] });
   } else if (light.setZoom || light.fit){
     groups.push({ group: vid ? "Picture" : "View", rows: [
-      [["Wheel", "Right-drag"], "Zoom around the cursor (touch: pinch)"],
-      [vid ? ["Middle-drag"] : ["Drag", "Middle-drag"], vid ? "Pan (touch: two fingers)" : "Pan (touch: one or two fingers)"],
+      [["Wheel", ZD], "Zoom around the cursor (touch: pinch)"],
+      [vid ? [PD] : ["Drag", PD], vid ? "Pan (touch: two fingers)" : "Pan (touch: one or two fingers)"],
       [["Double-click"], "Fit to the frame / 100 %"],
       [["F"], "Fit to the frame"],
       [["1–9"], "Zoom to that multiple of the native size (1 = 100 %)"],
@@ -7581,7 +7585,8 @@ function renderV3DPanel(){
     ${v3dLightRows(2)}
     ${v3dLightRows(3)}
     ${v3dSliderRow("Ambient", "ambient", 0, 2, 0.05, "")}
-    ${v3dSliderRow("Rotate all (Shift+right-drag)", "lightYaw", -180, 180, 1, "°")}
+    ${v3dSliderRow("Rotate all (Shift+right-drag ↔)", "lightYaw", -180, 180, 1, "°")}
+    ${v3dSliderRow("Raise all (Shift+right-drag ↕)", "lightPitch", -90, 90, 1, "°")}
     <h3>Floor</h3>
     ${v3dSliderRow("Shadow strength", "shadowStrength", 0, 1, 0.05, "")}
     <h3>Environment</h3>
@@ -9489,7 +9494,7 @@ function renderOptions(){
 
       <div class="settings-sub">Zoom</div>
       ${sliderRow("Speed", "zoomSpeed", 0.25, 3, 0.05, "×")}
-      <label class="opt">Drag axis <select id="zoomAxisSel"><option value="y" ${t.zoomAxis === "y" ? "selected" : ""}>Vertical</option><option value="x" ${t.zoomAxis === "x" ? "selected" : ""}>Horizontal</option></select></label>
+      <label class="opt">Drag button <select id="zoomButtonSel"><option value="right" ${t.zoomButton !== "middle" ? "selected" : ""}>Right (middle pans)</option><option value="middle" ${t.zoomButton === "middle" ? "selected" : ""}>Middle (right pans)</option></select></label>
       <label class="opt">Invert <input type="checkbox" data-opt="zoomInvert" ${t.zoomInvert ? "checked" : ""}></label>
     </div>
   `;
@@ -9524,7 +9529,7 @@ function renderOptions(){
   $("waveModeSel").onchange = () => { state.theme.waveMode = $("waveModeSel").value; saveTheme(); };
   $("captionsSel").onchange = () => { state.theme.captions = $("captionsSel").value; masonryCache = null; saveTheme(); };
   $("thumbFg").oninput = () => { state.theme.thumbFg = $("thumbFg").value; saveTheme(); };
-  $("zoomAxisSel").onchange = () => { state.theme.zoomAxis = $("zoomAxisSel").value; saveTheme(); };
+  $("zoomButtonSel").onchange = () => { state.theme.zoomButton = $("zoomButtonSel").value; saveTheme(); };
   $("scanIgnoreApply").onclick = applyScanIgnore;
   bindDictationSettings();
   bindTrackerSettings();
