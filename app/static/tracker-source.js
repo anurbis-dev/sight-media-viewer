@@ -2,7 +2,8 @@
 // (docs/PLAN-trackers.md stages 3a, 5b). Tracker-neutral: it talks to the tracker only through its adapter
 // (trackers-core.js lists the interface) and Sight's generic routes /api/trackers/<tracker key>/…. The grid, its tiles,
 // selection, keys and lightbox stay the library's (index.html); this module gives it:
-//   - a filter bar (entity type · entity · status · Fields ▾ · ↻) shown above the grid while a project is open,
+//   - a filter bar (entity type · entity · status · Fields ▾) shown above the grid while a project is open
+//     (reading it again is Force rescan on the tracker's / project's sidebar row, as for a folder source),
 //   - pages of records mapped to grid items {id: "trk:<id>", trk: record, name, kind: "trkmedia", has_thumb},
 //   - each tile's caption lines (the fields the user ticked in Fields ▾, read from the tracker's schema),
 //   - the filmstrip scrub on a tile (pointer over it / a finger dragged sideways),
@@ -50,7 +51,6 @@ export function createTrackerSource(opts){
     <select class="trkb-ent" aria-label="Entity" hidden></select>
     <select class="trkb-stat" aria-label="Status"><option value="">Any status</option></select>
     <button type="button" class="btn ghost trkb-fields" title="Which fields the tiles show">Fields ▾</button>
-    <button type="button" class="btn ghost trkb-refresh" title="Load again">↻</button>
     <div class="trkb-fpop" hidden></div>`;
   };
   paint();
@@ -65,7 +65,6 @@ export function createTrackerSource(opts){
     bar.querySelectorAll(".trkb-seg button").forEach((b) => { b.onclick = () => { filter.type = b.dataset.t; filter.entity = ""; saveFilter(); paintSeg(); loadEntities(); opts.onChange("filter"); }; });
     ent.onchange = () => { filter.entity = ent.value; opts.onChange("filter"); };
     stat.onchange = () => { filter.status = stat.value; saveFilter(); opts.onChange("filter"); };
-    $(".trkb-refresh").onclick = () => opts.onChange("filter");
     fbtn.onclick = openFields;
   }
 
@@ -267,6 +266,12 @@ export function createTrackerSource(opts){
     const next = appendPage({ records: [], more: true, page: 0 }, await onePage(snap, 1), TRK_PAGE, idOf);
     return asItems(viewPut(k, next));
   }
+  // Force rescan: the first page read again, the stored view replaced (later pages come back as the grid scrolls)
+  async function reloadSnap(snap){
+    const idOf = (r) => A.recordId(r);
+    const next = appendPage({ records: [], more: true, page: 0 }, await onePage(snap, 1), TRK_PAGE, idOf);
+    return asItems(viewPut(snap.k, next));
+  }
   async function moreSnap(snap){
     const v = await loadView(snap);
     if (!v || !v.more) return v ? asItems(v) : null;
@@ -340,6 +345,12 @@ export function createTrackerSource(opts){
       const snap = viewSnap();
       if (!snap) return Promise.resolve({ items: [], more: false, page: 0 });
       return enqueueKey(snap.k, () => syncSnap(snap));
+    },
+    // Force rescan: the view read afresh from its first page (sync() asks only for the rows changed since).
+    reload(){
+      const snap = viewSnap();
+      if (!snap) return Promise.resolve({ items: [], more: false, page: 0 });
+      return enqueueKey(snap.k, () => reloadSnap(snap));
     },
     // A record the tracker said is deleted, out of this view now (a "changed since" read sees a deletion only where
     // the site reports retired rows).

@@ -328,6 +328,7 @@ html.ctrl-down .card { cursor: default; }
 .thumb img { width: 100%; height: 100%; object-fit: cover; opacity: 1; display: block; pointer-events: none; -webkit-user-drag: none; }
 .thumb img.fade { opacity: 0; transition: opacity var(--motion-slow) var(--ease); }
 .thumb img.fade.on { opacity: 1; }
+.thumb img.tfail, .ph[hidden] { display: none; }   /* a tracker record with no picture: its .ph shows instead */
 /* Small sources (icons, pixel art) stretched to fill a larger box: nearest-neighbor instead of
    the browser's default smoothing, which turns crisp pixel edges into mush. Toggled in JS once
    the source's real resolution is known and compared against the box it's displayed in. */
@@ -1537,6 +1538,52 @@ let trkSrc = null, trkProjectOn = null, trkList = null, trkLight = null, trkSmar
 const trkListOn = () => !!trkList;
 const normFsPath = (p) => String(p || "").replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
 const trkMedia = () => trkSrc?.adapter.media || { one: "item", many: "items" };
+// The open project's name (the message of a rescan).
+function trkProjectName(){
+  if (!trkSrc) return "";
+  const p = trkSrc.project;
+  return p ? p.name || "#" + p.id : "";
+}
+// Force rescan on a tracker's sidebar row: its projects listed again; a project of it on screen is read again too.
+async function rescanTracker(t){
+  const said = `Rescanning ${t.name}…`, open = () => trkListOn() && trkSrc.tracker.key === t.key;
+  if (open()) trkReload(true);
+  else flash(said, 60000);
+  await ensureTrkLink(t, true);
+  if (!trackerByKey(t.key)){ rescanToastOff(said); return; }
+  const node = trkTree.get(t.key);
+  renderNav();
+  if (node?.err) flash(`${t.name}: ${node.err.message}`, 4000);
+  else if (!open()){ const n = node?.projects?.length || 0; flash(`${t.name}: ${n} project${n === 1 ? "" : "s"}`, 2500); }
+  else rescanToastOff(said);   // (a project of it opened meanwhile: its own read speaks)
+}
+// Force rescan on a project's row: that project opened (if it is not) and read again from the tracker.
+function rescanTrkProject(t, p){
+  const opened = !(trkListOn() && trkSrc.tracker.key === t.key && trkProjectOn === p.id && !trkSmartOn);
+  if (opened) openTrkProject(t, p);
+  trkReload(true, opened);
+}
+// A touch screen has no right button: a long press on a tracker's / project's row opens the same menu. (Folder source
+// rows are HTML5-draggable and keep the browser's own long-press → contextmenu.) The click after it is swallowed.
+function bindRowLongPress(row, open){
+  let timer = 0, x = 0, y = 0, longed = false;
+  const stop = () => { clearTimeout(timer); timer = 0; };
+  row.addEventListener("pointerdown", (e) => {
+    longed = false; stop();
+    if (e.pointerType === "mouse") return;
+    x = e.clientX; y = e.clientY;
+    timer = setTimeout(() => { timer = 0; longed = true; open(x, y); }, LONG_PRESS_MS);
+  });
+  row.addEventListener("pointermove", (e) => { if (timer && Math.hypot(e.clientX - x, e.clientY - y) > 10) stop(); });
+  for (const t of ["pointerup", "pointercancel", "pointerleave"]) row.addEventListener(t, stop);
+  row.addEventListener("click", (e) => { if (longed){ longed = false; e.stopImmediatePropagation(); e.preventDefault(); } }, true);
+  row.addEventListener("contextmenu", (e) => {
+    e.preventDefault();
+    if (longed) return;   // (ours already opened: Windows fires contextmenu when the finger lifts)
+    if (timer){ stop(); longed = true; }   // (the browser's own long press came first: open now, a pointercancel may follow)
+    open(e.clientX, e.clientY);
+  });
+}
 function renderTrackerSources(wrap){
   for (const t of trackers) renderTrackerSource(wrap, t);   // (only connected ones are listed: decision 10)
 }
@@ -1564,6 +1611,8 @@ function renderTrackerSource(wrap, t){
   };
   b.onclick = (e) => { if (!e.target.closest("button")) toggle(); };
   b.querySelector("[data-act=expand]").onclick = (e) => { e.stopPropagation(); toggle(); };
+  // Force rescan, as on a folder source: the projects listed again, and the project open from it read again
+  bindRowLongPress(b, (x, y) => showSourceCtx(x, y, () => rescanTracker(t)));
   wrap.append(b);
   if (!node.open || !node.projects) return;
   const projRow = (cls, pad) => { const n = document.createElement("div"); n.className = "row folder-row trk-proj" + cls; n.style.paddingLeft = pad + "px"; n.dataset.tracker = t.key; return n; };
@@ -1574,6 +1623,7 @@ function renderTrackerSource(wrap, t){
     r.dataset.proj = String(p.id);
     r.innerHTML = `<span>${esc(p.name || "#" + p.id)}</span>`;
     r.onclick = () => openTrkProject(t, p);
+    bindRowLongPress(r, (x, y) => showSourceCtx(x, y, () => rescanTrkProject(t, p)));
     wrap.append(r);
     // its smart collections (saved Filter ▾ conditions): a click opens the project filtered by one
     smarts.filter((c) => String(c.trackerProject) === String(p.id)).forEach((col) => {
@@ -1691,26 +1741,46 @@ function adoptTrk(view){
   scheduleRender(); renderStatus();
   if (state.selectedIds.length === 1 && out.some((a) => a.id === state.selectedIds[0])) renderInsp();
 }
-function trkReload(){
+// hard (Force rescan on the tracker's / project's sidebar row): the view is read again from the tracker's first page,
+// not only the rows changed since its newest stamp (that misses records that left the filter, and deletions where the
+// site reports none); the failed thumbnails are asked again; a message says it is working, then what came back.
+// fresh: the project was only just opened by the rescan (what was on screen is not its list: no "new" count)
+function trkReload(hard, fresh){
   if (!trkListOn()) return;
   grid.scrollTop = 0;
   const L = trkList;
   const my = ++L.seq;
   L.failed = false;
+  const before = new Set(state.items.map((a) => a.id));
   showTrkCached(L);
+  if (hard){ trkThumbGen++; scheduleRender(); }
   trkSrc.warm().then((w) => { if (trkList === L && my === L.seq && w && !state.items.length) adoptTrk(w); });
-  syncTrk(L, my);
+  syncTrk(L, my, hard ? { before: fresh ? null : before } : null);
 }
-async function syncTrk(L, my){
+// The long "Rescanning…" toast taken down when its rescan ends with nothing to say (a newer read took over, the
+// project was left, the tracker disconnected) — only if it is still the toast on screen.
+function rescanToastOff(text){
+  const el = document.querySelector(".cmp-toast.on");
+  if (el && el.textContent === text) flash(text, 0);
+}
+// hard: a Force rescan, {before: the ids on screen then, or null (no "new" count)}; null for the delta sync
+async function syncTrk(L, my, hard){
   if (!L || trkList !== L || my !== L.seq) return;
   L.loading = true;
+  const src = trkSrc, said = hard ? `Rescanning ${trkProjectName() || "the project"} on ${src.tracker.name}…` : "";
+  if (hard) flash(said, 60000);
   try {
-    const view = await trkSrc.sync();
-    if (trkList !== L || my !== L.seq) return;
+    const view = await (hard ? src.reload() : src.sync());
+    if (trkList !== L || my !== L.seq){ if (hard) rescanToastOff(said); return; }
     adoptTrk(view);
-    setTrkPhase(trkSrc.tracker.key, "live");
+    setTrkPhase(src.tracker.key, "live");
+    if (hard){
+      const M = src.adapter.media || { one: "item", many: "items" }, n = view.items.length;
+      const fresh = hard.before ? view.items.filter((a) => !hard.before.has(a.id)).length : -1;
+      flash(`${src.tracker.name}: ${n}${view.more ? "+" : ""} ${n === 1 ? M.one : M.many} loaded${fresh < 0 ? "" : ` · ${fresh ? `${fresh} new` : "nothing new"}`}`, 2500);
+    }
   } catch (e){
-    if (trkList !== L || my !== L.seq) return;
+    if (trkList !== L || my !== L.seq){ if (hard) rescanToastOff(said); return; }
     L.failed = true;
     flash(`${trkSrc.tracker.name}: ${e.message}`, 4000);
     if (trkDown(e)) setTrkPhase(trkSrc.tracker.key, "down");
@@ -1859,12 +1929,16 @@ function lightItemId(){ return trkLight && light && light.id === trkLight.asset 
 // The inspector for one record: its picture and fields, Open.
 function renderTrkInsp(a){
   const rows = trkSrc.details(a);
+  const url = trkSrc.thumbUrl(a), failed = trkThumbFailed.get(url) === trkThumbGen;   // (known to fail: not asked again)
   insp.innerHTML = `<div class="sec open"><span class="sec-title">${esc(trkSrc.tracker.name)} ${esc(trkMedia().one)}</span></div>
-    <div class="preview"><div class="insp-thumb"><img src="${trkSrc.thumbUrl(a)}" alt=""></div></div>
+    <div class="preview"><div class="insp-thumb">${failed ? "" : `<img src="${esc(url)}" alt="">`}<div class="ph"${failed ? "" : " hidden"}>No preview</div></div></div>
     <h2 style="font-weight:600;font-size:calc(var(--text-size) + 2px);line-height:1.25;margin:10px 0 6px;overflow-wrap:anywhere">${esc(a.name)}</h2>
     <dl>${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd style="overflow-wrap:anywhere">${esc(v)}</dd>`).join("")}</dl>
     <div class="theme-actions"><button class="btn" id="trkInspOpen" type="button">Open</button></div>`;
   $("trkInspOpen").onclick = () => openTrkItem(a);
+  // no picture on the tracker (a scene file: the server's 204) or it failed: the placeholder, not a broken image
+  const pic = insp.querySelector(".insp-thumb img");
+  pic?.addEventListener("error", () => { pic.hidden = true; pic.nextElementSibling.hidden = false; trkThumbFailed.set(url, trkThumbGen); }, { once: true });
 }
 function putSetting(key, value){
   try { localStorage.setItem(key, value); } catch {}
@@ -3063,6 +3137,10 @@ function syncPixelation(img, host){
 const TRK_THUMB_SLOTS = 3;
 let trkThumbRun = 0;
 const trkThumbQ = [];
+// A tracker thumbnail that failed (no picture: the server's 204; or an error) shows the placeholder and is not asked
+// for again on every render; Force rescan (trkReload(true)) bumps this so the failed ones are asked once more.
+let trkThumbGen = 0;
+const trkThumbFailed = new Map();   // thumb URL -> trkThumbGen when it failed (the inspector does not ask it again)
 // The tile is built, then inserted. A job whose card is still detached stays queued;
 // one whose card was thrown away is dropped, so it does not hold a slot forever.
 function trkThumbAlive(img){
@@ -3094,7 +3172,8 @@ function pumpTrkThumbs(){
   }
 }
 function wantTrkThumb(img, url){
-  if (img.dataset.tq === url) return;
+  if (img.dataset.tq === url && !(img.dataset.tfail && +img.dataset.tfail < trkThumbGen)) return;
+  delete img.dataset.tfail;   // (asked again: a second render before it answers does not ask a third time)
   img.dataset.tq = url;
   if (img.dataset.tqRun === "1"){
     const gen = (img._tg || 0) + 1;
@@ -3131,6 +3210,17 @@ function fillThumb(el, a, first, pos){
         img.className = first ? "fade" : "on";
         if (first) img.addEventListener("load", () => img.classList.add("on"), { once: true });
         img.addEventListener("load", () => { markSmallSrc(img); syncPixelation(img, host); });
+        // (only the answer for the URL it wants now counts)
+        const current = () => !!img.dataset.tq && img.src.endsWith(img.dataset.tq);
+        img.addEventListener("load", () => {
+          if (!current()) return;
+          delete img.dataset.tfail; img.classList.remove("tfail"); host.querySelector(".ph")?.remove(); trkThumbFailed.delete(img.dataset.tq);
+        });
+        img.addEventListener("error", () => {
+          if (!current()) return;
+          img.dataset.tfail = String(trkThumbGen); img.classList.add("tfail"); trkThumbFailed.set(img.dataset.tq, trkThumbGen);
+          if (!host.querySelector(".ph")){ const ph = document.createElement("div"); ph.className = "ph"; ph.textContent = "No preview"; host.prepend(ph); }
+        });
         host.replaceChildren(img);
       }
       wantTrkThumb(img, thumbUrl(a));
@@ -7877,6 +7967,8 @@ async function findInFolder(assetIds){
   scrollGridToIndex(state.items.findIndex((a) => a.id === hits[0]));
 }
 
+// Right-click on a source row. sid: a folder source's id (the server rescans it); or a function doing the rescan
+// (a tracker's or a tracker project's row: the same command, read again from the tracker).
 function showSourceCtx(x, y, sid){
   const menu = $("ctx");
   menu.className = "ctx";
@@ -7890,6 +7982,7 @@ function showSourceCtx(x, y, sid){
     if (!btn) return;
     hideCtx();
     if (btn.dataset.act === "rescan"){
+      if (typeof sid === "function"){ sid(); return; }
       try {
         await api("/api/sources/" + sid + "/rescan", { method: "POST" });
       } catch (err) {

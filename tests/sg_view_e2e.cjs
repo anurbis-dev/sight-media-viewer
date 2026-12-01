@@ -28,6 +28,8 @@ const [base, site] = process.argv.slice(2);
   // inspector
   await p.click(".card[data-id='trk:78']");
   await p.waitForFunction(() => /ShotGrid Version/.test(document.querySelector("#insp")?.textContent || "") && /Status/.test(document.querySelector("#insp")?.textContent || ""), null, { timeout: 5000 });
+  await p.waitForFunction(() => document.querySelector("#insp .insp-thumb img")?.naturalWidth > 0, null, { timeout: 5000 });
+  assert.strictEqual(await p.$eval("#insp .insp-thumb .ph", (e) => getComputedStyle(e).display), "none", "a Version with a picture: no placeholder");
   // filmstrip under the pointer
   const t = await p.locator(".card[data-id='trk:78'] .thumb").boundingBox();
   await p.mouse.move(t.x + 5, t.y + t.height / 2); await p.waitForTimeout(500);

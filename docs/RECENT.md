@@ -14,6 +14,41 @@ Entry format (heading must be exactly `## <version> — <YYYY-MM-DD> — <title>
 
 Add new entries directly below this line.
 
+## 0.152.0 — 2026-12-01 — Tracker tiles: "No preview" instead of a broken image; Force rescan on tracker rows
+- **What:** (a) a tracker record with no picture (a ShotGrid Version of a `.ma` scene: ShotGrid makes no thumbnail, its
+  `image` is empty, Sight's thumb route answers 204) or whose picture failed showed the browser's broken-image icon on
+  its tile and in the inspector; now the grid's `.ph` placeholder, "No preview". (b) The ↻ button in the tracker bar
+  is gone (owner: interface consistency). Reading a project again is **Force rescan** in the sidebar row's right-click
+  menu — the same menu and command as a folder source — on a tracker's row (projects listed again + the open project
+  of it read again) and on a project's row (that project opened if needed, then read again). It is a *hard* reload:
+  the first page read afresh and the stored view replaced (the old ↻ only ran the "changed since" delta, which misses
+  records that left the filter and deletions on sites without a retired query), failed thumbnails asked once more, a
+  toast "Rescanning <project> on <tracker>…" then "N Versions loaded · K new / nothing new".
+- **Where:** `app/static/index.html` (`fillThumb` tracker branch: load / error listeners, `img.tfail` + `.ph`;
+  `trkThumbGen` + `wantTrkThumb` retry rule; `renderTrkInsp` placeholder; `trkReload(hard)` / `syncTrk(L, my,
+  before)`; `rescanTracker` / `rescanTrkProject` / `trkProjectName`; `showSourceCtx(x, y, sid | fn)`; contextmenu on
+  `.trk-src` / `.trk-proj` rows), `app/static/tracker-source.js` (`reload()` / `reloadSnap`; ↻ removed),
+  `MANUAL.md`. New test `tests/sg_reload_e2e.cjs` (run by `tests/test_shotgrid.py`; own project 71, purged at the end:
+  two other browser tests count project 70's Versions and site 1's projects).
+- **Notes:** a failed tracker thumbnail is *not* retried on every render (fillThumb runs on each paint — that would
+  loop 204s); only when `trkThumbGen` moves (a hard rescan). The server keeps "no picture" on disk per `updated_at`
+  (`ShotGridService.picture`), so a picture added on the site later arrives with the record's new stamp anyway.
+  The inspector remembers a failed URL too (`trkThumbFailed`, per generation) and shows the placeholder without asking.
+  Touch: tracker / project rows get a long press of their own (`bindRowLongPress`, `LONG_PRESS_MS`; iOS fires no
+  contextmenu). Folder source rows do not (they are HTML5-draggable, whose touch drag also starts on a long press):
+  they keep the browser's long-press → contextmenu, as before. The "Rescanning…" toast (60 s) is taken down
+  (`rescanToastOff`, only if still on screen) when its rescan ends stale; a rescan that had to open the project gives
+  no "K new" count (nothing to compare with). Pre-existing, unrelated failures on Windows:
+  `test_trackers.KeyTest.test_js_settings_form` (console encoding), `test_coreline.ConfigTest.test_store` (0o600).
+- **Review (fresh agent):** found the inspector's hidden `.ph` still showing (`.ph { display: grid }` beat `[hidden]`:
+  fixed with `.ph[hidden]`; `sg_view_e2e` now checks a pictured Version shows none); a test assertion satisfied by the
+  inspector's own request (now checks the tile's `tfail` generation); the 60 s toast left behind on a stale rescan;
+  a false "N new" when the rescan opened the project; a possible crash on `node.projects` in `rescanTracker`; no iOS
+  touch path; the inspector re-asking failed pictures. All fixed; the same reviewer confirmed all seven, then noted a
+  toast left up when a project opens during a tracker rescan and a possible missed menu if Android sends
+  pointercancel after its own long-press contextmenu — both fixed. Left as is (cosmetic): two quick rescans of one
+  project share the toast text, so the first, stale one takes it down early (the result toast still comes).
+
 ## 0.151.0 — 2026-12-01 — Host hooks: store.exportKinds, no person button without host.userPanel (Coreline R3)
 - **What:** two hooks for a host that embeds annotate.js. (a) `store.exportKinds` (e.g. `["package"]`) narrows the
   notes panel's Export menu to the listed kinds — the per-file entries and a sequence's "all clips" block alike; the
@@ -440,29 +475,3 @@ Add new entries directly below this line.
   also caught a `const esc` shadowing in video-bar's position menu (TDZ); fixed, the reviewer confirmed it.
 - **For the owner (Windows):** nothing to see; worth a glance at tooltips, the `?` list, the export menu and the
   video bar's position menu (right-click the frame counter).
-
-## 0.145.2 — 2026-11-30 — R0b-3: compare and sequences use the video viewer's calls
-- **What:** pure refactor, no behaviour change. Compare and the sequence make no media / video server calls of their
-  own any more. They go through the store (`sight-store.js`), the same calls `viewers/video.js` / `video-cache.js` make:
-  - `mediaUrl` (incl. `{copy: true}`), `convertForPlayback` (playback and `"scrub"`), `video.scrubUrl`;
-  - `video.focus` / `video.cache` (compare's RAM windows), `fps`, `loadRows`.
-
-  Compare's picture source is the lightbox's `previewSrc` (host `mediaSrc`). The `video-playable.js` import is gone
-  from compare.js and index.html.
-- **Where:** `compare.js` (`loadFps`, `mkMedia`, `ensureScrubs`, `armScrubs`, `bridge`, `pushFocus`, `pollCaches`,
-  `loadMarks`, the header comment); `index.html` (`createCompare` host gets `store: annotStore`, `mediaSrc`;
-  `seqLoadMarks`, `seqProbe`, `seqConvertAhead`, `seqPreload`, `seqExportAll`'s notes scan). `docs/PLAN-coreline.md`.
-- **Notes:**
-  - A sequence clip has been the video viewer since R0b-1 (showInLight → attachViewer, adopt for the preloaded clip).
-  - Compare keeps its own multi-clip clock, one element per layer and shared pan / zoom on purpose. Mounting a
-    viewer per clip would change behaviour: per-viewer zoom, the frame claim (`host.ctl()`), its own scrub copy and
-    decoders.
-  - 0.144.0's compare work (drawings, eye, mirror, guides, Ctrl-snap, scrub until the copy is ready) is untouched.
-  - Still direct, on purpose: compare's `/api/assets/{id}` lookup (not a store call); `latestCompareSession` in
-    index.html (a compare-note lookup outside the player code; the request is the same as `loadRows`).
-- **Review:** a fresh agent checked every replaced call: the same URL, method, body and Response handling (`video.focus` / `.cache`
-  return the raw Response; `fps` / `loadRows` go through `api()` as before). It also checked the definition order
-  (`annotStore`, the hoisted `previewSrc`) and that `previewSrc` matches the old `mediaSrc` for every `comparable()` asset.
-  It found no bug. Its leftover was `seqExportAll`'s direct rows read, now `loadRows`, and the same reviewer confirmed that change.
-- **Suite** (Linux, SIGHT_REQUIRE_E2E=1, psd-tools + usd-core, 13 tests): every R0 test incl. `test_r0_3d`, `test_r0a_store`
-  and `test_r0d_narrow` passes except R0Export's PDF check (known). This also covers 0.145.1, which changed no code.

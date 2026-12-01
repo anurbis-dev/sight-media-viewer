@@ -437,7 +437,11 @@
   name shimmers while Sight is connecting and turns red if the site does not answer; the row stays until you
   disconnect it. Open it for the projects and click one: its Versions fill the library grid as tiles, newest first
   (more load as you scroll). A project or a type you already opened comes back at once from this browser, and Sight
-  then updates only the Versions that changed on the site. The tiles use the grid's own size and layout. A bar above the grid narrows them — All / Shots / Assets /
+  then updates only the Versions that changed on the site. To read a project again from the site (Versions that left
+  the filter, ones deleted there), right-click its row — or the *ShotGrid · <site>* row, which also lists the projects
+  again — → **Force rescan**, as on a folder source (a long press on a touch screen); a message says what came back,
+  and pictures that failed are asked for again. A Version with no picture on the site (a scene file such as a `.ma`:
+  ShotGrid makes none) shows *No preview*. The tiles use the grid's own size and layout. A bar above the grid narrows them — All / Shots / Assets /
   Sequences, an entity, a status — and the top search box finds part of a name; **Fields ▾** lists the site's Version
   fields: tick the ones the tiles show. Click a Version for its fields in the inspector. Move the pointer over a
   video's tile to play through its frames (on a touch screen: drag a finger sideways over its picture). Double-click
@@ -838,7 +842,8 @@
   are also in the palette.
 - **Force rescan** — right-click a source in the sidebar → "Force rescan" to walk its folder again
   right away, instead of waiting on the live file-watcher (useful after changes on a network share,
-  or to reconcile a move immediately — see above).
+  or to reconcile a move immediately — see above). On a tracker's row (ShotGrid, Coreline) or one of its projects it
+  reads the project again from the tracker.
 - **Refresh thumbnails** — thumbnails are cached once made. To force new ones for the current
   selection (stale or black-backed tiles), use the ⟳ button in the details panel, "Refresh
   thumbnail(s)" in the right-click menu, or "Refresh thumbnails of selection" in the palette.
