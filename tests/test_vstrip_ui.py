@@ -20,7 +20,7 @@ class VideoStripUi(LiveCase):
     make_media = staticmethod(media)
 
     def test_filmstrip(self) -> None:
-        self.assertReport(self.run_page("vstrip_e2e.cjs", timeout=240), min_checks=24)
+        self.assertReport(self.run_page("vstrip_e2e.cjs", timeout=240), min_checks=27)
 
 
 if __name__ == "__main__":

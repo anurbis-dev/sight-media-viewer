@@ -542,6 +542,8 @@ label.field textarea { min-height: 72px; resize: vertical; }
 .card .trk-strip { position: absolute; left: 0; right: 0; top: 50%; transform: translateY(-50%); background-repeat: no-repeat; opacity: 0; pointer-events: none; }  /* (its height from the frame's aspect: set on load) */
 .card.trk-scrub .trk-strip { opacity: 1; }
 .card.trk-scrub .thumb img { opacity: 0; }
+.card .trk-strip-ld { position: absolute; top: 6px; right: 6px; z-index: 3; font-size: 14px; line-height: 0; color: #fff; pointer-events: none; filter: drop-shadow(0 1px 2px rgb(0 0 0 / .7)); }  /* (filmstrip.js: a strip being made) */
+.card .trk-strip-ld::before { margin: 0; }
 .card.trk-video .thumb, .card.vstrip .thumb { touch-action: pan-y; }
 .card.trk-busy { opacity: .6; }
 .trk-codes { display: flex; gap: 4px; }

@@ -2,7 +2,8 @@
 //   desktop: the mouse over the video tile shows its strip (.card.trk-scrub, the strip URL, frame by x: first at
 //   the left edge, last at the right); leaving hides it; a press-and-move (marquee) does not scrub; the picture tile
 //   has none; Settings shows the fields and the cache size; frames = 3 makes a 3-frame strip (middle at 50 %);
-//   Clear empties the cache; the switch off stops the scrub;
+//   while a strip is being made (the answer held back here) the loading mark sits in the tile's top-right corner
+//   and goes once the strip is there; Clear empties the cache; the switch off stops the scrub;
 //   touch (phone): a finger dragged sideways on the video tile shows a frame while it moves, none after it lifts.
 "use strict";
 const L = require("./r0_lib.cjs");
@@ -65,6 +66,17 @@ L.run(async (cfg, t) => {
   t.eq("frames clamped to 50", await p.inputValue("#vstripFrames"), "50");
   await p.fill("#vstripFrames", "3");
   await p.press("#vstripFrames", "Enter");
+  await p.route("**/api/vstrip/**", async (r) => { await new Promise((ok) => setTimeout(ok, 800)); await r.continue(); });
+  const bm = await box(p, vid);
+  await p.mouse.move(bm.x + bm.width / 2, bm.y + bm.height / 2);
+  const markSel = `.card[data-id="${vid}"] .thumb .trk-strip-ld`;
+  const shown = await p.waitForSelector(markSel, { timeout: 3000 }).then(() => true, () => false);
+  const where = await p.evaluate((sel) => { const m = document.querySelector(sel), t = m?.closest(".thumb"); if (!m) return null; const a = m.getBoundingClientRect(), b = t.getBoundingClientRect(); return { right: b.right - a.right, top: a.top - b.top, w: b.width }; }, markSel);
+  t.ok("making: loading mark shown", shown, where);
+  t.ok("making: mark in the top-right corner", !!where && where.right < 16 && where.top < 16, where);
+  await p.waitForFunction((id) => document.querySelector(`.card[data-id="${id}"] .trk-strip`)?.style.backgroundImage, vid, { timeout: 30000 }).catch(() => {});
+  t.ok("made: mark gone", !(await p.$(markSel)));
+  await p.unroute("**/api/vstrip/**");
   const s2 = await sweep(p, vid);
   t.ok("3-frame strip asked", /[?&]n=3\b/.test(s2.mid.bg), s2.mid.bg);
   t.eq("3 frames", s2.mid.size, "300% 100%");

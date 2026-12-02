@@ -14,6 +14,19 @@ Entry format (heading must be exactly `## <version> — <YYYY-MM-DD> — <title>
 
 Add new entries directly below this line.
 
+## 0.165.1 — 2026-12-02 — Loading mark on a tile while its filmstrip is being made
+- **What:** while a video tile's (or a tracker record's) filmstrip is being made, the turning Sight mark (`.ld`) sits
+  in the top-right corner of its thumbnail; it goes when the strip arrives or the request fails.
+- **Where:** `app/static/filmstrip.js` (`bindFilmstrip`: `busy()`, `BUSY_MS`), `index.html` CSS `.trk-strip-ld`,
+  `tests/vstrip_e2e.cjs` (the answer is held back 800 ms with `page.route` so the check doesn't hang on ffmpeg speed).
+- **Notes:** the mark appears only after 200 ms, so a strip already on disk or in the browser cache comes without a
+  flash. It stays while the request runs even after the pointer leaves the tile (it tells you the strip is coming).
+  It is a `<span>` inside `.thumb`, not a class on `.card`: the card builder rewrites `className`.
+  Review (fresh agent): no correctness bugs. Fixed its minor point: a thumbnail rebuilt while the strip is still
+  being made dropped the mark early; `want()` now puts it back (`marking`), like the strip. Left as is: on a very
+  narrow tile long top-left badges can cover the mark; a request that never settles keeps the mark up (no timeout,
+  as before). The reviewer confirmed the fix.
+
 ## 0.165.0 — 2026-12-02 — Filmstrips on video tiles (hover / finger scrub), Settings → Video
 - **What:** a library video's tile plays through its frames under the pointer (mouse / pen hover; a finger or pressed
   pen dragged sideways), like the tracker tiles. The strip (one JPEG, frames side by side) is made on the first hover
@@ -351,29 +364,3 @@ Add new entries directly below this line.
   note not following picks made while open; (7) the entity label not refreshed; (8) a reset while open wiping the
   field search (`_trkRepaint`); (9) leftover `.trkbar` / "Fields ▾" mentions. All fixed; the same reviewer confirmed
   all nine. Known, not new: in non-fixed mode `#filterPop` (up to 640 px) is not capped to a very narrow bar.
-
-## 0.153.0 — 2026-12-01 — compare.js hostable: relative imports, labels, host.container (Coreline R5)
-- **What:** no change in Sight. compare.js (version compare) can now be vendored by Coreline under `/vendor/sight/`
-  and hosted in its screening screen: (1) its imports are relative (`./keys.js`, `./video-cache-bar.js`,
-  `./viewer-input.js`, `./cursors.js`, `./labels.js`, `./review-core.js`; key-help.js is no longer imported — its
-  `HELP_HINT` text is now `compare.hint`); (2) every string goes through `host.t(key, vars)` by a `compare.*` key of
-  labels.js (≈125 keys: bar, layouts, blends, chips, "+ Add", timeline, time readout, toasts, the "?" list incl. its
-  key-column words); (3) `host.container` (an element): the overlay mounts there as `.cmp.cmp-in` (absolute, inset 0),
-  re-placed by a ResizeObserver on it; without one, Sight's fixed overlay on body.
-- **Where:** `app/static/compare.js` (imports, `T` / `ea` in `createCompare`, `LAYOUTS` holds label keys,
-  `helpGroups()` via `k()` / `h()`, `open()` mount, `showAddMenu` branch, CSS `.cmp-in`), `app/static/labels.js`
-  (`compare.*`), `docs/ARCHITECTURE.md` ("Compare host" paragraph before Store members; `compare.*` in the key groups).
-  Tests: `tests/test_r5_compare_host.py` + `tests/r5_compare_host_e2e.cjs` + `tests/r5_compare_host.html` (served
-  under `/vendor/sight/` with `/static/` blocked; desktop + phone); `tests/test_r0e_labels.py` now checks compare.js's
-  keys too (incl. the `k("…")` / `h("…")` help keys and the layout keys built at run time).
-- **Notes:** in a container the "+ Add" menu and the compare's toast are absolute inside the overlay (the menu capped to
-  the room above its button); without one both stay `fixed` on the window — Sight's split view (`body.light-split
-  .cmp { left: … }`) relies on that (the review caught a toast that would have moved). The chip drag ghost stays fixed
-  (a container under a CSS transform would offset it). `flash()` stays Sight's (body). index.html keeps its literal
-  "Compare — controls" title; `compare.help.title` is for a host's overlay. Not yet (next block): hiding bar buttons
-  whose host hook is missing, optional `store.video` / `convertForPlayback`, an A/B flip key.
-- **Review (fresh agent):** every string, escape and key checked equal to the old output; one finding fixed — the
-  toast / menu had been made absolute for Sight too, which moved them in the split view (now container-only, with a
-  test that they stay fixed without a container). Nits fixed: test comment, host.t vars asserted, menu height in a short
-  container, an unused `C.mount`. Re-review (same agent) confirmed every fix and found nothing new. Suite: test_r0_views / test_r0e_labels / the new test pass except R0Export's PDF
-  check (known, fails on master too).

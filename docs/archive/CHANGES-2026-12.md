@@ -2,6 +2,32 @@
 
 Older entries moved out of RECENT.md; newest first. Append-only history.
 
+## 0.153.0 — 2026-12-01 — compare.js hostable: relative imports, labels, host.container (Coreline R5)
+- **What:** no change in Sight. compare.js (version compare) can now be vendored by Coreline under `/vendor/sight/`
+  and hosted in its screening screen: (1) its imports are relative (`./keys.js`, `./video-cache-bar.js`,
+  `./viewer-input.js`, `./cursors.js`, `./labels.js`, `./review-core.js`; key-help.js is no longer imported — its
+  `HELP_HINT` text is now `compare.hint`); (2) every string goes through `host.t(key, vars)` by a `compare.*` key of
+  labels.js (≈125 keys: bar, layouts, blends, chips, "+ Add", timeline, time readout, toasts, the "?" list incl. its
+  key-column words); (3) `host.container` (an element): the overlay mounts there as `.cmp.cmp-in` (absolute, inset 0),
+  re-placed by a ResizeObserver on it; without one, Sight's fixed overlay on body.
+- **Where:** `app/static/compare.js` (imports, `T` / `ea` in `createCompare`, `LAYOUTS` holds label keys,
+  `helpGroups()` via `k()` / `h()`, `open()` mount, `showAddMenu` branch, CSS `.cmp-in`), `app/static/labels.js`
+  (`compare.*`), `docs/ARCHITECTURE.md` ("Compare host" paragraph before Store members; `compare.*` in the key groups).
+  Tests: `tests/test_r5_compare_host.py` + `tests/r5_compare_host_e2e.cjs` + `tests/r5_compare_host.html` (served
+  under `/vendor/sight/` with `/static/` blocked; desktop + phone); `tests/test_r0e_labels.py` now checks compare.js's
+  keys too (incl. the `k("…")` / `h("…")` help keys and the layout keys built at run time).
+- **Notes:** in a container the "+ Add" menu and the compare's toast are absolute inside the overlay (the menu capped to
+  the room above its button); without one both stay `fixed` on the window — Sight's split view (`body.light-split
+  .cmp { left: … }`) relies on that (the review caught a toast that would have moved). The chip drag ghost stays fixed
+  (a container under a CSS transform would offset it). `flash()` stays Sight's (body). index.html keeps its literal
+  "Compare — controls" title; `compare.help.title` is for a host's overlay. Not yet (next block): hiding bar buttons
+  whose host hook is missing, optional `store.video` / `convertForPlayback`, an A/B flip key.
+- **Review (fresh agent):** every string, escape and key checked equal to the old output; one finding fixed — the
+  toast / menu had been made absolute for Sight too, which moved them in the split view (now container-only, with a
+  test that they stay fixed without a container). Nits fixed: test comment, host.t vars asserted, menu height in a short
+  container, an unused `C.mount`. Re-review (same agent) confirmed every fix and found nothing new. Suite: test_r0_views / test_r0e_labels / the new test pass except R0Export's PDF
+  check (known, fails on master too).
+
 ## 0.152.0 — 2026-12-01 — Host hook focusNote: open the review on a note (Coreline)
 - **What:** `annotator.focusNote(id, assetId?)` → `Promise<boolean>` for a host that embeds annotate.js (Coreline's
   "Open in review" on a mirrored note). It opens the notes panel, picks the note as a click on its card does (seek / frame

@@ -5,7 +5,9 @@
 //
 //   bindFilmstrip(card, host, getItem, load)
 //     card     the tile (.card): gets .trk-scrub while a frame is shown (CSS hides the thumbnail)
-//     host     the picture box (.thumb): the strip <div class="trk-strip"> goes in it
+//     host     the picture box (.thumb): the strip <div class="trk-strip"> goes in it; while a strip is being made
+//              (asked and not there after BUSY_MS) the loading mark <span class="ld trk-strip-ld"> sits in its
+//              top-right corner
 //     getItem  () -> the tile's current item
 //     load     (item) -> null (no strip for it) | {key, get: () => Promise<{url, frames} | null>}
 //              key: the strip's identity (a changed key loads again); get runs once per key.
@@ -20,33 +22,48 @@ export function stripCss(frames, fx){
 // A hover asks for the strip only after the pointer has rested on the tile HOVER_MS (a sweep across the grid
 // on the way to a button asks for nothing); a press (touch, pen, mouse) asks at once.
 const HOVER_MS = 150;
+// The loading mark shows only after BUSY_MS: a strip already made (server or browser cache) comes without a flash.
+const BUSY_MS = 200;
 
 export function bindFilmstrip(card, host, getItem, load){
-  let strip = null, key = "", frames = 0, down = null, timer = 0, failed = false;
+  let strip = null, key = "", frames = 0, down = null, timer = 0, failed = false, mark = null, markTimer = 0, marking = false;
+  const busy = (on) => {
+    clearTimeout(markTimer); markTimer = 0;
+    if (!on){ marking = false; mark?.remove(); return; }
+    markTimer = setTimeout(() => {
+      markTimer = 0; marking = true;
+      if (!mark){ mark = document.createElement("span"); mark.className = "ld trk-strip-ld"; mark.title = "Making the filmstrip…"; }
+      host.appendChild(mark);
+    }, BUSY_MS);
+  };
   const want = () => {
     clearTimeout(timer); timer = 0;
     const src = load(getItem());
-    if (!src){ key = ""; frames = 0; return; }
+    if (!src){ key = ""; frames = 0; busy(false); return; }
     if (!strip){ strip = document.createElement("div"); strip.className = "trk-strip"; }
     if (strip.parentNode !== host) host.appendChild(strip);  // (the thumbnail may have been rebuilt)
+    if (marking && mark.parentNode !== host) host.appendChild(mark);
     if (key === src.key) return;
     key = src.key; frames = 0;
     strip.style.backgroundImage = "";
     const mine = key;
+    busy(true);
+    const fail = () => { if (key === mine){ key = ""; failed = true; busy(false); } };  // the next hover / touch asks again, not each move
     src.get().then((r) => {
       if (key !== mine) return;
-      if (!r){ key = ""; failed = true; return; }  // failed: the next hover / touch asks again, not each move
-      if (!(r.frames > 1)) return;
+      if (!r) return fail();
+      if (!(r.frames > 1)){ busy(false); return; }
       const img = new Image();
       img.onload = () => {
         if (key !== mine) return;
+        busy(false);
         frames = r.frames;
         strip.style.backgroundImage = `url("${r.url}")`;
         strip.style.aspectRatio = `${img.naturalWidth / frames} / ${img.naturalHeight}`;
       };
-      img.onerror = () => { if (key === mine){ key = ""; failed = true; } };
+      img.onerror = fail;
       img.src = r.url;
-    }, () => { if (key === mine){ key = ""; failed = true; } });
+    }, fail);
   };
   const soon = () => { if (failed) return; if (!timer && !frames) timer = setTimeout(want, HOVER_MS); else if (frames) want(); };
   const scrub = (x) => {

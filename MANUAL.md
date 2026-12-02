@@ -35,7 +35,7 @@
 - **Filmstrips on video tiles** — move the pointer over a video's thumbnail to play through its frames (on a touch
   screen: drag a finger sideways over its picture); the frame under the pointer shows, from the first at the left edge
   to the last at the right. The strip is made the first time you hover a video (a moment; until then the thumbnail
-  stays) and kept. Settings → Video: *Filmstrips on tiles* switches it off; *Filmstrip frames* — empty = Auto (one
+  stays, with the turning Sight mark in its top-right corner) and kept. Settings → Video: *Filmstrips on tiles* switches it off; *Filmstrip frames* — empty = Auto (one
   frame per 3 seconds of video, at least 5, at most 50), or 2–50; *Filmstrip cache (MB)* — the disk space they may use
   (empty = 500 MB; when full, the strips used longest ago are deleted and made again on the next hover); the line
   under it shows how much they use now, and *Clear* deletes them all. Frames are small (240 px on the long side, never
