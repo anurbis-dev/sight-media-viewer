@@ -274,6 +274,13 @@ function fmtTime(t, fps){
   const p = (n) => String(n).padStart(2, "0");
   return (h ? h + ":" + p(m) : m) + ":" + p(s) + "." + p(Math.min(f, Math.round(fps || 25) - 1));
 }
+// An audio note's time: m:ss.d (h:mm:ss.d past an hour).
+function fmtClock(t){
+  if (!Number.isFinite(t) || t < 0) return "";
+  const d = Math.floor(t * 10 + 1e-6), s = Math.floor(d / 10) % 60, m = Math.floor(d / 600) % 60, h = Math.floor(d / 36000);
+  const p = (n) => String(n).padStart(2, "0");
+  return (h ? h + ":" + p(m) : m) + ":" + p(s) + "." + (d % 10);
+}
 function fmtDate(ms){
   try { return new Date(ms).toLocaleString(undefined, { year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }); }
   catch { return ""; }
@@ -617,7 +624,7 @@ export function createAnnotator(host){
   const S = {
     on: false, panelOn: readJSON(panelKey, host.board ? false : true), readOn: !!readJSON(readKey, false), hidden: false, onion: !!readJSON("sight.annotate.onion", false), hiddenReplies: new Set(),
     tool: "brush", gradeLines: readJSON("sight.annotate.gradeLines", true) !== false, styles: loadStyles(), stamp: loadStamp(), stampVideos: readJSON("sight.annotate.stamp.videos", {}) || {}, stampDrag: false, stampKey: "", hold: readJSON("sight.annotate.hold", 0),
-    asset: null, kind: null, items: new Map(), saved: new Set(), loading: null, createdAt: new Map(), seenAt: new Map(), applyQ: null, statusBusy: 0,
+    asset: null, kind: null, au: null, items: new Map(), saved: new Set(), loading: null, createdAt: new Map(), seenAt: new Map(), applyQ: null, statusBusy: 0,
     sel: new Set(), crop: null, lastPtr: "mouse", undo: [], redo: [], clip: null, clipCut: false,
     light: null, bar: null, ui: null, b2: null, b3: null, layer: null,
     drag: null, hover: null, edit: null, region: null, pending: [], cleanPic: false, altHeld: false,
@@ -917,7 +924,7 @@ export function createAnnotator(host){
   // ---- versions / review state ------------------------------------------------------------------
   async function loadVersions(a){
     S.versions = []; S.prevOpen = null;
-    if (S.kind === "model3d" || isBoard()){ renderVersions(); return; }
+    if (S.kind === "model3d" || S.kind === "audio" || isBoard()){ renderVersions(); return; }
     let list = [];
     try { list = (store.versions ? await store.versions(a.id) : null) || []; } catch {}
     if (S.asset?.id !== a.id) return;
@@ -1164,8 +1171,10 @@ export function createAnnotator(host){
     paintBadge();
   }
 
-  // ---- context (video time / 3D view) ---------------------------------------------------------
+  // ---- context (video time / 3D view / audio time) ---------------------------------------------
   const video = () => S.b2?.isVid ? S.b2.media : null;
+  // An audio file (notes only, no drawings): the host's player (bindAudio), its time is the note's place.
+  const audioEl = () => (S.kind === "audio" && S.au?.el?.isConnected ? S.au.el : null);
   // A host with its own clock (the version compare: every clip follows a shared playhead) moves and stops the
   // video itself; the lightbox lets the annotator drive the element directly.
   const vidPause = (v) => { if (host.pauseVideo) host.pauseVideo(); else if (!v.paused) v.pause(); };
@@ -1341,6 +1350,10 @@ export function createAnnotator(host){
       if (!v) return null;
       return { t: frameStart(v.currentTime), hold: S.hold };
     }
+    if (S.kind === "audio"){
+      const a = audioEl();
+      return a ? { t: Math.round((a.currentTime || 0) * 1000) / 1000 } : null;
+    }
     if (S.kind === "model3d"){
       const cam = curCam();
       if (!cam) return null;
@@ -1486,6 +1499,7 @@ export function createAnnotator(host){
   }
   function ctxLabel(c){
     if (!c) return "";
+    if (c.t != null && S.kind === "audio") return fmtClock(c.t);
     if (c.t != null) return T("ctx.frame", { time: fmtTime(c.t, S.fps), frame: Math.round(c.t * S.fps) });
     if (c.vk) return T("ctx.view", { n: viewNumber(c.vk) || "" });
     return "";
@@ -3634,7 +3648,7 @@ export function createAnnotator(host){
     const menu = el.querySelector(".an-menu:not(.an-trk)"), exBtn = el.querySelector("[data-act=export]");
     exBtn.onclick = () => {
       menu.hidden = !menu.hidden;
-      if (!menu.hidden){ paintXbg(); menu.querySelector(".an-mbg").hidden = isBoard() || S.kind === "model3d" || !picExports(); }  // (2D pictures only)
+      if (!menu.hidden){ paintXbg(); menu.querySelector(".an-mbg").hidden = isBoard() || S.kind === "model3d" || S.kind === "audio" || !picExports(); }  // (2D pictures only)
       // A sequence: the same exports for every clip of it that has notes (the host walks the clips).
       if (!menu.hidden) menu.querySelector(".an-mseq").hidden = !(host.seqClips?.() > 1) || isBoard() || !menu.querySelector(".an-mseq [data-exall]");
       if (!menu.hidden) menu.querySelectorAll("[data-ex=import]").forEach((x) => { x.hidden = isBoard() || !can("write"); });
@@ -3776,7 +3790,7 @@ export function createAnnotator(host){
   }
   function syncPanel(){
     const show = panelShown();
-    if (S.ui){ S.ui.hidden = !show; S.ui.classList.toggle("an-read", !S.on); }
+    if (S.ui){ S.ui.hidden = !show; S.ui.classList.toggle("an-read", !S.on && !(S.kind === "audio" && can("write"))); }
     paintLock();
     paintBadge();
     S.light?.classList.toggle("an-panel-on", show);
@@ -3787,6 +3801,7 @@ export function createAnnotator(host){
     paintBar();
     paintBoardPanel();
     if (show) renderPanel();
+    else if (S.kind === "audio") renderAudioMarks();   // (closing let go of the picked note)
   }
   // A board has no picture: the panel drops the review state, the picture text, screenshots and every export but
   // "Copy notes as text" (the .srev / PDF / page / ZIP / import formats are per asset, see docs/FORMAT.md).
@@ -3798,8 +3813,16 @@ export function createAnnotator(host){
     el.querySelectorAll("[data-ex]:not([data-ex=text])").forEach((x) => { x.hidden = b; });
     el.querySelector(".an-menu:not(.an-trk) > hr").hidden = b;
     el.querySelector(".an-mbg").hidden = b || !picExports();
+    // Audio (.an-audio, CSS): no picture — no picture text, screenshot or region, no rendered exports (PDF / page / ZIP), no tracker
+    // link (its sync sends pictured frames). The .srev, the text copy and import stay.
+    const au = S.kind === "audio";
+    el.classList.toggle("an-audio", au);
+    if (au){
+      el.querySelectorAll("[data-ex=pdf], [data-ex=html], [data-ex=zip]").forEach((x) => { x.hidden = true; });
+      el.querySelector(".an-mbg").hidden = true;
+    }
     // a link ▾ per connected tracker, none on a board (no media entity) (docs/PLAN-trackers.md decisions 10, 11)
-    paintTrkBtns(b);
+    paintTrkBtns(b || au);
   }
   // a tracker connected / disconnected in Settings → Trackers (index.html refreshTrackers): its link ▾ comes / goes live
   window.addEventListener("sight-trackers", () => { if (S.ui) paintBoardPanel(); });
@@ -3990,6 +4013,7 @@ export function createAnnotator(host){
   // S.adopt — an old sketch alone does not keep the picture clean.)
   const pendingDrawings = () => [...S.items.values()].filter((it) => isDrawing(it) && !it.data.note);
   function renderPanel(){
+    if (S.kind === "audio") renderAudioMarks();   // (the picked note's ring: Esc, a click on the empty list, closing)
     const el = S.ui;
     if (!el || el.hidden) return;
     const all = notesSorted(), num = new Map(all.map((n, i) => [n.id, i + 1]));
@@ -4027,7 +4051,7 @@ export function createAnnotator(host){
       </div>`;
     }).join("");
     if (!all.length && isBoard()) list.innerHTML = `<div class="an-hint"><p>${TH("notes.none")}</p><p>${TH("notes.hintBoard")}</p><p>${TH("notes.hintKeys", { key: "<b>?</b>" })}</p></div>`;
-    else if (!all.length) list.innerHTML = `<div class="an-hint"><p>${TH("notes.none")}</p><p>${TH(S.kind === "model3d" ? "notes.hint3d" : S.kind === "video" ? "notes.hintVideo" : "notes.hintPicture")}</p><p>${TH("notes.hintKeys", { key: "<b>?</b>" })}</p></div>`;
+    else if (!all.length) list.innerHTML = `<div class="an-hint"><p>${TH("notes.none")}</p><p>${TH(S.kind === "model3d" ? "notes.hint3d" : S.kind === "video" ? "notes.hintVideo" : S.kind === "audio" ? "notes.hintAudio" : "notes.hintPicture")}</p><p>${TH("notes.hintKeys", { key: "<b>?</b>" })}</p></div>`;
     list.scrollTop = scroll;
     renderViews();
     renderPending();
@@ -4772,9 +4796,11 @@ export function createAnnotator(host){
     S.pinFocus = S.pinFocus === id ? null : id;
     const c = n.data.ctx, t0 = S.kind === "video" ? noteFrames(n)[0] : null;
     if (t0 != null){ const v = video(); if (v){ vidPause(v); vidSeek(v, landAt(t0)); } }
+    if (S.kind === "audio" && c?.t != null){ const a = audioEl(); if (a) a.currentTime = Math.max(0, Number(c.t) || 0); }
     if (c?.vk) goView(c.vk, c.v3d, c.explode);
     S.sel = new Set();
     renderSel(); renderProps(); renderPanel(); paintVisibility();
+    if (S.kind === "audio") renderAudioMarks();
     if (isBoard() && S.pinFocus === id) flyToNote(id);
   }
   // Host hook focusNote(id, assetId?) (Coreline's "Open in review"): opens the notes panel, picks the note (as a click on
@@ -4792,7 +4818,7 @@ export function createAnnotator(host){
       if (it.kind === "note" && liveReplies(it).some((r) => r.id === id)) return { note: it.id, rid: id };
     return null;
   }
-  const focusReady = () => !!S.ui && !!S.asset && !S.loading && !S.gathering && !!(S.b2 || S.b3);
+  const focusReady = () => !!S.ui && !!S.asset && !S.loading && !S.gathering && !!(S.b2 || S.b3 || S.kind === "audio");
   function focusNow(id){
     const tg = focusTarget(String(id ?? ""));
     if (!tg) return false;
@@ -5018,7 +5044,8 @@ export function createAnnotator(host){
   async function addNote(){
     if (!allowed("write")) return;
     const inp = S.ui?.querySelector(".an-input"), cin = S.ui?.querySelector(".an-cin");
-    const text = (inp?.value || "").trim(), capText = (cin?.value || "").trim();
+    // (audio has no picture text: its field is hidden, a text left in it from another file is not taken)
+    const text = (inp?.value || "").trim(), capText = S.kind === "audio" ? "" : (cin?.value || "").trim();
     // Something of this note must be here: words, a screenshot, or a drawing on screen / just made. Old sketches on
     // other frames alone do not make an empty note (they go into the next real one).
     const fresh = (it) => ctxShown(it) || (it.data.created || 0) >= S.composeSince || S.adopt.has(it.id);
@@ -5081,6 +5108,7 @@ export function createAnnotator(host){
 
   // ---- timeline markers -----------------------------------------------------------------------
   function renderMarks(){
+    if (S.kind === "audio"){ renderAudioMarks(); return; }
     const track = S.bar && S.light?.querySelector(".vbar .vtrack");
     if (!track){ host.marksChanged?.(); return; } // (no bar of its own — compare: its shared timeline shows them)
     let box = track.querySelector(".an-marks");
@@ -5110,6 +5138,51 @@ export function createAnnotator(host){
     });
     box.innerHTML = html;
     host.marksChanged?.(); // a sequence of clips (index.html) shows this clip's marks on its own bar too
+  }
+  // An audio file's notes as marks on its waveform (the host's box, bindAudio): a click / tap picks the note (the
+  // panel opens) and plays from its time.
+  function renderAudioMarks(){
+    const box = S.au?.marks, a = audioEl();
+    if (!box || !box.isConnected) return;
+    const dur = a && Number.isFinite(a.duration) && a.duration > 0 ? a.duration : (Number(S.asset?.duration) || 0);
+    if (!dur){ box.innerHTML = ""; return; }
+    let html = "";
+    notesSorted().forEach((n, i) => {
+      const t = Number(n.data.ctx?.t);
+      if (!Number.isFinite(t)) return;
+      const cls = n.data.status === "done" ? " done" : n.data.status === "progress" ? " prog" : "";
+      html += `<i class="an-mk note${cls}${S.pinFocus === n.id ? " pick" : ""}" data-note="${n.id}" style="left:${(Math.min(1, Math.max(0, t / dur)) * 100).toFixed(3)}%" title="${esc((i + 1) + ". " + fmtClock(t) + "  " + (n.data.text || "").slice(0, 80))}"><b>${i + 1}</b></i>`;
+    });
+    box.innerHTML = html;
+  }
+  // The host's audio player and the box for its marks (index.html mountWave); null unbinds.
+  function bindAudio(el, marksBox){
+    S.au = el ? { el, marks: marksBox || null } : null;
+    if (!el) return;
+    if (!vidWired.has(el)){
+      vidWired.add(el);
+      el.addEventListener("loadedmetadata", () => { if (S.au?.el === el) renderMarks(); });
+      el.addEventListener("durationchange", () => { if (S.au?.el === el) renderMarks(); });
+      // The composer's "at 1:23.4" follows the playhead.
+      const moved = () => { if (S.au?.el === el && panelShown()) renderPending(); };
+      el.addEventListener("timeupdate", moved); el.addEventListener("seeked", moved);
+    }
+    if (marksBox && !marksBox.dataset.anWired){
+      marksBox.dataset.anWired = "1";
+      marksBox.addEventListener("pointerdown", (e) => {
+        if (e.button !== 0) return;   // (the main button, a finger or a pen only)
+        const m = e.target.closest?.("[data-note]");
+        if (!m || S.au?.marks !== marksBox) return;
+        e.stopPropagation(); e.preventDefault();
+        const id = m.dataset.note;
+        if (!panelShown()) togglePanel(true);
+        if (S.pinFocus !== id) goNote(id);
+        else { const n = S.items.get(id), au = audioEl(); if (au && n?.data.ctx?.t != null) au.currentTime = Number(n.data.ctx.t) || 0; }
+        requestAnimationFrame(() => S.ui?.querySelector(`.an-list [data-id="${id}"]`)?.scrollIntoView({ block: "nearest" }));
+      });
+    }
+    renderMarks();
+    renderPending();
   }
   // The timeline's marks: {t, note?, num?}. A note has a mark on each frame it stands on (noteFrames:
   // its drawings' and its picture texts' frames — not the frame it was written on); a frame with only
@@ -5872,10 +5945,12 @@ export function createAnnotator(host){
   }
 
   // ---- mode -----------------------------------------------------------------------------------
-  const supported = () => S.kind === "image" || S.kind === "video" || S.kind === "psd" || S.kind === "model3d" || S.kind === "board";
+  // Audio has notes but nothing to draw on: the panel (its composer always open), no drawing mode.
+  const supported = () => S.kind === "image" || S.kind === "video" || S.kind === "psd" || S.kind === "model3d" || S.kind === "board" || S.kind === "audio";
+  const drawable = () => supported() && S.kind !== "audio";
   function toggle(force){
     const want = force ?? !S.on;
-    if (want && !supported()){ toast(TH("msg.unsupported")); return false; }
+    if (want && !drawable()){ toast(TH("msg.unsupported")); return false; }
     if (want && locked()){ toast(esc(lockOf().text)); return false; }
     if (want && !S.on && !allowed("write")) return false;
     if (want === S.on) return true;
@@ -5930,7 +6005,7 @@ export function createAnnotator(host){
     const b = S.light?.querySelector("#annoBtn");
     if (!b) return;
     b.classList.toggle("on", S.on);
-    b.hidden = !supported() || !can("write");
+    b.hidden = !drawable() || !can("write");
     const n = [...S.items.values()].filter((it) => it.kind === "note").length;
     const badge = b.querySelector(".an-badge");
     if (badge){ badge.textContent = n || ""; badge.hidden = !n; }
@@ -6217,6 +6292,7 @@ export function createAnnotator(host){
     (S.b2?.layerHost || S.b2?.wrap || S.b3?.host)?.querySelectorAll(":scope > .an-layer").forEach((n) => n.remove());
     S.b2?.wrap?.querySelectorAll(":scope > .an-layer").forEach((n) => n.remove());
     S.b2 = S.b3 = null;
+    S.au = null;   // (the audio player binds itself after: index.html mountWave)
     S.layer = null;
     S.anchors = {};
     S.items.clear(); S.saved.clear(); S.createdAt.clear(); S.seenAt.clear(); S.sel.clear(); S.crop = null;
@@ -6230,7 +6306,7 @@ export function createAnnotator(host){
     looseSig = null;
     S.fps = 25; S.fpsKnown = false;
     S.lastSig = "";
-    if (S.on && (!supported() || locked())) toggle(false);   // (a file still locked by a tracker check: no drawing)
+    if (S.on && (!drawable() || locked())) toggle(false);   // (a file still locked by a tracker check: no drawing)
     if (S.on && !can("write")) toggle(false);  // (rights may differ per file)
     paintBadge();
     paintBar();
@@ -6383,6 +6459,8 @@ export function createAnnotator(host){
     setHidden: (v) => { if (!!v !== !!S.hidden && S.asset) toggleHidden(); },
     repaintEye: () => paintBadge(),
     supports: () => supported(),
+    // The lightbox's audio player (index.html mountWave) and the box over its waveform for the notes' marks.
+    bindAudio: (el, marksBox) => bindAudio(el, marksBox),
     // The open video's timeline marks: [{t, note}] (note: true for a note's frame), for a sequence's bar.
     marks: () => (S.kind === "video" ? marks().map((m) => ({ t: m.t, note: !!m.note })) : []),
     // Held R + Alt-drag turns the view while annotating (index.html rotHeld); a bare R also picked the rectangle
@@ -6698,6 +6776,7 @@ function injectStyles(){
 .an-host.an-bhost .an-bar, .an-host.an-bhost .an-props { flex-wrap: wrap; justify-content: center; }
 .an-panel.an-board .an-rs, .an-panel.an-board .an-rsh, .an-panel.an-board .an-vers, .an-panel.an-board .an-cin,
 .an-panel.an-board .an-crow [data-act=shot], .an-panel.an-board .an-crow [data-act=region] { display: none; }
+.an-panel.an-audio .an-vers, .an-panel.an-audio .an-cin, .an-panel.an-audio .an-crow [data-act=shot], .an-panel.an-audio .an-crow [data-act=region] { display: none; }
 /* Narrow layout (R0d; .an-narrow + --an-ph from annotate.js applyNarrow, never on a board): the panel sits under the
    player across the host's width, the host keeps the player above it (padding), its top edge is the handle (a
    grabber, taller for touch, never over the header's buttons at 10 px). The wide rules above are guarded with :where(:not(.an-narrow)) (no specificity). */

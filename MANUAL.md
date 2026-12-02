@@ -40,6 +40,8 @@
   (empty = 500 MB; when full, the strips used longest ago are deleted and made again on the next hover); the line
   under it shows how much they use now, and *Clear* deletes them all. Frames are small (240 px on the long side, never
   bigger than the thumbnail), about 5–10 KB each.
+  **3D models** get a turntable instead: 8 views of the model turning once round (the first is the thumbnail), made in
+  the browser on the first hover / touch and kept in the same cache, under the same switch. Gaussian splats have none.
 - **Tags** — select one or more assets and edit tags in the details panel.
 - **Details preview** — the details panel shows only the file's thumbnail plus its info, for every
   type. Playback, waveforms, font/text previews and the 3D viewer are in the lightbox (Space /
@@ -115,6 +117,13 @@
   to its frame / view (only its drawings show; Esc shows all again). The same button sits in the top bar for a
   board; there a note's picture is the part of the board you were looking at when you wrote it, and a click on it
   glides the camera back there.
+- **Notes on audio files** — open a sound file in the lightbox and press the speech-bubble button (or `C`): the
+  notes panel opens with its composer (there is nothing to draw on, so no drawing tools). Play or click the waveform
+  to the moment you mean, type the note and press Enter (or *Add*): it is pinned to that time — the composer shows
+  it (e.g. `0:12.4`) — and appears as a numbered mark above the waveform (red open, orange in progress, green
+  resolved). Click / tap a mark or the time on a note's card to play from there. Replies, states, filters, the
+  review state, *Copy notes as text*, the `.srev` file and its import work as for pictures; the PDF / HTML page / ZIP
+  exports, picture texts, screenshots and tracker links are not offered for audio.
 - **Saving notes** — notes, replies and drawings save on their own. If Sight cannot save them (the app is busy or
   was closing), a red "unsaved annotation changes — retrying" badge shows at the bottom; the changes are kept and
   sent as soon as possible, also at the next start. Click / tap the badge to retry now.

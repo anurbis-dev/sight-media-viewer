@@ -1084,9 +1084,21 @@ def build_app(lib: Library, settings: SettingsStore | None = None, dev: bool = F
             data = made[0].read_bytes()
         except OSError:
             raise HTTPException(404) from None
-        return Response(data, media_type="image/jpeg", headers={
+        media = {".png": "image/png", ".webp": "image/webp"}.get(made[0].suffix, "image/jpeg")
+        return Response(data, media_type=media, headers={
             "X-Strip-Frames": str(made[1]), "Cache-Control": "private, max-age=86400",
         })
+
+    # A 3D model's turntable strip, rendered by the page (no GL here) after GET /api/vstrip said 404.
+    @app.post("/api/vstrip/{aid}")
+    async def model_strip_upload(aid: str, request: Request, frames: int = 0, cap: float = -1, v: int = -1) -> dict:
+        data = await request.body()
+        if len(data) > lib.MODEL_STRIP_MAX_BYTES:
+            raise HTTPException(413, "strip too large")
+        made = await asyncio.to_thread(lib.save_model_strip, aid, data, frames, cap if cap >= 0 else None, v if v >= 0 else None)
+        if not made:
+            raise HTTPException(400, "not a 3D model's strip")
+        return {"ok": True, "frames": made[1]}
 
     @app.get("/api/vstrips")
     def video_strips_stats(cap: float = -1) -> dict:

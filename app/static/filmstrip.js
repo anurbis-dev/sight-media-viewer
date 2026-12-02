@@ -9,10 +9,14 @@
 //              (asked and not there after BUSY_MS) the loading mark <span class="ld trk-strip-ld"> sits in its
 //              top-right corner
 //     getItem  () -> the tile's current item
-//     load     (item) -> null (no strip for it) | {key, get: () => Promise<{url, frames} | null>}
-//              key: the strip's identity (a changed key loads again); get runs once per key.
+//     load     (item) -> null (no strip for it) | {key, get: () => Promise<{url, frames} | null>, lazy?}
+//              key: the strip's identity (a changed key loads again); get runs once per key. lazy: a finger / pen
+//              asks only once it moves sideways, not on a press (a 3D strip costs the page a model download and a
+//              render — a finger scrolling a phone grid must not start one on every tile it lands on).
 //   stripCss(frames, fx) -> {size, pos, frame}   CSS background for the frame at fraction fx (0…1)
-//   localStripLoader(opts) -> load for library videos: opts.enabled(), .frames() (0 = auto), .capMb()
+//   localStripLoader(opts) -> load for library videos and 3D models: opts.enabled(), .frames() (0 = auto), .capMb(),
+//              .renderModel(item, frames) -> Promise<Blob | false | null> (a 3D model's turntable, made by the page;
+//              false = never for this item, null = failed this time)
 
 export function stripCss(frames, fx){
   const i = Math.min(frames - 1, Math.max(0, Math.floor(fx * frames)));
@@ -75,14 +79,22 @@ export function bindFilmstrip(card, host, getItem, load){
   const stop = () => card.classList.remove("trk-scrub");
   host.addEventListener("pointerenter", (e) => { failed = false; if (e.pointerType !== "touch") soon(); });
   host.addEventListener("pointermove", (e) => {
-    if (down){ if (Math.abs(e.clientX - down.x) > 8){ down.moved = true; scrub(e.clientX); } return; }  // finger / pen pressed
+    if (down){  // finger / pen pressed
+      if (Math.abs(e.clientX - down.x) > 8){ if (!down.moved && down.lazy) want(); down.moved = true; scrub(e.clientX); }
+      return;
+    }
     if (e.pointerType === "mouse" || e.pointerType === "pen"){
       if (e.buttons){ stop(); return; }  // a mouse marquee, a tile drag, the tile-size drag: not a hover
       soon(); scrub(e.clientX);
     }
   });
   host.addEventListener("pointerleave", () => { clearTimeout(timer); timer = 0; stop(); });
-  host.addEventListener("pointerdown", (e) => { failed = false; want(); if (e.pointerType === "touch" || e.pointerType === "pen") down = { x: e.clientX, moved: false }; });
+  host.addEventListener("pointerdown", (e) => {
+    failed = false;
+    const finger = e.pointerType === "touch" || e.pointerType === "pen", lazy = finger && !frames && !!load(getItem())?.lazy;
+    if (!lazy) want();
+    if (finger) down = { x: e.clientX, moved: false, lazy };
+  });
   const end = () => { down = null; stop(); };
   host.addEventListener("pointerup", end); host.addEventListener("pointercancel", end);
 }
@@ -93,9 +105,21 @@ export function bindFilmstrip(card, host, getItem, load){
 const MAX_KEPT = 2000;
 const kept = new Map();  // key -> Promise<{url, frames} | null>
 
+// 3D models: a turntable of MODEL_STRIP_FRAMES views. The server has no GL, so its GET answers 404 until the page
+// has rendered the strip (opts.renderModel) and uploaded it (POST, same path); the tile then shows it from a URL
+// with "&m=1" (the 404 must not be the browser's answer for it).
+export const MODEL_STRIP_FRAMES = 8;
+// No turntable: Gaussian splats (by extension; a splat .ply is found by the render, which then says null — that key
+// is remembered in noStrip, so the tile stops asking: no loading mark and no model download on every hover).
+const SPLAT_EXTS = new Set([".splat", ".spz", ".ksplat", ".sog"]);
+const noStrip = new Set();
+export function hasModelStrip(a){ return !!a && a.kind === "model3d" && !SPLAT_EXTS.has(String(a.ext || "").toLowerCase()); }
+
 export function localStripLoader(opts){
   return (a) => {
-    if (!a || a.kind !== "video" || a.trk || a.status === "missing" || !opts.enabled()) return null;
+    if (!a || a.trk || a.status === "missing" || !opts.enabled()) return null;
+    if (a.kind === "model3d") return opts.renderModel && hasModelStrip(a) ? modelStrip(a, opts) : null;
+    if (a.kind !== "video") return null;
     const n = opts.frames();
     // (e: bumped by Clear — a new URL, so the browser cache cannot answer with the strip just deleted)
     const url = `/api/vstrip/${encodeURIComponent(a.id)}?n=${n}&v=${a.thumb_v || 0}&e=${epoch}&cap=${opts.capMb()}`;
@@ -117,6 +141,35 @@ export function localStripLoader(opts){
   };
 }
 
+function modelStrip(a, opts){
+  const id = encodeURIComponent(a.id), cap = opts.capMb();
+  const url = `/api/vstrip/${id}?v=${a.thumb_v || 0}&e=${epoch}&cap=${cap}`;
+  const key = `${a.id}|m|${a.thumb_v || 0}|${epoch}`;
+  if (noStrip.has(key)) return null;
+  return {
+    key,
+    lazy: true,
+    get(){
+      let p = kept.get(key);
+      if (p) return p;
+      const make = () => opts.renderModel(a, MODEL_STRIP_FRAMES).then((blob) => {
+        if (blob === false) noStrip.add(key);  // a splat .ply, a model that does not load: not asked again
+        if (!blob) return null;  // (null: an error / a lost GL context — the next hover tries again)
+        // (v: the server refuses the strip if a new thumbnail — a turn — landed while this one was rendered)
+        return fetch(`/api/vstrip/${id}?frames=${MODEL_STRIP_FRAMES}&cap=${cap}&v=${a.thumb_v || 0}`, { method: "POST", body: blob })
+          .then((r) => r.ok ? { url: url + "&m=1", frames: MODEL_STRIP_FRAMES } : null);
+      });
+      p = fetch(url)
+        .then((r) => r.ok ? { url, frames: Number(r.headers.get("X-Strip-Frames")) || 0 } : r.status === 404 ? make() : null)
+        .catch(() => null);
+      p.then((r) => { if (!r && kept.get(key) === p) kept.delete(key); });
+      kept.set(key, p);
+      if (kept.size > MAX_KEPT) kept.delete(kept.keys().next().value);
+      return p;
+    },
+  };
+}
+
 // Forgets every strip (Settings → Clear): the next hover asks the server again (a new URL: past the browser cache).
 let epoch = 0;
-export function forgetStrips(){ kept.clear(); epoch++; }
+export function forgetStrips(){ kept.clear(); noStrip.clear(); epoch++; }

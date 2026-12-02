@@ -307,6 +307,15 @@ build_app_macos.sh       macOS build (dist/Sight.app); on Linux the same script 
   header (that fills the browser cache) and shows the same URL as the tile's background. Theme keys `vstrip`,
   `vstripFrames` (0 = auto), `vstripCap` (0 = 500). Video tiles get `.vstrip` (`touch-action: pan-y`), or the browser
   takes a sideways finger as a pan and cancels the pointer.
+- 3D model tiles get a turntable strip in the same cache (`MODEL_STRIP_FRAMES` = 8 views, one full turn of the model
+  around the vertical axis through its centre; camera, key light and environment still; frame 0 = the card
+  thumbnail). No GL on the server: `GET /api/vstrip/{id}` only looks it up (404 = not made); the page renders it
+  (`renderModelStrip` in index.html — the thumbnail's scene from `thumbScene`, queued on the thumbnail chain, one
+  GL context) and uploads it (`POST /api/vstrip/{id}?frames=&cap=`, `Library.save_model_strip`: sniffed PNG / WebP /
+  JPEG, ≤ 8 MB, frames 2…50), then shows it from the GET URL plus `&m=1` (the 404 is not the browser's answer for
+  it). Transparent background (WebP, PNG where the browser cannot encode WebP), so the card's thumb-block colour
+  shows through like the thumbnail. File `…_m_<frames>.webp|png`; a new model thumbnail (`save_uploaded_thumb`:
+  a turn, a refresh, a new thumbnail version) deletes the model's strip. Splats get none.
 - Scrub copy (lightbox, `attachViewer` `loadScrubCopy`): a browser seek decodes from the keyframe
   before the target, so a long-GOP clip costs ~0.9 ms per frame of distance (416x960 H.264; ~230 ms
   at the end of an 8.3 s GOP) — RAM cache or not. When the clip's metadata is in, it has a picture
@@ -539,6 +548,16 @@ side-by-side/stacked); header button `#splitBtn` toggles the grid pane.
 ## Annotations / review (lightbox)
 
 (The same editor also runs on Canvas boards, scope `board` — see "Board annotations" under Canvas.)
+
+**Audio files (notes only).** `supported()` includes `audio`; `drawable()` does not, so `toggle(true)` refuses and the
+A button stays hidden. The panel's composer shows without the drawing mode (`syncPanel`: no `an-read` for audio with
+"write"); `.an-audio` hides the picture text, screenshot, region and version strip (CSS), `paintBoardPanel` hides the
+PDF / page / ZIP exports and the tracker links. There is no viewer binding (`S.b2` / `S.b3` stay null): index.html
+`mountWave` calls `annot.bindAudio(audioEl, .wave-marks)` after `setAsset` (only for the lightbox's `waveLight`, only
+when `light.asset` is that file); `setAsset` drops `S.au`. `ctxNow` → `{t}` from the player (3 dp, no frame snap),
+`ctxLabel` → `fmtClock` (m:ss.d), `goNote` seeks the player on a pick, `renderMarks` → `renderAudioMarks` (numbered
+heads over the waveform; their `pointerdown` stops before the waveform's seek). `focusReady` accepts audio without
+a viewer. Test: `tests/test_audio_notes_ui.py` (`audio_notes_e2e.cjs`).
 
 **Toolbar preferences** — one styles object and one frame-stamp look (`sharedStyles`, `sharedStamp` in
 annotate.js), shared by the lightbox, compare and the board. Keys: `sight.annotate.styles`,

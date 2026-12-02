@@ -14,6 +14,60 @@ Entry format (heading must be exactly `## <version> — <YYYY-MM-DD> — <title>
 
 Add new entries directly below this line.
 
+## 0.167.0 — 2026-12-02 — Notes on audio files
+- **What:** an audio file in the lightbox gets the notes panel (speech-bubble button / `C`) with its composer: a
+  note is pinned to the player's time, shows as a numbered mark above the waveform (state colours), and a click /
+  tap on a mark or on the card's time plays from there. Replies, states, filters, review state, `.srev` export /
+  import and the text copy work as for pictures; no drawing tools.
+- **Where:** `app/static/annotate.js` (`supported` / new `drawable`, `audioEl`, `bindAudio`, `renderAudioMarks`,
+  `fmtClock`; audio branches in `ctxNow`, `ctxLabel`, `goNote`, `syncPanel`, `paintBoardPanel`, `loadVersions`,
+  `focusReady`; `.an-audio` CSS), `app/static/index.html` (`mountWave`: `.wave-track` / `.wave-marks`, calls
+  `annot.bindAudio`; `.wave-marks` CSS), `labels.js` (`notes.hintAudio`), new `tests/test_audio_notes_ui.py` +
+  `audio_notes_e2e.cjs`, FORMAT (audio ctx `{t}`), MANUAL, ARCHITECTURE.
+- **Notes:** no backend change — rows, counts and the `.srev` were never kind-specific. Audio has no viewer binding:
+  the player binds itself after `setAsset` (`S.au`). Deliberately not done: PDF / HTML page / ZIP exports, picture
+  texts, screenshots and tracker sync for audio (all need a picture), the HTML reviewer page and the phone app
+  (they do not open audio yet), notes in the inspector's small waveform. The A key on audio only toasts "not
+  supported". Unrelated failures seen while testing: `test_r0_views.R0Look` text snapshot is stale since 43bb492
+  (`aria-label: Entity type`), `test_annot_tools` cannot open the lightbox on a phone (the inspector takes the tap),
+  `test_r0_annotate.test_geometry_golden` failed once and passed on a rerun.
+  Undo is not offered for audio notes (Ctrl+Z / the undo button live in the drawing mode, which audio has not) —
+  as for a note deleted in read mode on a picture; intended.
+  Review (fresh agent): no crashes or data loss, the other kinds unchanged. Fixed what it found: a second click on a
+  card's time did not seek (the pick toggled off first), the mark kept its "picked" ring after Esc / an empty-list
+  click / closing the panel, a picture text typed on another file could be saved hidden into an audio note, any
+  mouse button on a mark seeked, the mark's hit area covered the top of the waveform. The same reviewer confirmed
+  the fixes; the e2e test covers the first, second and fourth.
+
+## 0.166.0 — 2026-12-02 — Turntable filmstrips on 3D model tiles
+- **What:** a 3D model's tile scrubs like a video tile (mouse / pen hover, a finger dragged sideways): 8 views of the
+  model turning once round the vertical axis; frame 0 is the card thumbnail. Same switch, cache and Clear as the video
+  strips (Settings → Video). Gaussian splats get none.
+- **Where:** `app/static/index.html` (`thumbScene` factored out of `renderModelThumb`; `renderModelStrip` /
+  `makeModelStrip`, `MODEL_STRIP_BOX`; card binding and `.vstrip` via `hasModelStrip`), `app/static/filmstrip.js`
+  (`modelStrip`, `MODEL_STRIP_FRAMES`, `hasModelStrip`, `noStrip`, `lazy` loaders in `bindFilmstrip`), `app/library.py`
+  (`save_model_strip`, `_drop_strips`, `STRIP_EXTS`, `MODEL_STRIP_REQ`; `video_strip` looks a model's strip up;
+  `save_uploaded_thumb` drops a model's strip), `app/server.py` (`POST /api/vstrip/{id}?frames=&cap=&v=`, GET's media
+  type by suffix), tests `test_video_strip.ModelStripTest`, new `test_mstrip_ui.py` + `mstrip_e2e.cjs`, MANUAL,
+  ARCHITECTURE.
+- **Notes:** no GL on the server, so GET answers 404 until the page renders the strip (the thumbnail's scene, queued on
+  `modelThumbChain` — one GL context) and POSTs it; the tile then shows GET URL + `&m=1` (the 404 must not be the
+  browser's answer). The model turns, not the camera: light and environment stay put. 240 px frames on a transparent
+  background (WebP; PNG where the browser can't encode WebP), so the card's thumb-block colour shows through; the strip
+  files may now be `.jpg` / `.png` / `.webp` (`_STRIP_NAME`, prune / stats by `STRIP_EXTS`). The fixed 8 frames ignore
+  *Filmstrip frames* (the owner: 8 is enough). On touch a model strip starts only on a sideways drag, not a tap
+  (`lazy`): a finger scrolling a phone grid would otherwise download and render every model it lands on. The POST
+  carries the `thumb_v` the page had; the server refuses it if a new thumbnail (a turn) landed meanwhile.
+  `renderModelStrip` → false = never (splat .ply, load failure; remembered per key in `noStrip`), null = retry.
+  The video e2e (`test_vstrip_ui`) needs ffmpeg and was skipped on this machine; `bindFilmstrip`'s video path is
+  unchanged (non-lazy loaders).
+  Review (fresh agent): no high-severity bugs. Fixed what it found: splat tiles showing the loading mark on every
+  hover, a tap on a phone starting a model download, an old-turn strip outliving a new thumbnail, a blank strip
+  after a lost GL context, an obj leak when `applyCompanions` throws, ModelStripTest after the main guard, and a
+  transient failure blocking the tile for the session. Left: desktop renders queued by hover are not cancelled (one
+  per tile per key, kept on the server), a brand-new model's first hover before its thumbnail exists renders once and
+  is refused, two tabs saving at once, the model GET sharing `strip_pool`. The same reviewer confirmed the fixes.
+
 ## 0.165.1 — 2026-12-02 — Loading mark on a tile while its filmstrip is being made
 - **What:** while a video tile's (or a tracker record's) filmstrip is being made, the turning Sight mark (`.ld`) sits
   in the top-right corner of its thumbnail; it goes when the strip arrives or the request fails.
@@ -295,72 +349,3 @@ Add new entries directly below this line.
   uncaught `paintChips` rejection; the inspector never asking for unread chips (`renderTrkInsp` → `trkRvQueue`); a test
   gap (the inspector following a rescan while selected). All fixed; the same reviewer confirmed each fix. Left: a note
   bound to another Version on the same site counts as not sent (as in 0.155.0, the documented rule).
-
-## 0.155.0 — 2026-12-01 — Tracker tiles: review chips synced with the tracker
-- **What:** a tracker record's tile (ShotGrid / Coreline Version) shows the library tile's chips: **N open** and the red
-  loose-drawing dot. Open = the record's open notes *on the tracker* + the linked local copy's open notes not on the
-  tracker yet; a note the tracker has counts as the tracker has it (closed here but not synced: still open). The dot
-  is the local copy's drawings not in a note (only local: on a tracker every drawing belongs to a note). Tooltip:
-  "… (ShotGrid and this computer)". Force rescan / opening the project reads the tracker's notes again; a sync, or a
-  local note change that alters the notes, re-reads that record's.
-- **Where:** `app/library.py` `tracker_reviews(key)` + `app/server.py` `GET /api/trackers/{ref}/reviews` (every linked
-  file of the key: link, sync state, loose count, notes `{id, open, data}` with text / pictures / replies stripped);
-  adapter hooks `openNotes(client, ids, {settings})` / `noteKey(note, linkState)` (`shotgrid-core.js`: one `Note`
-  search on `note_links in [...]`, open = status ≠ statusMap.done, null = open; key = `data.sg.id` or the sync state's
-  `notes[id].sg`; `coreline-core.js`: `GET /api/review/…` per record, 3 at a time, key = row id, `false` for a
-  `state.foreign` copy); `tracker-source.js` `reviewsReset / reviewsLoad / pending / chips / looseLive`;
-  `index.html` `paintCardBadges` tracker branch, `trkRvQueue`, `trkReviewChanged(aid, o)`, `trkLooseChanged`;
-  `annotate.js` trkSync calls `onReviewChanged(aid, {tracker: key})` (after success and failure). Tests:
-  `tests/sg_chips_e2e.cjs` (own project 72, purged), `tests/sg_unit.cjs`, `tests/cl_sight.cjs`.
-- **Notes:** both halves are stale-while-revalidate (what is on screen stays until the new read lands: no flicker on
-  every stroke). Tracker reads are owned per id (`rv.asked: id -> gen`); a failed read is **not** retried until a reset
-  (no request loop while the tracker is down: the tile then shows the local half). A loose stroke never reads the
-  tracker. A local note key counts once across several files linked to one record. Not done: the inspector has no
-  "open notes" row for a record; ShotGrid `noteKey` does not check `data.sg.site` (the hook has no host); an unmapped
-  ShotGrid status counts as open (tracker wins); the phone app's tracker tiles have no chips. Coreline costs one
-  request per tile painted (it has no summary of several). Pre-existing failures on Windows, unrelated:
-  `test_trackers.KeyTest.test_js_settings_form`, `test_coreline.ConfigTest.test_store`, and `test_annot_tools` (a tap
-  timeout; fails on a clean HEAD too).
-- **Review (fresh agent):** found (1) every reset blanking the local half (tiles flickered on each stroke); (2) a loose
-  stroke re-reading the tracker; (3) Coreline notes double-counted when one record is linked to two files (the import's
-  derived-id copies, `state.foreign`); (4) duplicates across files without the tracker half; (5) an `{asset}` reset
-  missing its record while a read was in flight; (6) stale answers dropping ids a newer read re-asked; (7) a vacuous
-  "no re-read" test assertion. All fixed (stale-while-revalidate, per-id generations, dedupe by key, `noteKey` false,
-  the sync flag from annotate.js). Second round: a double tracker read per sync, a failed `/reviews` wiping a good map,
-  a single-slot `reask`, a newly linked file not joining its tile — fixed (`resetGen`, keep the map, a Set, `show` →
-  `trkReviewChanged`). The same reviewer confirmed every fix.
-
-## 0.154.0 — 2026-12-01 — Tracker view: no bar of its own; one top-bar menu base
-- **What:** a tracker project no longer adds a second bar above the grid (owner: interface consistency). The project
-  name is gone; All / Shots / Assets / Sequences sit in the main top bar left of the search (`#trkSeg`); the entity
-  of the type picked and the status moved into the Filter menu, a section under the conditions (they light the
-  Filter button and count in its title); **Fields ▾ is gone** — Display options (▤) shows the tracker's tile fields
-  (search + checkboxes) while a project is open, the library's Name / Type / … otherwise. Its **Default** button is
-  gone: right-click on ▤ (a long press on touch) resets the open list's fields — the library's Display options too.
-  Every top-bar menu (Sort, Filter, Display options) now opens under its own button (it opened at the right end of the
-  button group) and scrolls with a middle-button drag (`attachPanScroll`, before: the browser's autoscroll).
-- **Where:** `app/static/tracker-source.js` (`opts.seg` instead of `opts.bar` / `registerAutoClose`; `bindSeg`,
-  `mountContext(host)` / `contextCount`, `mountFields(host)` / `resetFields()`, entity list cached as `entList`;
-  the document pointerdown listener and the `hotkey` import gone, `dispose()` a no-op), `app/static/index.html`
-  (`#trkSeg` markup + CSS, `.trkbar` / `.trkb-*` CSS gone, `renderFilterPop` [conditions][`.flt-ctx`][foot],
-  `renderFilterBtn` adds `contextCount`, `renderViewOptPop` tracker branch (`.vo-trk`), `placeTopPop`,
-  `bindResetPress` (generalised from `bindAnnoReset`), `.top-pop` → `attachPanScroll`, viewOptPop Esc / key
-  isolation), `MANUAL.md`, `docs/ARCHITECTURE.md`. Tests: `tests/sg_view_e2e.cjs` (menu under its button, no Default,
-  middle-drag scroll, right-click reset, entity in Filter + button lit), `tests/cl_view_e2e.cjs` (status in Filter),
-  `tests/trackers_e2e.cjs`, `tests/trackers_multi_e2e.cjs` (`#trkSeg`).
-- **Notes:** the rule the owner set: any window with overflowing content uses the base menu (`.top-pop`: placement,
-  middle-drag scroll, auto-close), never a new box with the browser's own scrolling; resets are right-click / long
-  press on the button or on a numeric control, never a "Default" button. "Save as smart collection" still saves the
-  conditions only (a note says the entity / status are not in it). The phone app's own *Fields* sheet is unchanged.
-  Opening / leaving a project closes an open Display options (its content changes). Pre-existing Windows failures
-  as before: `test_trackers.KeyTest.test_js_settings_form`, `test_coreline.ConfigTest.test_store`.
-- **Review (fresh agent):** found (1) a late schema answer of `mountFields` able to land in the library's Display
-  options or another tracker's (host is a permanent element) — now a per-source counter + the caller's `alive()`;
-  (2) `placeTopPop` pushing menus off the bar on a phone / beside the lightbox — now clamped inside `.main > .top`
-  (width measured from the bar's left end, then frozen; `right: auto`, the CSS `right: 0` stretched it);
-  (3) the type buttons able to push Filter / ▤ off a phone's bar — `.trk-seg` now shrinks and scrolls sideways
-  (middle-drag too); (4) the library reset used `DEFAULT_THEME`, not `RUNTIME_DEFAULT_THEME`; (5) an entity gone from
-  the list cleared silently (button count stale) — now `onChange("filter")`; (6) the foot's "not the entity / status"
-  note not following picks made while open; (7) the entity label not refreshed; (8) a reset while open wiping the
-  field search (`_trkRepaint`); (9) leftover `.trkbar` / "Fields ▾" mentions. All fixed; the same reviewer confirmed
-  all nine. Known, not new: in non-fixed mode `#filterPop` (up to 640 px) is not capped to a very narrow bar.

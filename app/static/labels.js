@@ -366,6 +366,7 @@ export const LABELS = Object.freeze({
   "notes.none": "No notes yet.",
   "notes.hintBoard": "Draw anywhere on the board, then type a note below — the drawings are attached to it. Click a note to bring its drawings into view.",
   "notes.hintVideo": "Draw on the frame, then type a note below — the drawings are attached to it. Notes are pinned to the current frame and show as markers on the timeline.",
+  "notes.hintAudio": "Play or click the waveform to the moment you mean, then type a note below — it is pinned to that time and shows as a numbered mark on the waveform. Click a mark or a note's time to play from there.",
   "notes.hint3d": "Draw on the view, then type a note below — the drawings are attached to it. The camera, shading and lights are saved with the note.",
   "notes.hintPicture": "Draw on the picture, then type a note below — the drawings are attached to it.",
   "notes.hintKeys": "Press {key} (or the {key} button in the toolbar) for all shortcuts.",

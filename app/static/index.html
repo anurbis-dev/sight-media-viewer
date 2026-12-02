@@ -456,6 +456,21 @@ html.ctrl-down .card { cursor: default; }
 .wave-audio { display: none; }
 .wave-light .wave-bars { height: 96px; }
 .wave-light .wave-play { width: 44px; height: 44px; font-size: 16px; }
+/* Audio notes (annotate.js bindAudio): a numbered head above the waveform and a line down through it per note. */
+.wave-track { position: relative; }
+.wave-marks { position: absolute; inset: 0; pointer-events: none; }
+.wave-marks .an-mk.note { top: -24px; bottom: 0; height: auto; width: 2px; margin: 0 0 0 -1px; border-radius: 0; background: transparent; box-shadow: none; transform: none; pointer-events: none; }
+.wave-marks .an-mk.note::after { content: ""; position: absolute; left: 0; top: 20px; bottom: 0; width: 2px; background: #ff453a; opacity: .75; }
+.wave-marks .an-mk.note b { pointer-events: auto; cursor: pointer; }
+.wave-marks .an-mk.note b { position: absolute; left: 50%; top: 0; transform: translateX(-50%); min-width: 20px; height: 20px; padding: 0 5px; box-sizing: border-box;
+  border-radius: 10px; background: #ff453a; box-shadow: 0 0 0 1.5px #fff; color: #fff; font: 600 11px/20px system-ui, sans-serif; text-align: center; }
+.wave-marks .an-mk.note b::before { content: ""; position: absolute; inset: -10px -8px 0; } /* a finger-sized hit area, not over the bars */
+.wave-marks .an-mk.note.prog b, .wave-marks .an-mk.note.prog::after { background: #ff9f0a; }
+.wave-marks .an-mk.note.done b, .wave-marks .an-mk.note.done::after { background: #34c759; }
+.wave-marks .an-mk.note.pick b { box-shadow: 0 0 0 2.5px #fff, 0 0 0 4px rgb(0 0 0 / .4); }
+.wave-marks .an-mk.note:hover { transform: none; }
+.wave-marks .an-mk.note:hover b { filter: brightness(1.15); }
+.wave-light .wave-body { padding-top: 26px; }
 .stack { position: relative; width: 100%; height: 100%; }
 .stack i { position: absolute; inset: 18px 36px; border-radius: 10px; overflow: hidden; border: 1px solid var(--border-strong); background: var(--card-bg); box-shadow: 0 12px 28px rgb(0 0 0 / .5); }
 .stack i img { width: 100%; height: 100%; object-fit: cover; }
@@ -1010,7 +1025,7 @@ import { hotkey, runHotkeys } from "/static/keys.js";
 import { showKeyHelp, keyHelpOpen, onKeyHelpKey, isHelpKey, HELP_HINT } from "/static/key-help.js";
 import { setCursor, during as cursorDuring, zoomCursor } from "/static/cursors.js";
 import { createTrackerSource } from "/static/tracker-source.js";
-import { bindFilmstrip, localStripLoader, forgetStrips } from "/static/filmstrip.js";
+import { bindFilmstrip, localStripLoader, forgetStrips, hasModelStrip } from "/static/filmstrip.js";
 import "/static/trackers-core.js";  // globalThis.SightTrackers — the tracker registry (docs/ARCHITECTURE.md "Tracker adapters")
 import "/static/shotgrid-core.js";  // globalThis.SightShotGrid — registers the ShotGrid adapter (annotate.js syncs through it)
 import "/static/coreline-core.js";  // globalThis.SightCoreline — registers the Coreline adapter (docs/CORELINE.md)
@@ -3578,7 +3593,7 @@ function ensureCard(a, i, L, pos){
     cardPool.set(a.id, el);
     fillThumb(el, a, false, pos);
     if (a.trk) trkSrc.bindFilmstrip(el, el.querySelector(".thumb"), () => assetById(el.dataset.id));
-    else if (a.kind === "video") bindFilmstrip(el, el.querySelector(".thumb"), () => assetById(el.dataset.id), localStrip);
+    else if (a.kind === "video" || hasModelStrip(a)) bindFilmstrip(el, el.querySelector(".thumb"), () => assetById(el.dataset.id), localStrip);
   }
   el.dataset.i = String(i);
   const on = state.selectedIds.includes(a.id);
@@ -3630,7 +3645,7 @@ function ensureCard(a, i, L, pos){
     el.querySelector(".meta").hidden = !!L.compact;
     el.classList.toggle("trk-video", !!a.trkVideo);
   }
-  el.classList.toggle("vstrip", !a.trk && a.kind === "video" && state.theme.vstrip !== false);  // (a finger's sideways drag scrubs)
+  el.classList.toggle("vstrip", !a.trk && (a.kind === "video" || hasModelStrip(a)) && state.theme.vstrip !== false);  // (a finger's sideways drag scrubs)
   paintCardBadges(el, a);
   fillThumb(el, a, false, pos);
   return el;
@@ -3769,45 +3784,96 @@ async function renderModelThumb(a){
       await renderSplatThumb(THREE, r, a);
       return;
     }
-    const scene = new THREE.Scene();
-    scene.background = null;
-    const camera = new THREE.PerspectiveCamera(50, 1, 0.01, 2000);
-    camera.position.set(2, 1.4, 2.2);
-    // Env texture belongs to the thumb renderer's GL context; rebuilt if that context was lost.
-    if (!thumbEnvTex || thumbEnvTex._renderer !== r){
-      thumbEnvTex = buildEnvTexture(THREE, r, ENV_PRESETS.studio);
-      if (thumbEnvTex) thumbEnvTex._renderer = r;
-    }
-    scene.environment = thumbEnvTex;
-    scene.environmentIntensity = THUMB_ENV_INTENSITY;
-    // No env map (PMREM failed) → fall back to a flat ambient so the model isn't black.
-    if (!thumbEnvTex) scene.add(new THREE.AmbientLight(0xffffff, 0.8));
-    const D2R = Math.PI / 180;
-    const key = new THREE.DirectionalLight(0xffffff, THUMB_KEY.i);
-    const az = THUMB_KEY.az * D2R, el = THUMB_KEY.el * D2R;
-    key.position.set(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)).multiplyScalar(5);
-    scene.add(key);
-    const obj = await loadModel(THREE, `/api/file/${a.id}`, a.ext, undefined, a.id);
-    if (!obj) return;
-    await applyCompanions(THREE, obj, a.id);
-    const turns = getModelTurns(a.id);
-    if (turns){
-      const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -turns * Math.PI / 2);
-      obj.quaternion.premultiply(q);
-      obj.position.applyQuaternion(q);
-    }
-    const target = new THREE.Vector3();
-    frameObject3d(THREE, obj, scene, camera, target);
-    camera.lookAt(target);
+    const set = await thumbScene(THREE, r, a);
+    if (!set) return;
     r.clear();
-    r.render(scene, camera);
+    r.render(set.scene, set.camera);
     const blob = await new Promise((resolve) => thumbCanvas.toBlob((b) => resolve(b), "image/png"));
-    disposeObj3d(obj);
+    disposeObj3d(set.obj);
     if (!blob) return;
     // The server publishes a "thumb" SSE event on success, which applyThumb() already handles.
     await fetch("/api/thumb/" + a.id, { method: "POST", body: blob });
   } catch (err) {
     console.warn("model thumbnail failed", a.id, err);
+  }
+}
+
+// The thumbnail's scene for model `a` (lights, the manual turn, the framing): {scene, camera, obj, target} or null.
+// Shared by the card thumbnail and the tile's turntable strip, so frame 0 of the strip is the thumbnail.
+async function thumbScene(THREE, r, a){
+  const scene = new THREE.Scene();
+  scene.background = null;
+  const camera = new THREE.PerspectiveCamera(50, 1, 0.01, 2000);
+  camera.position.set(2, 1.4, 2.2);
+  // Env texture belongs to the thumb renderer's GL context; rebuilt if that context was lost.
+  if (!thumbEnvTex || thumbEnvTex._renderer !== r){
+    thumbEnvTex = buildEnvTexture(THREE, r, ENV_PRESETS.studio);
+    if (thumbEnvTex) thumbEnvTex._renderer = r;
+  }
+  scene.environment = thumbEnvTex;
+  scene.environmentIntensity = THUMB_ENV_INTENSITY;
+  // No env map (PMREM failed) → fall back to a flat ambient so the model isn't black.
+  if (!thumbEnvTex) scene.add(new THREE.AmbientLight(0xffffff, 0.8));
+  const D2R = Math.PI / 180;
+  const key = new THREE.DirectionalLight(0xffffff, THUMB_KEY.i);
+  const az = THUMB_KEY.az * D2R, el = THUMB_KEY.el * D2R;
+  key.position.set(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)).multiplyScalar(5);
+  scene.add(key);
+  const obj = await loadModel(THREE, `/api/file/${a.id}`, a.ext, undefined, a.id);
+  if (!obj) return null;
+  try { await applyCompanions(THREE, obj, a.id); } catch (err){ disposeObj3d(obj); throw err; }
+  const turns = getModelTurns(a.id);
+  if (turns){
+    const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -turns * Math.PI / 2);
+    obj.quaternion.premultiply(q);
+    obj.position.applyQuaternion(q);
+  }
+  const target = new THREE.Vector3();
+  frameObject3d(THREE, obj, scene, camera, target);
+  camera.lookAt(target);
+  return { scene, camera, obj, target };
+}
+
+// A 3D tile's turntable strip (filmstrip.js, the library tile hover / finger scrub): `frames` views of the model
+// turning once around the vertical axis through its centre, lights and camera still — frame 0 is the card
+// thumbnail. Frames fit MODEL_STRIP_BOX px (like the video strips' frames), side by side on a transparent
+// background: WebP where the browser encodes it, else PNG. Queued on the thumbnail chain (one GL context).
+// Resolves to a Blob; false = never (a splat — no turntable for those —, a model that does not load); null = not
+// this time (an error, a lost GL context: the next hover tries again). Not cached here: the server
+// keeps the uploaded strip (POST /api/vstrip).
+const MODEL_STRIP_BOX = 240;
+function renderModelStrip(a, frames){
+  const job = modelThumbChain.then(() => makeModelStrip(a, frames)).catch((err) => { console.warn("model strip failed", a.id, err); return null; });
+  modelThumbChain = job.then(() => {}, () => {});
+  return job;
+}
+async function makeModelStrip(a, frames){
+  const THREE = await import("three");
+  if (!MODEL_EXT_LOADERS.has((a.ext || "").toLowerCase()) || await isSplatAsset(a.id, a.ext)) return false;
+  const r = getThumbRenderer(THREE);
+  const set = await thumbScene(THREE, r, a);
+  if (!set) return false;
+  try {
+    const box = MODEL_STRIP_BOX, sheet = document.createElement("canvas");
+    sheet.width = box * frames; sheet.height = box;
+    const g = sheet.getContext("2d");
+    g.imageSmoothingQuality = "high";
+    const { scene, camera, obj, target } = set;
+    const up = new THREE.Vector3(0, 1, 0), q = new THREE.Quaternion();
+    for (let i = 0; i < frames; i++){
+      if (i){  // turn the model, not the camera: the key light and the environment stay where they are
+        q.setFromAxisAngle(up, 2 * Math.PI / frames);
+        obj.quaternion.premultiply(q);
+        obj.position.sub(target).applyQuaternion(q).add(target);
+      }
+      r.clear();
+      r.render(scene, camera);
+      g.drawImage(thumbCanvas, i * box, 0, box, box);
+    }
+    if (r.getContext().isContextLost()) return null;  // (a lost context renders nothing: a blank strip would be kept)
+    return await new Promise((resolve) => sheet.toBlob((b) => resolve(b), "image/webp", 0.85));
+  } finally {
+    disposeObj3d(set.obj);
   }
 }
 
@@ -6107,7 +6173,7 @@ async function mountWave(hostId, aid, src, autoplay){
   if (stale){ try { stale.pause(); } catch {} } // a still-playing previous track would keep going in the background otherwise
   host.innerHTML = `
     <div class="wave-body">
-      <div class="wave-bars"><span class="wave-loading ld">decoding…</span></div>
+      <div class="wave-track"><div class="wave-bars"><span class="wave-loading ld">decoding…</span></div><div class="wave-marks"></div></div>
       <div class="wave-time"><span data-cur>0:00</span><span data-dur>0:00</span></div>
     </div>
     <button type="button" class="wave-play" aria-label="Play">▶</button>
@@ -6121,6 +6187,8 @@ async function mountWave(hostId, aid, src, autoplay){
   const durEl = host.querySelector("[data-dur]");
   let peaks = null, duration = 0, dragging = false, rafId = 0;
   if (light) light.audio = audio;
+  // The lightbox's player is the one the notes go with (their time, the marks on the waveform: annotate.js bindAudio).
+  if (hostId === "waveLight" && light?.asset?.id === aid) annot.bindAudio(audio, host.querySelector(".wave-marks"));
 
   function isCurrent(){ return host.querySelector(".wave-audio") === audio; }
   function paint(){
@@ -9678,6 +9746,7 @@ function localStrip(a){
     enabled: () => state.theme.vstrip !== false,
     frames: () => clampStripFrames(state.theme.vstripFrames),
     capMb: () => clampStripCap(state.theme.vstripCap) || VSTRIP_CAP_DEFAULT,
+    renderModel: renderModelStrip,
   });
   return localStrip.fn(a);
 }
@@ -9863,7 +9932,7 @@ function renderOptions(){
         <input type="number" id="videoCache" min="0" step="32" placeholder="Auto" autocomplete="off" spellcheck="false" value="${t.videoCache ? t.videoCache : ""}"></label>
       ${sliderRow("Cache ahead", "videoAhead", 50, 90, 5, " %")}
       ${sliderRow("Annotation snap", "snapPx", 6, 64, 1, " px", "Ctrl (Cmd) while scrubbing a video snaps the playhead to an annotated frame within this many pixels of the pointer")}
-      <label class="opt" title="Move the pointer over a video tile (or drag a finger sideways on it) to see its frames. Each strip is made the first time, small frames (no bigger than the thumbnail), and kept in the cache below.">Filmstrips on tiles <input type="checkbox" data-opt="vstrip" ${t.vstrip !== false ? "checked" : ""}></label>
+      <label class="opt" title="Move the pointer over a video tile (or drag a finger sideways on it) to see its frames; a 3D model's tile turns the model round (8 views). Each strip is made the first time, small frames (no bigger than the thumbnail), and kept in the cache below.">Filmstrips on tiles <input type="checkbox" data-opt="vstrip" ${t.vstrip !== false ? "checked" : ""}></label>
       <label class="field" title="Frames in each strip. Empty = Auto: one frame per 3 seconds of video, at least 5, at most 50. Or type 2–50. Strips already made are made again the next time with the new count.">Filmstrip frames
         <input type="number" id="vstripFrames" min="0" max="50" step="1" placeholder="Auto" autocomplete="off" spellcheck="false" value="${clampStripFrames(t.vstripFrames) || ""}"></label>
       <label class="field" title="Disk space for filmstrips. When it is full, the strips used longest ago are deleted (they are made again on the next hover). Empty = 500 MB.">Filmstrip cache (MB)

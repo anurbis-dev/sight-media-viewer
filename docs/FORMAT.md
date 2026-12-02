@@ -273,6 +273,9 @@ placeholder is drawn.
 - Image / PSD: `null` — always visible.
 - Video: `{t, hold}` — the frame at `t` seconds; visible from `t` for `max(hold, one frame)`
   seconds; `hold: -1` = the whole clip. Notes take the same `{t, hold}`.
+- Audio (Sight 0.167+): notes only, no drawings. A note's ctx is `{t}` — seconds into the file (3 dp, the player's
+  time when it was written; no frame snapping, no `hold`). Older Sight cannot open an audio file's notes (it has no
+  notes panel for audio) but imports / keeps the rows as is; the HTML page and the phone app do not handle audio yet.
 - 3D: `{vk, cam: {p: [x, y, z], t: [x, y, z], fov, turns}}` — `vk` is the view key (all drawings
   of one camera view share it), `cam` the camera position, orbit target, vertical fov (degrees)
   and the model's quarter-turn count. A drawing shows only while the live camera matches its view

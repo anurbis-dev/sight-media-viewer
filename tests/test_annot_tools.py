@@ -106,8 +106,9 @@ class AnnotTools(unittest.TestCase):
         res = json.loads(r.stdout)
         self.assertEqual(res["errors"], [])
         # the toolbar: own buttons, hotkeys in the tooltip; the old Close / Stroke switches are gone
-        self.assertEqual(res["toolTitles"]["lasso"][-3:], "(L)")
-        self.assertTrue(res["toolTitles"]["arrows"].endswith("(Shift+W)"))
+        # (since 0.145.1 a resettable tool's tooltip goes on: "Lasso … (L) · right-click or long-press: reset this tool")
+        self.assertIn("(L)", res["toolTitles"]["lasso"])
+        self.assertIn("(Shift+W)", res["toolTitles"]["arrows"])
         self.assertEqual(res["brushProps"], {"seg": 0, "close": 0})
         self.assertEqual(res["arrowProps"], {"mode": 0, "step": 0})
         # the lasso tool: an icon row of patterns with Random, Lines = Auto, hidden for Solid

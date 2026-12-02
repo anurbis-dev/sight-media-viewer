@@ -2748,9 +2748,11 @@ class Library:
         itself, e.g. 3D models — no headless GL here) and caches it like any other thumb.
         3D thumbnails are rendered as PNG so they can carry transparency; sniff the magic
         bytes rather than trusting a client-supplied extension/content-type."""
-        row = self.query("SELECT id FROM assets WHERE id=?", (aid,))
+        row = self.query("SELECT id, kind FROM assets WHERE id=?", (aid,))
         if not row or not data:
             return False
+        if row[0]["kind"] == "model3d":
+            self._drop_strips(aid)  # a new look (a turn, a new thumbnail version): the turntable is made again
         is_png = data[:8] == b"\x89PNG\r\n\x1a\n"
         dest = self.thumbs / f"{aid}.png" if is_png else self.thumbs / f"{aid}.jpg"
         other = self.thumbs / f"{aid}.jpg" if is_png else self.thumbs / f"{aid}.png"
@@ -3089,7 +3091,12 @@ class Library:
     # never above the source. Named "<aid>_<stamp>_<req>_<frames>.jpg": <stamp> is the source's size +
     # mtime (a changed file makes it stale), <req> the asked count ("a" = auto, else the number) and
     # <frames> what it holds. One strip per asset: a new one deletes the others.
+    # 3D models get a turntable strip instead (MODEL_STRIP_FRAMES views around the vertical axis): the
+    # server has no GL, so the page renders it on the first hover and uploads it (save_model_strip); its
+    # <req> is "m" and it is a PNG / WebP (a transparent background, like the model's card thumbnail).
     STRIP_DIR = "vstrip"
+    STRIP_EXTS = (".jpg", ".png", ".webp")
+    MODEL_STRIP_REQ = "m"
     STRIP_BOX = 240                # frame long side, px (<= THUMB_SIZE)
     STRIP_MIN, STRIP_MAX = 5, 50   # auto frame count: one per STRIP_SEC_PER_FRAME s, within these
     STRIP_SEC_PER_FRAME = 3.0
@@ -3100,7 +3107,7 @@ class Library:
     STRIP_RETRY_S = 600.0          # a failed build is not tried again for this long (same file, same count)
     STRIP_VF = (f"scale=w='min({STRIP_BOX},iw)':h='min({STRIP_BOX},ih)'"
                 ":force_original_aspect_ratio=decrease:force_divisible_by=2")
-    _STRIP_NAME = re.compile(r"^(?P<aid>.+)_(?P<stamp>\d+_\d+)_(?P<req>a|\d+)_(?P<frames>\d+)\.jpg$")
+    _STRIP_NAME = re.compile(r"^(?P<aid>.+)_(?P<stamp>\d+_\d+)_(?P<req>a|m|\d+)_(?P<frames>\d+)\.(?:jpg|png|webp)$")
 
     @classmethod
     def strip_frames(cls, duration: float, n: int = 0) -> int:
@@ -3113,7 +3120,7 @@ class Library:
         return max(cls.STRIP_MIN, min(cls.STRIP_MAX, round(duration / cls.STRIP_SEC_PER_FRAME)))
 
     def _strip_file(self, aid: str, stamp: str, req: str) -> tuple[Path, int] | None:
-        for p in (self.thumbs / self.STRIP_DIR).glob(f"{aid}_{stamp}_{req}_*.jpg"):
+        for p in (self.thumbs / self.STRIP_DIR).glob(f"{aid}_{stamp}_{req}_*"):
             m = self._STRIP_NAME.match(p.name)
             if m and m["aid"] == aid:
                 return p, int(m["frames"])
@@ -3122,13 +3129,21 @@ class Library:
     def video_strip(self, aid: str, n: int = 0, cap_mb: float | None = None) -> tuple[Path, int] | None:
         """(file, frames) of video ``aid``'s filmstrip with ``n`` frames (0 = auto), made now if missing;
         None for a non-video, a missing file or no ffmpeg. ``cap_mb``: the cache cap applied after a new
-        strip (None = STRIP_CAP_MB)."""
+        strip (None = STRIP_CAP_MB). A 3D model's turntable strip is only looked up (the page makes it)."""
         a = self.resolve_asset(aid)
-        if not a or a.get("kind") != "video":
+        if not a or a.get("kind") not in ("video", "model3d"):
             return None
         stamp = self._play_stamp(a["path"])
         if not stamp:
             return None
+        if a["kind"] == "model3d":
+            hit = self._strip_file(aid, stamp, self.MODEL_STRIP_REQ)
+            if hit:
+                try:
+                    os.utime(hit[0])
+                except OSError:
+                    pass
+            return hit
         n = max(0, int(n or 0))
         req = str(self.strip_frames(0, n)) if n else "a"
         hit = self._strip_file(aid, stamp, req)
@@ -3226,21 +3241,71 @@ class Library:
             except OSError:
                 pass
             return None
-        for old in d.glob(f"{aid}_*.jpg"):  # one strip per asset: an older stamp or another count goes
+        self._drop_strips(aid, dest)  # one strip per asset: an older stamp or another count goes
+        return dest, count
+
+    def _drop_strips(self, aid: str, keep: Path | None = None) -> None:
+        """Deletes asset ``aid``'s strips except ``keep``."""
+        for old in (self.thumbs / self.STRIP_DIR).glob(f"{aid}_*"):
             m = self._STRIP_NAME.match(old.name)
-            if old != dest and m and m["aid"] == aid:
+            if old != keep and m and m["aid"] == aid:
                 try:
                     old.unlink(missing_ok=True)
                 except OSError:
                     pass
-        return dest, count
+
+    MODEL_STRIP_MAX_BYTES = 8 * 1024 * 1024
+
+    def save_model_strip(self, aid: str, data: bytes, frames: int, cap_mb: float | None = None,
+                         thumb_v: int | None = None) -> tuple[Path, int] | None:
+        """Keeps a page-rendered turntable strip of 3D model ``aid`` (PNG / WebP / JPEG, sniffed — not the
+        client's word) with ``frames`` views; (file, frames), or None (not a model, a missing file, a bad
+        picture or count, or ``thumb_v`` — the thumbnail version the page rendered against — no longer the
+        current one: a new thumbnail (a turn) landed meanwhile and dropped the strips, so this one is stale)."""
+        a = self.resolve_asset(aid)
+        if not a or a.get("kind") != "model3d" or not data or len(data) > self.MODEL_STRIP_MAX_BYTES:
+            return None
+        if thumb_v is not None and thumb_v != self.thumb_version(aid, fresh=True):
+            return None
+        frames = int(frames or 0)
+        if not self.STRIP_SET_MIN <= frames <= self.STRIP_MAX:
+            return None
+        if data[:8] == b"\x89PNG\r\n\x1a\n":
+            ext = ".png"
+        elif data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+            ext = ".webp"
+        elif data[:3] == b"\xff\xd8\xff":
+            ext = ".jpg"
+        else:
+            return None
+        stamp = self._play_stamp(a["path"])
+        if not stamp:
+            return None
+        d = self.thumbs / self.STRIP_DIR
+        d.mkdir(parents=True, exist_ok=True)
+        name = f"{aid}_{stamp}_{self.MODEL_STRIP_REQ}_{frames}"
+        dest, tmp = d / f"{name}{ext}", d / f"{name}.tmp"
+        try:
+            tmp.write_bytes(data)
+            os.replace(tmp, dest)
+        except OSError:
+            try:
+                tmp.unlink(missing_ok=True)
+            except OSError:
+                pass
+            return None
+        self._drop_strips(aid, dest)
+        self._prune_strips(dest, cap_mb)
+        return dest, frames
 
     def _prune_strips(self, keep: Path | None, cap_mb: float | None = None) -> None:
         """Deletes the least recently used strips while the folder is over ``cap_mb`` MB, never ``keep``."""
         cap = self.STRIP_CAP_MB if cap_mb is None else cap_mb
         limit = max(0.0, float(cap)) * 1024 * 1024
         found = []
-        for p in (self.thumbs / self.STRIP_DIR).glob("*.jpg"):
+        for p in (self.thumbs / self.STRIP_DIR).glob("*"):
+            if p.suffix not in self.STRIP_EXTS:
+                continue
             try:
                 st = p.stat()
             except OSError:
@@ -3262,7 +3327,9 @@ class Library:
         if cap_mb is not None:
             self._prune_strips(None, cap_mb)
         files = size = 0
-        for p in (self.thumbs / self.STRIP_DIR).glob("*.jpg"):
+        for p in (self.thumbs / self.STRIP_DIR).glob("*"):
+            if p.suffix not in self.STRIP_EXTS:
+                continue
             try:
                 size += p.stat().st_size
                 files += 1

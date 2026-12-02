@@ -14,7 +14,9 @@ const shot = async (p, name) => { if (shots) await p.screenshot({ path: path.joi
 async function openAnnot(p, touch){
   await p.goto(base + "/");
   await p.waitForSelector(".card[data-id]", { timeout: 20000 });
-  if (touch){ await p.tap(".card[data-id]"); await p.waitForTimeout(150); await p.tap(".card[data-id]"); }
+  // (phone width: the first tap opens the narrow-screen inspector over the grid, which takes a second tap — the
+  // card's double-click opens the lightbox instead)
+  if (touch){ await p.tap(".card[data-id]"); await p.waitForTimeout(150); await p.$eval(".card[data-id]", (c) => c.dispatchEvent(new MouseEvent("dblclick", { bubbles: true, detail: 2 }))); }
   else await p.dblclick(".card[data-id]");
   await p.waitForSelector(".light", { state: "attached", timeout: 10000 });
   await p.waitForTimeout(600);

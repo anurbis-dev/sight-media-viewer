@@ -142,5 +142,69 @@ class VideoStripTest(unittest.TestCase):
         self.assertIsNone(self.lib.video_strip("gone"))
 
 
+class ModelStripTest(unittest.TestCase):
+    """3D models: the page renders the turntable and uploads it (Library.save_model_strip); GET only looks it up."""
+
+    def setUp(self) -> None:
+        self.tmp = Path(tempfile.mkdtemp(prefix="sight-mstrip-"))
+        self.lib = Library(self.tmp / "home")
+        self.model = self.tmp / "m.glb"
+        self.model.write_bytes(b"glTF....")
+        self.lib._ephemeral["m1"] = {"id": "m1", "kind": "model3d", "path": str(self.model)}
+
+    def tearDown(self) -> None:
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    @staticmethod
+    def _pic(fmt: str, frames: int = 8) -> bytes:
+        from io import BytesIO
+        b = BytesIO()
+        Image.new("RGBA" if fmt != "JPEG" else "RGB", (24 * frames, 24)).save(b, fmt)
+        return b.getvalue()
+
+    def test_not_made_until_uploaded_then_found(self) -> None:
+        self.assertIsNone(self.lib.video_strip("m1"))  # no ffmpeg build for a model: the page makes it
+        made = self.lib.save_model_strip("m1", self._pic("PNG"), 8)
+        self.assertIsNotNone(made)
+        self.assertEqual(made[1], 8)
+        self.assertEqual(made[0].suffix, ".png")
+        self.assertEqual(self.lib.video_strip("m1"), made)
+        self.assertEqual(self.lib.strip_stats()["files"], 1)
+
+    def test_webp_replaces_png_one_strip_per_model(self) -> None:
+        first = self.lib.save_model_strip("m1", self._pic("PNG"), 8)
+        second = self.lib.save_model_strip("m1", self._pic("WEBP"), 8)
+        self.assertEqual(second[0].suffix, ".webp")
+        self.assertFalse(first[0].exists())
+        self.assertEqual(self.lib.video_strip("m1"), second)
+
+    def test_changed_model_file_is_stale(self) -> None:
+        self.lib.save_model_strip("m1", self._pic("PNG"), 8)
+        time.sleep(0.02)
+        self.model.write_bytes(b"glTF......changed")
+        self.assertIsNone(self.lib.video_strip("m1"))
+
+    def test_rejects_bad_input(self) -> None:
+        self.assertIsNone(self.lib.save_model_strip("m1", b"not a picture", 8))
+        self.assertIsNone(self.lib.save_model_strip("m1", self._pic("PNG"), 1))
+        self.assertIsNone(self.lib.save_model_strip("m1", self._pic("PNG"), 99))
+        self.lib._ephemeral["v1"] = {"id": "v1", "kind": "video", "path": str(self.model)}
+        self.assertIsNone(self.lib.save_model_strip("v1", self._pic("PNG"), 8))  # a video's strip is the server's
+        self.assertIsNone(self.lib.save_model_strip("nope", self._pic("PNG"), 8))
+
+    def test_clear_and_drop(self) -> None:
+        made = self.lib.save_model_strip("m1", self._pic("JPEG"), 8)
+        self.assertEqual(made[0].suffix, ".jpg")
+        self.lib._drop_strips("m1")  # (save_uploaded_thumb does this for a model: a new look)
+        self.assertIsNone(self.lib.video_strip("m1"))
+        self.lib.save_model_strip("m1", self._pic("PNG"), 8)
+        self.assertEqual(self.lib.clear_strips()["files"], 0)
+
+    def test_stale_thumbnail_version_refused(self) -> None:
+        now = self.lib.thumb_version("m1", fresh=True)
+        self.assertIsNone(self.lib.save_model_strip("m1", self._pic("PNG"), 8, thumb_v=now + 1))
+        self.assertIsNotNone(self.lib.save_model_strip("m1", self._pic("PNG"), 8, thumb_v=now))
+
+
 if __name__ == "__main__":
     unittest.main()
