@@ -2,6 +2,50 @@
 
 Older entries moved out of RECENT.md; newest first. Append-only history.
 
+## 0.150.0 — 2026-11-30 — 3D lightbox: a portrait frame fits the model across (Coreline R2b)
+- **What:** in a tall, narrow frame (a phone held upright; Coreline's R2b review page) the 3D lightbox framed by the
+  vertical field of view only, so a wide model was cut at the sides. The opening framing, a quarter turn's re-frame,
+  a splat's home and F on a selection now also respect the horizontal field of view. Landscape / square frames are
+  framed exactly as before.
+- **Where:** `app/static/model3d-core.js` (`portraitPush(aspect)`; `frameObject3d(…, aspect)` and
+  `splatHome(THREE, box, aspect)` take an optional aspect), `app/static/viewers/model3d.js` (passes the frame's
+  aspect, `frameAspect()`, at open / turn / splat `place`; `frameBox` fits by `min(vFov, hFov)`), `MANUAL.md`, `docs/ARCHITECTURE.md` (phone
+  viewer note). Tests: `tests/m3d_host_e2e.cjs` (core unit checks + Sight's lightbox in a 390 × 844 window).
+- **Notes:** the rule keeps the lightbox's own margin: the corner framing is made for the vertical FOV, and in a frame
+  `aspect` < 1 wide the horizontal FOV is the narrower (tan(h/2) = aspect · tan(v/2)), so the distance is multiplied by
+  1 / aspect along the same line (aspect clamped at 0.2, far plane moved with it, near unchanged). Aspect ≥ 1, missing
+  or not a number → factor 1, the exact old numbers, so the R0-0 3D tests (landscape) are unchanged. The phone app
+  passes no aspect and keeps its own push-back (sphere fit, 1.05); thumbnails pass none either. The home is taken
+  when the view opens / turns: turning the phone later does not re-frame (F goes back to the home it opened with).
+  The aspect is read through `frameAspect()` (size synced first; undefined while a side is under 16 px, so a
+  collapsed host frame at boot does not bake a 5× push into the home). Not done: the floor / grid square
+  (3 × size) is not widened, so in a very narrow frame the camera starts outside it and its near edge can show.
+- **Review (fresh agent):** no correctness bug (aspect ≥ 1 / missing / NaN → factor exactly 1; phone app and
+  thumbnails pass no aspect; `camera.aspect` live at every framing; saved views / setView unaffected; the phone
+  check fails on the old code). Low findings fixed: `frameBox` was 1 ulp off in landscape for some FOVs (the old
+  expression is now kept verbatim for aspect ≥ 1); a host frame collapsed at boot (0 width) would have pushed the
+  home 5× back for good (`frameAspect`). The floor-edge note above is the third, left as is. Re-review (same agent) confirmed both fixes; its
+  docs nit (this entry's Where line) fixed.
+
+## 0.149.2 — 2026-11-30 — 3D viewer: a failed .ply sniff is not cached; glbUrl may be null (Coreline R2b)
+- **What:** two fixes asked for by the Coreline R2b session that hosts the 3D viewer. (a) A `.ply` whose header sniff
+  failed (a non-ok answer, a network error) was remembered as "not a splat" for the session, so a retry with a fresh
+  URL never sniffed again; now only a header that was read is remembered. (b) A store's `model.glbUrl(aid)` may answer
+  `null` (no `.usdz` conversion): the viewer goes straight to three's USDLoader with no request, and a broken file
+  shows USDLoader's own error. Sight's store always answers a URL, so Sight sees no change.
+- **Where:** `app/static/viewers/model3d.js` (`sniffPlyIsSplat` → true / false / null, `isSplatAsset`, `loadModel`
+  `.usdz` branch, header comment), `docs/ARCHITECTURE.md` (store `model.glbUrl`). New test: `tests/test_m3d_host.py`
+  + `tests/m3d_host_e2e.cjs` (a stub host page served by route on the dev server).
+- **Notes:** a failed sniff still answers false for that call (the file opens as a mesh PLY, as before); calls while a
+  sniff is in flight share it, and a failed one is dropped only if it is still the cached promise. A 500 body used to
+  be parsed as a header (the old test case shows one that read as a splat). `glbUrl` missing altogether is treated as
+  null too (`?.`). A `.ply` whose sniff never succeeds (missing / offline file, a 0-byte one → 416) is now sniffed
+  again on each call (thumbnail, viewer mount): one small Range request each, same answer — accepted.
+- **Review (fresh agent):** no correctness bug in the code; confirmed the test fails on the old code. Low findings
+  fixed: the "no conversion request" checks only counted `/glb/` requests (the old code asked for the relative URL
+  `null`), now any request other than the file / its resources fails them; the test docstring promised a framing check
+  of the next block; the re-sniff cost noted above. Re-review (same agent) confirmed all three fixes and that the checks now fail on the old code.
+
 ## 0.149.1 — 2026-11-30 — ShotGrid notes' frames one frame early: drawings missed by Ctrl+arrows / Ctrl-scrub
 - **What:** on a ShotGrid video, Ctrl+→ / Ctrl+← and the Ctrl-snapped scrub landed one frame before a pulled note's
   frame (so its drawings did not show), and Ctrl+→ could stick on that frame for good. Clicking the note in the panel

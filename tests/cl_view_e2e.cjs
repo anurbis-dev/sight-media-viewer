@@ -1,5 +1,5 @@
 // Coreline in Sight's browser UI (docs/CORELINE.md), in Chromium against the fake Coreline (tests/cl_fake_server.cjs):
-// Settings → Trackers → Connect a tracker… → Coreline (server + API key) → Save; Coreline under Sources → project
+// the + of Sources → Add Tracker → Coreline (server + API key) → Save; Coreline under Sources → project
 // Demo → its Versions as library tiles (thumbnails, the scrub sprite as a filmstrip, the status filter, the inspector);
 // a double-click downloads the original and opens it; the review panel's CL ▾ shows the link, Sync now pulls a note
 // written on Coreline and sends one written here. Then the same on a touch screen (taps, no keyboard).
@@ -14,12 +14,12 @@ const KEY = "coreline:" + new URL(site).host;
   const errs = []; p.on("pageerror", (e) => errs.push(e.message)); p.on("console", (m) => { if (m.type() === "error" && !/Failed to load resource/.test(m.text())) errs.push("console: " + m.text()); });
   const ids = () => p.$$eval(".card", (x) => x.map((e) => e.dataset.id));
   await p.goto(base + "/");
-  await p.waitForSelector("#trkAdd", { state: "attached", timeout: 20000 });
+  await p.waitForSelector("#trkKinds", { state: "attached", timeout: 20000 });
   await p.waitForTimeout(500);
   assert.strictEqual(await p.locator(`.trk-src[data-tracker='${KEY}']`).count(), 0, "not connected yet (no key): no source");
   // connect through the settings form
-  if (await p.locator("#settingsBody[hidden]").count()) await p.click("#settingsHead");
-  await p.click("#trkAdd"); await p.click("#trkKinds [data-kind=coreline]");
+  await p.hover(".navsec:has(.sec-add[aria-label='Add a source'])"); await p.click(".navsec .sec-add[aria-label='Add a source']");
+  await p.click("#fbTabs [data-tab=tracker]"); await p.click("#trkKinds [data-kind=coreline]");
   await p.waitForSelector(CL, { state: "visible" });
   const form = await p.$$eval(CL + " label", (ls) => ls.map((l) => { const i = l.querySelector("input"); return [l.firstChild.textContent.trim(), i.type, i.name]; }));
   assert.deepStrictEqual(form, [["Server", "url", "site"], ["API key", "password", "key"], ["Media cache limit (GB)", "number", "cacheLimitGB"]]);
@@ -27,9 +27,11 @@ const KEY = "coreline:" + new URL(site).host;
   await p.fill(CL + " [name=key]", "clkey");
   await p.click(CL + " [data-act=save]");
   await p.waitForSelector(`.trk-src[data-tracker='${KEY}']`, { timeout: 8000 });
-  await p.waitForSelector(CL + " [data-act=disconnect]", { state: "visible" });
+  await p.waitForSelector("#fbOverlay", { state: "hidden" });   // (connected: the dialog closes)
+  await p.click(`.trk-src[data-tracker='${KEY}']`, { button: "right" }); await p.click("#ctx [data-act=trkset]");
+  await p.waitForSelector(CL + " [data-act=pause]", { state: "visible" });
   assert.strictEqual(await p.inputValue(CL + " [name=key]"), "", "the key is never shown back");
-  await p.click("#settingsHead");
+  await p.click("#trkSetClose");
   // the project's Versions
   await p.click(`.trk-src[data-tracker='${KEY}']`);
   await p.waitForSelector(`.trk-proj[data-tracker='${KEY}'][data-proj='1']`); await p.click(`.trk-proj[data-tracker='${KEY}'][data-proj='1']`);

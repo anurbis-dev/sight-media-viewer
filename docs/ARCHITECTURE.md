@@ -154,13 +154,16 @@ build_app_macos.sh       macOS build (dist/Sight.app); on Linux the same script 
   {embedded:true})` shows any picture with the image lightbox's pan/zoom/fit and returns
   `{fit, zoom, destroy}`; hover picks the pane that gets F/digits (`activePane`, `lightPane`).
   `attachPanScroll` handles nested scrollers (inner one wins via `e._panScroll`).
+- Toggle buttons: one look for `.btn.ghost.on` (accent glyph + accent border). Add a button-specific `.on` rule only for a
+  different kind of highlight (`#filterBtn` fills its glyph, `.trk-kinds` tabs get a background); `.top-tools .btn.active`
+  (its menu open) is the border only.
 - Top-bar menus: one base, `.top-pop` (Sort, Filter, Display options) — opened by `toggleTopPop(id, render)`, placed
   under their own button by `placeTopPop` (right edges lined up, or from the button's left edge when there is no room;
   a menu its render made `fixed` is left alone), middle-drag scrolled (`attachPanScroll` on every `.top-pop`),
   auto-closed (`registerAutoClose`). A new menu with overflowing content is a `.top-pop`, not a box of its own with
   the browser's scrolling. Resetting to defaults is never a "Default" button in a menu: right-click on the control /
   a long press on touch (`bindResetPress(btn, go)`; `bindAnnoReset` is it for the annotate buttons).
-- Info panel / sidebar: The inspector is shown by `state.details` (wide) or `.open` (narrow drawer) via `toggleDetails()` / `applyDetails()`, driven by `#infoBtn`, the `D` key and the palette; its File block collapse is `state.navCollapse.inspFile`. The file counter is `#srcCount` in the Sources header (`statusHtml()`, repainted by `renderStatus()`). Sidebar row icons: `row(..., iconId)`, `KIND_ICON`.
+- Info panel / sidebar: The inspector is shown by `state.details` (wide) or `.open` (narrow drawer) via `toggleDetails()` / `applyDetails()`, driven by `#infoBtn`, the `D` key and the palette; its File block collapse is `state.navCollapse.inspFile`. The Sources header has no file counter (removed in 0.164.0). `#insp` gets `attachPanScroll` once at startup: `renderInsp` replaces its content, never the element. Sidebar row icons: `row(..., iconId, tint)`, `KIND_ICON`; colors from `ICON_TINT` via `iconTint(id, mono)` while `state.colorIcons` (layout setting, default on) — `iconSpan` tints any icon passed `var(--subtle)` / no color, a user-picked color wins. Sources switched off: `srcOff` (in-memory Set; `toggleSrcOff`, `soloSource` keeps the sources nested in the soloed one) → `off=` on GET `/api/assets` and `off` in `/api/missing/purge` (`Library._clause(off_sources)`: `source_id NOT IN`, own rows only); `srcOffIds()` leaves out the source the filter is on.
 - Theme (desktop look): every Settings knob is a key of `state.theme` (`DEFAULT_THEME`, overridden by
   `app/static/defaults.json`), turned into CSS variables by `applyUi()`. The default look is
   **Graphite** (Inter 13 px self-hosted in `vendor/fonts`, `--ctl-h` 30 px controls, blue `accent`).
@@ -200,7 +203,7 @@ build_app_macos.sh       macOS build (dist/Sight.app); on Linux the same script 
 - Dropping folders on the window adds them as sources (`POST /api/sources/drop`): paths the page
   could read (`File.path`, `file://` URLs) plus folder names matched to the Explorer / Finder
   selection (Chromium hides the OS path; NFC-folded so Finder NFD matches `File.name`). Lookup runs
-  off the event loop (`asyncio.to_thread`). Same as **+ Folder**; files stay on disk; at most 32
+  off the event loop (`asyncio.to_thread`). Same as *Add Folder* (the + of Sources); files stay on disk; at most 32
   folders per drop. A `.srev` in the same drop still imports. Overlay `#srcDrop` (index.html) is the
   hint while a folder drag is over the window (window `drop` is capture-phase so a mixed drop on the
   lightbox still adds folders).
@@ -1161,9 +1164,9 @@ hostname is refused, never converted — Python's IDNA 2003 differs from the bro
 - *Server* (`app/trackers.py`): `Trackers(home)` is the registry (made once in `build_app`): per kind, one adapter per
   stored site — `cls(home, slot)`, `cls.slots(home)` (ShotGrid: `shotgrid.json` = slot 1, the file every pre-0.110 Sight
   kept its one site in, read as is; `shotgrid-<n>.json` more), instances kept for the process (tokens). `sites(kind)`,
-  `by_key(key)` (any stored slot, connected or not), `get(kind)` = the kind's **primary** site (the first connected, else
-  the first stored, else slot 1), `resolve(ref)` (a key, or a kind → primary), `spare(kind)` (where *Connect a tracker…*
-  saves: the first stored site not connected — its settings kept from a Disconnect —, else a new slot, written only by
+  `by_key(key)` (any stored slot, connected or not), `get(kind)` = the kind's **primary** site (the first connected and not paused, else a paused one, else
+  the first stored, else slot 1), `resolve(ref)` (a key, or a kind → primary), `spare(kind)` (where *Add Tracker*
+  saves: the first stored site not connected — its settings kept from a Remove —, else a new slot, written only by
   a save; `spare(kind, slot)` = a slot pinned by the page, 409 once it is connected), `configure(a, data)` → the adapter
   holding the settings (refuses a site another *connected* slot has — `TrackerError` 409 — and drops a stored
   not-connected slot with the same site: never two slots of one site; when the dropped one is slot 1 the saved settings
@@ -1249,8 +1252,10 @@ hostname is refused, never converted — Python's IDNA 2003 differs from the bro
   `meta.trk` wins over `meta.sg`. Only the phone ever had `meta.sg` (the `.srev` carries neither).
 - *Page* (index.html): `trackers` (connected entries) / `trackerOn(kind — any site of it — or key)` / `trackerByKey` /
   `trkStat` (ref → status: every kind's primary + every connected key) / `trkCacheIds`; everything else is keyed by the
-  tracker key, never the kind; the sidebar draws a source row per connected tracker (`renderTrackerSources` →
-  `renderTrackerSource(wrap, t)`, state per key in `trkTree`), a project opens through `openTrkProject(t, p, smartId)`
+  tracker key, never the kind; the sidebar draws a source row per connected tracker (`renderTrackerSource(wrap, t)`, placed among the folder rows
+  by `srcEntries`: folders in the server's order, each tracker after the folder it was last dragged below — `state.srcMix`
+  in the layout, keys = folder id / `t:<tracker key>` = each row's `data-ord`; `bindSrcDrag` reorders both kinds; a tracker
+  row's icon hides / solos it like a folder's — `srcOff` key `t:<key>`, sends its `cacheSource` in `off`; state per key in `trkTree`), a project opens through `openTrkProject(t, p, smartId)`
   with that tracker's item source (`trackerSource(t)`: one `createTrackerSource` per key, the top bar's type buttons `#trkSeg` shared; no bar of its own — entity / status sit in `#filterPop`'s `.flt-ctx` section under the conditions and count on the Filter button, the tile fields are `#viewOptPop` while a project is open);
   grid items are `{id: "trk:<id>", trk: record, kind: "trkmedia"}`. Their review chips (`paintCardBadges`, 0.155): open = the record's open notes from `adapter.openNotes` (asked for the tiles painted, batched by `trkRvQueue`) + the linked local copy's open notes whose `adapter.noteKey` is null or not listed by the tracker; the dot = the local copy's loose drawings (`/reviews`, `looseLive` ahead of the save). `tracker-source.js reviewsReset(true | {asset} | {record})`: Force rescan / project opened, a local review changed (`onReviewChanged` → `trkReviewChanged`); a failed read is not retried until a reset. A view (tracker + project + type + entity +
   status + search + filter) is kept in memory and in IndexedDB `sight-tracker-views` (`tracker-view.js`): opening it
@@ -1262,17 +1267,17 @@ hostname is refused, never converted — Python's IDNA 2003 differs from the bro
   localhost (the event stream holds one). The event stream refreshes `last_heartbeat` every second so the packaged
   watchdog does not quit while those sockets are busy. annotate.js shows a link ▾ per connected tracker
   (`host.trackers()`; `data-tracker` = its key; label = `adapter.short` (+ " · " + `siteLabel`) + " ▾", ShotGrid "SG ▾")
-  with one popover `.an-trk` (`trkState.key`; routes `/api/trackers/<key>/…`, `trkAdapter(key)`). Settings → Trackers:
-  `trkBlocks` — a block `.trk-set[data-tracker=<kind>][data-key=<key>]` per connected tracker plus the ones kept open
-  while not connected (`trkOpen`, a Set: Connect's block — `key` "" = the kind's spare site via `?spare=1&slot=<pinned>`
-  — and any block a save left unconnected; none removes another), each made by
-  `makeTrackerBlock(kind, key)` from its kind's form (fields by `name`, `[data-act=disconnect | cancel | test | save |
-  clearcache]`, `.trk-state`, `.trk-msg`, `.trk-cache`); a save moves the block's `key` with the site (`rekey` from the
-  answer's `key`): the connecting block becomes the connected one in place (its message kept), a connected block whose
-  save leaves it unconnected becomes the connecting one; `paintTrackerSettings` makes / paints / drops blocks (re-ordered
-  only when the order differs — a re-insert would blur a field). *Connect a tracker…* lists every kind with a form, a
-  connected one too (another site), but a kind with an open block. A block whose key turns connected leaves `trkOpen`
-  and any other block of that key goes. `#trkCacheRow` = every kind's
+  with one popover `.an-trk` (`trkState.key`; routes `/api/trackers/<key>/…`, `trkAdapter(key)`). Tracker settings
+  (0.163 — no longer in Settings): `trkBlocks`, each `makeTrackerBlock(kind, key, slot, host)` → a block
+  `.trk-set[data-tracker=<kind>][data-key=<key>]` made from its kind's form (fields by `name`, `[data-act=pause | remove
+  | cancel | test | save | clearcache]`, `.trk-dot`, `.trk-state`, `.trk-msg`, `.trk-cache`). Two homes: Add Source
+  (`#fbOverlay`, the + of Sources; tabs `#fbTabs` folder / tracker, `fbShowTab`, `fbTab` remembered) → *Add Tracker*
+  (`#fbTrkPane`): `#trkKinds` = a button per kind with a form (connected ones too: another site), `#trkForms` = the
+  one block being connected (`trkOpen`, `key` "" = the kind's spare site via `?spare=1&slot=<pinned>`; another kind
+  picked drops it); a block whose key turns connected (or paused) leaves (`dropTrkBlock`) and closes the dialog. And a
+  connected / paused tracker's *Settings…* window (`#trkSetOverlay`, `trkSetBlock`, `openTrackerSettings(key)` /
+  `closeTrkSettings` — from its row's menu or the You panel); it closes when the tracker leaves both lists (Remove).
+  `paintTrackerSettings` paints the blocks + the kind buttons + `#trkCacheRow` = every kind's
   `cache?idle=1`. No tracker-specific markup or code in index.html.
   Phone (mobile/js/trackers.js, no tracker named): `trackers()` entries carry `kind` / `key` / `note` like Sight's, one
   per connected connection (`trackerConnections(kind)`, connected = `formReady`; the same key twice: the first counts);
@@ -1288,18 +1293,29 @@ hostname is refused, never converted — Python's IDNA 2003 differs from the bro
 the *connected* trackers — an adapter's `tracker()`; ShotGrid: connected = `_connected()` (site + script name + key
 saved), the same test as `status().configured` and `forward()`'s refusal. Page: `refreshTrackers(changed)` in
 index.html (reads `/api/trackers`, then the status of every kind's primary site and of every connected key; runs at start, after Save /
-Test / Disconnect in Settings → Trackers, on every opening of the You panel and on `visibilitychange` / `focus`; an
+Test / Disconnect / Remove in a tracker block, on every opening of the You panel and on `visibilitychange` / `focus`; an
 unchanged answer repaints nothing; a tracker's projects are re-read only when its `key` / `ident` / connected changed —
-`trkSig`); it repaints the sidebar sources, the You panel's rows (`paintUserTrackers`), Settings → Trackers
+`trkSig`); it repaints the sidebar sources, the You panel's rows (`paintUserTrackers`), the tracker blocks
 (`paintTrackerSettings`), closes a tracker project on screen whose connection went / changed (`closeTrkList(true)` —
 Filter ▾'s tracker fields only exist inside one), and fires `sight-trackers` on window when the list changed;
 annotate.js listens and repaints its link buttons (`paintTrkBtns`; a host without `trackers` shows none).
-Disconnect (ShotGrid) = the key removed (the stored settings re-read from its status, PUT back with `key: ""`): site,
-script, logins and statuses stay for the next connect. While media of sites that are not connected sit in the cache
+Remove (was *Disconnect* before 0.163) = the key removed (the stored settings re-read from its status, PUT back with
+`key: ""`): site, script, logins and statuses stay for the next connect. **Disconnect = a pause** (0.163): `POST
+/api/trackers/<ref>/pause {paused}` (X-Sight) → `Trackers.set_paused`, kept in `<home>/trackers-paused.json` (tracker
+keys). A paused site keeps its key; it is left out of `connected()` (so out of `GET /api/trackers` `trackers` — every
+client sees it as not connected) and listed under `paused`; its `…/fetch` answers 409; `status.paused`; it still
+counts as connected for `spare` / `configure` (its slot is never handed out, its site never taken twice) and is the
+kind's primary (`get`) only when no other site is on. A save that moves its site keeps it paused under the new key;
+one that drops its key un-pauses it. Page: `trkPaused` (rows via `srcTrackers()` — grey `.trk-paused`, no projects,
+click / menu → Connect / Settings…; hide / solo and drag work as for a connected row).
+**State dot** (`.trk-dot`, `trkDotState` / `paintTrkDot` / `trkDotHtml`, every dot `[data-trkdot=<key>]` repainted by
+`paintTrkDots`): paused → grey; `trkPhase` "connecting" (ensureTrkLink) or a read in flight (`trkBusy(key, promise)`
+around `src.reload/sync/more`) → blinking green; "warn" (an error answer: `!trkDown(e)`) → blinking orange; "down" (no
+answer) → red; else green. The blink is a CSS animation with a shared clock (`animation-delay` = −now mod period), so
+a sidebar repaint never restarts it and no data read drives it (the text shimmer of before is gone). While media of sites that are not connected sit in the cache
 (`cache?idle=1`), `#trkCacheRow` (*Tracker media cache … Clear*) keeps them clearable.
-Settings → Trackers: a block per connected tracker (`.trk-set[data-tracker=<kind>][data-key=<key>]`) + *Connect a
-tracker…* listing the kinds (page adapter + server adapter + a settings form), connected ones too (another site);
-`trkOpen` keeps the connecting blocks open (also after a save that left one unconnected). Data of a disconnected tracker (its smart
+Add Tracker lists the kinds (page adapter + server adapter + a settings form), connected ones too (another site);
+`trkOpen` keeps the connecting block open (also after a save that left it unconnected). Data of a disconnected tracker (its smart
 collections, links, the media cache source) stays and is just not shown.
 Moving / renaming a file (`_migrate_asset`) re-targets its annotations.
 

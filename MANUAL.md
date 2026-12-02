@@ -1,7 +1,19 @@
 # Sight — user manual
 
-- **Sources** — add the folders you want browsed (sidebar → **+ Folder**, or drop a folder on the window).
+- **Sources** — add the folders you want browsed (sidebar → the blue **+** of *Sources* — it shows while the pointer is over the section, always on a touch screen —
+  → *Add Folder*, or drop a folder on the window). The same blue **+** adds a collection / a board in their sections.
   Sight watches them live; nothing is imported or duplicated.
+  **Hide a source for now:** click (tap) its folder icon — its files leave every library view (All, Types, Collections,
+  Reviews…) and the row greys out; click again to bring them back. **Solo:** Ctrl+click the source (icon or name), or
+  hold its icon on a touch screen — only that source (and sources inside its folder) stays; solo it again to show all.
+  The source's right-click menu has *Hide its files*, *Solo* and *Show every source* too. This is not saved: a reload
+  shows every source. Clicking a hidden source's name (or one of its folders) still opens it; hiding the source you are
+  looking at goes back to All. The icon is the switch, so it needs Settings → View → *Sidebar icons* on.
+  A tracker's row (*ShotGrid · site*) works the same way: its icon hides the media opened from it (and closes its project
+  if one is on screen), Ctrl+click / hold solos it. Drag any source row — folder or tracker — up or down to reorder the
+  list; where a tracker sits among the folders is remembered.
+- **Colored icons** — the sidebar icons are colored (folders yellow, each file type and review state its own color).
+  Settings → View → *Colored icons* off gives the monochrome look; a color picked for a collection, tag or board stays.
   Drop a media file on the window to open it: the left strip (the sidebar's width, in the accent colour) adds it to the library (**Dropped files** — the file stays where it is; notes and tags work). The rest of the window opens it only to view; **A** (the pencil) adds it if you then want to draw. A file already in a source just opens. A `.srev` in the same drop still imports.
 - **Search** — press `/` to jump to the search box (matches file names, tags and notes, ignoring
   letter case including Cyrillic). Moving the cursor onto a result takes focus off the search box, so Space previews it right away.
@@ -387,25 +399,29 @@
     already there, and can be answered and downloaded again); Sight does not import that file — send the `.srev` back for that. *Copy notes as text* puts a numbered list with timecodes on the clipboard.
 - **Trackers** — Sight shows a production tracker's controls only while that tracker is connected: until then
   there is no trace of it (no sidebar source, no row in the You panel, no SG ▾ in the review panel, no ShotGrid page
-  on the phone). **Settings → Trackers** lists the connected trackers — each with its site, state, its settings and
-  *Disconnect* (removes the key; the site, script name and logins stay for the next time) — and *Connect a
-  tracker…*, the one way to add one (ShotGrid or Coreline: it opens that tracker's fields below). Connecting or
-  disconnecting shows / hides the controls at once, no reload; a ShotGrid project open in the grid goes back to the
-  library on a disconnect (a change made in another window shows when you come back to this one). Smart
-  collections and links made for a tracker stay and come back when it is connected again; Versions already
-  downloaded stay in Sight's cache — a *Tracker media cache … Clear* line under the list empties what belongs to no
-  connected site. The phone app: Settings → *Trackers* (*Connect a tracker…*, *Disconnect ShotGrid*, *ShotGrid settings…*).
-- **Several sites of one tracker** (e.g. two ShotGrid studios) — *Connect a tracker…* keeps offering a tracker that is
+  on the phone). To add one: the **+** of *Sources* → **Add Tracker** → ShotGrid or Coreline → its fields → *Save*
+  (the dialog closes and the tracker is a row under Sources). A connected tracker's own settings (site, logins,
+  statuses, cache, Test) open from its row's menu (right-click, or a long press on a touch screen) → **Settings…**, or
+  from the You panel. **Disconnect** (the row's menu or its Settings…) stops syncing for a while: the key and settings
+  stay, the row stays grey under Sources, and **Connect** brings it back. **Remove** (its Settings…) deletes the key and
+  takes the row away (the site, script name and logins stay for the next *Add Tracker*). The dot left of the tracker's
+  name says its state: green — connected; blinking green — connecting / reading; blinking orange — log in again or
+  another problem that is not fatal; red — the site does not answer; grey — disconnected by you. Connecting or
+  disconnecting shows / hides the controls at once, no reload; a project open in the grid goes back to the library on
+  a disconnect (a change made in another window shows when you come back to this one). Smart collections and links
+  made for a tracker stay and come back when it is connected again; Versions already downloaded stay in Sight's cache —
+  a *Media of trackers not connected … Clear* line under *Add Tracker* empties what belongs to no connected site. The phone app: Settings → *Trackers* (*Connect a tracker…*, *Disconnect ShotGrid*, *ShotGrid settings…*).
+- **Several sites of one tracker** (e.g. two ShotGrid studios) — *Add Tracker* keeps offering a tracker that is
   already connected: pick it again and fill in the other site (its own script name and key). Each site is then a tracker
-  of its own: its own row under Sources with its projects, its own block in Settings → Trackers (settings, Test, cache,
-  Disconnect), its own row in the You panel and its own link button in the review panel — named by its site once there
+  of its own: its own row under Sources with its projects, its own *Settings…* window (settings, Test, cache,
+  Disconnect, Remove), its own row in the You panel and its own link button in the review panel — named by its site once there
   are two (*SG · studio-a ▾*, *SG · studio-b ▾*); a file can be linked to a Version on each site, and smart collections
-  sit under their own site's project. The same site cannot be connected twice. Disconnecting one site leaves the others;
-  its settings are kept, and *Connect a tracker…* → ShotGrid fills them in again. On the phone the same: Settings →
+  sit under their own site's project. The same site cannot be connected twice. Removing one site leaves the others;
+  its settings are kept, and *Add Tracker* → ShotGrid fills them in again. On the phone the same: Settings →
   *Connect a tracker…* → *ShotGrid — another site*; the home screen then has a tab per site (*SG · studio-a*, …) and
   *Export and more* an item per site.
 - **ShotGrid** — sync a file's notes with a ShotGrid (Flow Production Tracking) Version, both ways. Connect it once in
-  Settings → Trackers → *Connect a tracker…* → ShotGrid: the site, an API script's name and key (a ShotGrid admin makes one: Admin → Scripts; Sight's
+  the + of Sources → *Add Tracker* → ShotGrid: the site, an API script's name and key (a ShotGrid admin makes one: Admin → Scripts; Sight's
   server keeps the key and never shows it again), optionally *Post as the reviewer* with a *Reviewer logins* list
   (`Name in Sight = ShotGrid login`, one per line) and the studio's note status codes for Open / In progress / Done
   (empty = `opn` / `ip` / `clsd`); *Test* lists the projects. Then in the review panel **SG ▾** → pick the project
@@ -413,11 +429,11 @@
   → *Sync now*. A sync brings ShotGrid's notes, replies and pictures in (as notes here, a picture named like
   `annot….1025.png` lands on that frame), and sends the notes written here — text, state, the frame / view with the
   drawings burned in, attached pictures — and their replies. Later edits travel on the next sync (the later edit
-  wins). Deleting a note does not delete it on the other side. The phone app has the same: Settings → Trackers → *Connect a tracker…* → ShotGrid
+  wins). Deleting a note does not delete it on the other side. The phone app has the same: the + of Sources → *Add Tracker* → ShotGrid
   (later *ShotGrid settings…*) and *Export and more → ShotGrid…*; if the site does not answer the phone app, put a proxy's address in
   the connection (`tools/sg-proxy-worker.js`, a Cloudflare Worker). Details: `docs/SHOTGRID.md`.
 - **Coreline** — review a Coreline Version's media in Sight and sync its notes both ways. Connect it once in
-  Settings → Trackers → *Connect a tracker…* → Coreline: the server's address and an API key (made in Coreline under
+  the + of Sources → *Add Tracker* → Coreline: the server's address and an API key (made in Coreline under
   your account → API keys; Sight's server keeps it and never shows it again, and Sight acts with that user's
   permissions). *Coreline · <server>* then appears under Sources like ShotGrid's: its projects, their Versions as tiles
   (All / Shots / Assets in the top bar, an entity and a status in Filter, the tile fields in Display options; a video's tile plays through its frames under the pointer or a
@@ -431,11 +447,11 @@
   the phone app). Details: `docs/CORELINE.md`.
 - **You (reviewer name, tracker logins)** — the round person button (your initials once you have a name) at the top
   of the sidebar, and the same button in the review panel's header: your reviewer name (stored with every note) and
-  a row per connected tracker (ShotGrid: its site, *Settings…* opens it in Settings → Trackers); with none
+  a row per connected tracker with its state dot (its site, *Settings…* opens its settings window); with none
   connected it holds only the name. On the phone it sits at the left of the home bar.
-- **ShotGrid in the sidebar** — once ShotGrid is connected, *ShotGrid · <site>* is the last row under Sources. The
-  name shimmers while Sight is connecting and turns red if the site does not answer; the row stays until you
-  disconnect it. Open it for the projects and click one: its Versions fill the library grid as tiles, newest first
+- **ShotGrid in the sidebar** — once ShotGrid is connected, *ShotGrid · <site>* is a row under Sources. Its dot blinks
+  green while Sight is connecting or reading, blinks orange on an error answer and turns red if the site does not
+  answer; the row stays until you remove it. Open it for the projects and click one: its Versions fill the library grid as tiles, newest first
   (more load as you scroll). A project or a type you already opened comes back at once from this browser, and Sight
   then updates only the Versions that changed on the site. To read a project again from the site (Versions that left
   the filter, ones deleted there), right-click its row — or the *ShotGrid · <site>* row, which also lists the projects
@@ -460,7 +476,7 @@
   exists and is the same upload ("Syncing with ShotGrid…"); until ShotGrid answers, the notes panel is locked and
   drawing cannot be turned on. A newer upload replaces the copy and reopens. A Version deleted on ShotGrid (in its
   trash, or emptied from it): the notes panel asks to *Delete local copy* or *Keep, unlinked* (the file stays as a plain local file, no longer linked
-  to ShotGrid). If ShotGrid cannot be reached, the panel stays locked with *Try again*. Settings → Trackers → ShotGrid → *Media cache limit* caps that cache (per site) (empty = Auto: as much as the disk
+  to ShotGrid). If ShotGrid cannot be reached, the panel stays locked with *Try again*. ShotGrid's *Settings…* (its Sources row's menu) → *Media cache limit* caps that cache (per site) (empty = Auto: as much as the disk
   holds, 2 GB kept free; the oldest opened go first) and *Clear cache* empties it. Any library row in the sidebar
   returns to the library.
 - **Filter** — the funnel next to the search box narrows what the grid shows by fields: *+ Condition* adds a row
@@ -866,8 +882,8 @@
   Space previews the thumbnail under the cursor whatever is selected, and leaves the selection as
   it was — except over one of two or more selected videos, where it plays them in sequence (below). ←/→ move to the next/previous asset and ↑/↓ move one row up/down in the
   thumbnail grid; `D` (or the panel button at the right end of the top bar, which also works by touch) toggles the
-  details panel; its "File" block (preview + name + facts) collapses by its header; the total file
-  count sits in the Sources header; the zoom drag on the grid (right-drag, or middle with *Zoom button* Middle; any
+  details panel (lit in the accent colour while shown, like every switched-on toggle button); its "File" block
+  (preview + name + facts) collapses by its header, and the panel scrolls with the wheel or a middle-button drag; the zoom drag on the grid (right-drag, or middle with *Zoom button* Middle; any
   direction, as in the preview, at Speed ÷ *Tile divider*) resizes tiles, the other button scrolls, a right click still opens the menu; the size snaps to the nearest one where a row of tiles fills the width exactly.
   `Esc` closes the preview; with none open it clears the thumbnail selection.
   Opening or stepping onto a heavy asset (a 3D model, a PSD, anything over 100 MB) with Space or
@@ -1009,8 +1025,8 @@
 - Video gets automatic thumbnail stills (needs ffmpeg — bundled in the standalone builds,
   otherwise Sight shows an "Install" banner if it can't find one). PSD opens per-layer;
   fonts get a live specimen; 3D models get an interactive viewer (drag to orbit,
-  Shift+right-drag to turn the lights — across turns them around, up / down raises / lowers them (the drag
-  keeps the direction it starts in; the
+  Shift+right-drag to turn the lights — across turns them around, up / down raises / lowers them (both at
+  once, a diagonal drag does both; the
   settings panel's *Rotate all* / *Raise all* sliders, also for touch), Shift+1–4 to switch shading, Shift+5/6 to toggle wireframe/x-ray,
   Shift+7 to turn the model 90°, `G` for the view-settings panel). The toolbar shown over the
   viewer belongs to the asset's type — images, fonts etc. don't get the 3D one. The explode

@@ -12,7 +12,7 @@ const FILE = process.argv[3];
   const p = await b.newPage({ viewport: { width: 1280, height: 900 } });
   try {
     await p.goto(BASE);
-    await p.waitForSelector("#add");
+    await p.waitForSelector("#userBtn");
     const el = p.locator("#srcDrop");
     assert.ok(await el.isHidden());
     await p.evaluate(() => {
@@ -92,7 +92,7 @@ const FILE = process.argv[3];
     assert.strictEqual(added.items.length, 1, JSON.stringify(added));
     assert.strictEqual(added.items[0].new, true);
     await p.reload();
-    await p.waitForSelector("#add");
+    await p.waitForSelector("#userBtn");
     const n = await p.locator(".src-row", { hasText: "Dropped files" }).count();
     assert.ok(n >= 1, "Dropped files source missing after library drop");
     process.stdout.write(JSON.stringify({ ok: true, name: added.items[0].name, id: added.items[0].id }));

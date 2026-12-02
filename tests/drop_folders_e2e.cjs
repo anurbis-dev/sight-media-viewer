@@ -13,7 +13,7 @@ const NAME = process.argv[4];
   const p = await b.newPage({ viewport: { width: 1280, height: 900 } });
   try {
     await p.goto(BASE);
-    await p.waitForSelector("#add");
+    await p.waitForSelector("#userBtn");
     assert.ok(await p.locator("#srcDrop").isHidden());
     await p.evaluate(() => { document.getElementById("srcDrop").hidden = false; });
     assert.ok(await p.locator("#srcDrop").isVisible());
@@ -30,7 +30,7 @@ const NAME = process.argv[4];
     assert.strictEqual(body.added.length, 1, JSON.stringify(body));
     assert.strictEqual(body.added[0].new, true);
     await p.reload();
-    await p.waitForSelector("#add");
+    await p.waitForSelector("#userBtn");
     const n = await p.locator(".src-row", { hasText: NAME }).count();
     assert.ok(n >= 1, "source row missing after drop");
     const empty = await p.locator(".empty").textContent().catch(() => "");

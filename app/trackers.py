@@ -52,6 +52,7 @@ Standard library only.
 from __future__ import annotations
 
 import ipaddress
+import json
 import os
 import re
 import threading
@@ -256,6 +257,52 @@ class Trackers:
         self._classes = {c.kind: c for c in (ShotGridService, CorelineService)}
         self._made: dict[tuple[str, int], object] = {}
         self._lock = threading.RLock()
+        self._paused_path = Path(home) / "trackers-paused.json"
+
+    # ---- paused sites (0.163): *Disconnect* in Sight switches a connected site off for a while — its settings and key
+    # stay, so *Connect* brings it back with no key typed again. A paused site is not in `connected()` (every client
+    # treats it as not connected; `/api/trackers` lists it under `paused`) and its …/fetch is refused; it still counts
+    # as connected for `spare` / `configure` (its slot is never handed to Connect a tracker…, its site never taken twice).
+    def _paused_keys(self) -> set[str]:
+        try:
+            v = json.loads(self._paused_path.read_text(encoding="utf-8"))
+            return {k for k in v if isinstance(k, str)} if isinstance(v, list) else set()
+        except (OSError, ValueError):
+            return set()
+
+    def _save_paused(self, keys: set[str]) -> None:
+        if not keys:
+            try:
+                self._paused_path.unlink()
+            except OSError:
+                pass
+            return
+        tmp = self._paused_path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(sorted(keys)), encoding="utf-8")
+        replace_retry(tmp, self._paused_path)
+
+    def is_paused(self, a) -> bool:
+        t = a.tracker() if a is not None else None
+        return bool(t) and t["key"] in self._paused_keys()
+
+    def set_paused(self, a, on: bool) -> bool:
+        """Pause / resume one connected site -> whether it is paused now (a site not connected cannot be paused)."""
+        with self._lock:
+            t = a.tracker()
+            # (keys of no connected site — settings edited by hand — are dropped here, a deliberate write, not in a read:
+            # connecting such a site again later must not start it paused)
+            live = {x["key"] for k in self._classes for x in (b.tracker() for b in self.sites(k)) if x}
+            keys = self._paused_keys() & live
+            if t and on:
+                keys.add(t["key"])
+            elif t:
+                keys.discard(t["key"])
+            self._save_paused(keys)
+            return bool(t) and on
+
+    def paused(self) -> list[dict]:
+        keys = self._paused_keys()
+        return [t for k in self._classes for t in (a.tracker() for a in self.sites(k)) if t and t["key"] in keys]
 
     @property
     def kinds(self) -> list[dict]:
@@ -278,7 +325,10 @@ class Trackers:
         if kind not in self._classes:
             return None
         ss = self.sites(kind)
-        return next((a for a in ss if a.tracker()), None) or (ss[0] if ss else self._inst(kind, 1))
+        paused = self._paused_keys()
+        live = [a for a in ss if a.tracker()]
+        return (next((a for a in live if a.tracker()["key"] not in paused), None) or (live[0] if live else None)
+                or (ss[0] if ss else self._inst(kind, 1)))   # (a paused site is the primary only when no other is on)
 
     def by_key(self, key: str):
         """The site whose tracker key is `key` (connected or not; a connected one first, should two slots name it),
@@ -319,7 +369,9 @@ class Trackers:
         return [self.get(k) for k in self._classes]
 
     def connected(self) -> list[dict]:
-        return [t for k in self._classes for t in (a.tracker() for a in self.sites(k)) if t]
+        """The connected sites that are not paused (see `paused`)."""
+        keys = self._paused_keys()
+        return [t for k in self._classes for t in (a.tracker() for a in self.sites(k)) if t and t["key"] not in keys]
 
     def key_of(self, kind: str) -> str:
         """The tracker key of `kind`'s primary site as configured now ("" without a site)."""
@@ -335,9 +387,17 @@ class Trackers:
         with self._lock:
             others = [b for b in self.sites(a.kind) if b is not a]
             taken = {t["key"] for t in (b.tracker() for b in others) if t}
+            was = (a.tracker() or {}).get("key", "")
             if not a.configure(data, taken):
                 return None
             key = tracker_key(a.kind, a.site())
+            # a paused site stays paused under its new key; one no longer connected (its key removed) is not paused
+            paused = self._paused_keys()
+            if was in paused:
+                paused.discard(was)
+                if a.tracker():
+                    paused.add(key)
+                self._save_paused(paused)
             for b in others:
                 if key and not b.tracker() and tracker_key(a.kind, b.site()) == key:
                     if b.slot == 1 and a.stored() and b.take_over(a):

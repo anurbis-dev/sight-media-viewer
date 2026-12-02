@@ -19,7 +19,7 @@ const BASE = process.argv[2];
   let cid = null;
   try {
     await p.goto(BASE);
-    await p.waitForSelector("#add");
+    await p.waitForSelector("#userBtn");
     const all = (await call("GET", "/api/assets?limit=5")).items;
     assert.ok(all.length >= 5, "needs five assets");
     const ids = all.map((a) => a.id);

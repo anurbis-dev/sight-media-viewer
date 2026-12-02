@@ -732,12 +732,14 @@ def build_app(lib: Library, settings: SettingsStore | None = None, dev: bool = F
         order: str = "asc",
         review: str = "",
         where: str = "",
+        off: str = "",
     ) -> JSONResponse:
         lim = max(1, min(limit, 800))
         cond = _where_param(where)
+        offs = [x for x in off.split(",") if x][:500]  # sources switched off in the sidebar (comma-separated ids)
         try:
-            items = lib.list_assets(q, kind, source, tag, bool(missing), collection, offset, lim, folder, sort, order, review, cond)
-            total = lib.count_filtered(q, kind, source, tag, bool(missing), collection, folder, review, cond) if offset == 0 else None
+            items = lib.list_assets(q, kind, source, tag, bool(missing), collection, offset, lim, folder, sort, order, review, cond, offs)
+            total = lib.count_filtered(q, kind, source, tag, bool(missing), collection, folder, review, cond, offs) if offset == 0 else None
         except (ValueError, RecursionError) as e:  # a malformed filter-builder tree (Library.where_sql)
             raise HTTPException(400, str(e)) from e
         lib.first_page_served()  # the startup scan waited for this (Library.resume_watchers)
@@ -827,6 +829,7 @@ def build_app(lib: Library, settings: SettingsStore | None = None, dev: bool = F
                 folder=str(body.get("folder") or ""),
                 review=str(body.get("review") or ""),
                 cond=body.get("where") or None,
+                off_sources=[str(x) for x in (body.get("off") or []) if x][:500] if isinstance(body.get("off"), list) else None,
             )
         except (ValueError, RecursionError) as e:  # a malformed filter-builder tree
             raise HTTPException(400, str(e)) from e
@@ -2071,7 +2074,7 @@ def build_app(lib: Library, settings: SettingsStore | None = None, dev: bool = F
     @app.get("/api/trackers")
     def trackers_list() -> JSONResponse:
         caches = [c for c in (_cache_source_of(a) for a in trk.all()) if c]
-        return JSONResponse({"trackers": trk.connected(), "kinds": trk.kinds, "cacheSources": caches},
+        return JSONResponse({"trackers": trk.connected(), "paused": trk.paused(), "kinds": trk.kinds, "cacheSources": caches},
                             headers={"Cache-Control": "no-store"})
 
     def _status_of(a) -> JSONResponse:
@@ -2080,6 +2083,7 @@ def build_app(lib: Library, settings: SettingsStore | None = None, dev: bool = F
         st["kind"] = a.kind
         st["slot"] = a.slot   # (a spare answer's slot: the page pins its later ?spare=1 requests to it with &slot=)
         st["cacheSource"] = _cache_source_of(a)   # (the sidebar hides it by id — paths may be spelled differently)
+        st["paused"] = trk.is_paused(a)   # (Disconnect in Sight: connected, switched off for now — Trackers.set_paused)
         return JSONResponse(st, headers={"Cache-Control": "no-store"})
 
     def trk_status(ref: str, request: Request | None = None) -> JSONResponse:
@@ -2101,6 +2105,8 @@ def build_app(lib: Library, settings: SettingsStore | None = None, dev: bool = F
     async def trk_forward(kind: str, request: Request, method: str) -> Response:
         a = _adapter(kind)
         _sg_guard(request)
+        if trk.is_paused(a):
+            return _trk_err(TrackerError(409, f"{a.name} is disconnected in Sight — Connect it again first"))
         url = request.query_params.get("url", "")
         sudo = request.query_params.get("sudo", "")[:200]
         body = None
@@ -2149,6 +2155,8 @@ def build_app(lib: Library, settings: SettingsStore | None = None, dev: bool = F
     async def trk_open(kind: str, mid: str, request: Request) -> JSONResponse:
         a = _adapter(kind)
         _sg_guard(request)
+        if trk.is_paused(a):   # (disconnected in Sight: nothing downloads from it)
+            return _trk_err(TrackerError(409, f"{a.name} is disconnected in Sight — Connect it again first"))
         from .library import asset_id, kind_of
         try:
             ident = a.parse_media_id(mid)
@@ -2185,6 +2193,8 @@ def build_app(lib: Library, settings: SettingsStore | None = None, dev: bool = F
     async def trk_local(kind: str, mid: str, request: Request) -> JSONResponse:
         a = _adapter(kind)
         _sg_guard(request)
+        if trk.is_paused(a):   # (disconnected in Sight: nothing downloads from it)
+            return _trk_err(TrackerError(409, f"{a.name} is disconnected in Sight — Connect it again first"))
         from .library import asset_id, kind_of
         try:
             ident = a.parse_media_id(mid)
@@ -2302,6 +2312,19 @@ def build_app(lib: Library, settings: SettingsStore | None = None, dev: bool = F
     @app.put("/api/trackers/{kind}/config")
     async def r_trk_config(kind: str, request: Request) -> JSONResponse:
         return await trk_config(kind, request)
+
+    # Disconnect / Connect of a connected site from Sight's sidebar (a pause: its settings and key stay).
+    @app.post("/api/trackers/{kind}/pause")
+    async def r_trk_pause(kind: str, request: Request) -> JSONResponse:
+        a = _adapter(kind)
+        _sg_guard(request)
+        body = await json_body(request)
+        if not isinstance(body, dict) or not isinstance(body.get("paused"), bool):
+            raise HTTPException(400, "paused: true / false")
+        if not a.tracker():
+            raise HTTPException(409, "not connected")
+        trk.set_paused(a, body["paused"])
+        return _status_of(a)
 
     @app.get("/api/trackers/{kind}/fetch")
     async def r_trk_fetch_get(kind: str, request: Request) -> Response:

@@ -2400,6 +2400,7 @@ class Library:
         folder: str = "",
         review: str = "",
         cond: object = None,
+        off_sources: list[str] | None = None,
     ) -> dict:
         """Drops the index entries of files that are gone (moved or deleted) — status='missing'.
         Only the index is touched, never anything on disk. Each entry is re-checked first: a file
@@ -2410,7 +2411,7 @@ class Library:
         files that still exist. Passing any of the filter args (mirrors list_assets/count_filtered)
         scopes the drop to missing entries matching them, e.g. the current view's filter — moves are
         still reconciled library-wide regardless, since that's never destructive."""
-        clause, args = self._clause(q, kind, source_id, tag, True, collection_id, folder, review, cond)  # (a bad filter fails first)
+        clause, args = self._clause(q, kind, source_id, tag, True, collection_id, folder, review, cond, off_sources)  # (a bad filter fails first)
         moved = self._reconcile_moved()
         usable = {r["id"]: Path(r["path"]).is_dir() for r in self.query("SELECT id, path FROM sources")}
         gone: list[str] = []
@@ -4078,9 +4079,14 @@ class Library:
         folder: str = "",
         review: str = "",
         cond: object = None,
+        off_sources: list[str] | None = None,
     ) -> tuple[str, list[object]]:
         where = ["status != 'excluded'"]
         args: list[object] = []
+        off = [str(x) for x in (off_sources or []) if x]
+        if off:  # sources switched off in the sidebar (their own rows only; a nested source is its own row there)
+            where.append(f"source_id NOT IN ({','.join('?' * len(off))})")
+            args.extend(off)
         built = where_sql(cond) if cond else None  # the filter builder's tree (ValueError when malformed)
         if built:
             where.append(f"({built[0]})")
@@ -4155,8 +4161,9 @@ class Library:
         order: str = "asc",
         review: str = "",
         cond: object = None,
+        off_sources: list[str] | None = None,
     ) -> list[dict]:
-        clause, args = self._clause(q, kind, source_id, tag, missing, collection_id, folder, review, cond)
+        clause, args = self._clause(q, kind, source_id, tag, missing, collection_id, folder, review, cond, off_sources)
         order_sql = self._order_by(sort, order)
         if collection_id and not self._SORT_EXPR.get(sort):
             # Manual inside a collection: its own order (collection_assets.pos, see move_in_collection).
@@ -4208,8 +4215,9 @@ class Library:
         folder: str = "",
         review: str = "",
         cond: object = None,
+        off_sources: list[str] | None = None,
     ) -> int:
-        clause, args = self._clause(q, kind, source_id, tag, missing, collection_id, folder, review, cond)
+        clause, args = self._clause(q, kind, source_id, tag, missing, collection_id, folder, review, cond, off_sources)
         row = self.query(f"SELECT COUNT(*) c FROM assets WHERE {clause}", tuple(args))
         return int(row[0]["c"]) if row else 0
 

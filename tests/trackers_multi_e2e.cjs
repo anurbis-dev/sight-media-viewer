@@ -1,8 +1,8 @@
 // Two sites of ShotGrid connected at once (docs/PLAN-trackers.md 5b-2 (4), 0.110), in Chromium against Sight with
-// site 1 connected: Settings → Trackers → Connect a tracker… still offers ShotGrid (another site); the same site again is
-// refused; site 2 saved → two sidebar sources (each with its own projects), two Settings blocks, two link ▾ in the review
-// panel ("SG · <host> ▾"); a link and a smart collection are filed per site; Disconnect on site 1's block leaves site 2
-// (its source, block, and a plain "SG ▾"), and the old /api/sg/… alias then answers for site 2 (the first connected).
+// site 1 connected: Add Source → Add Tracker still offers ShotGrid (another site); the same site again is refused; site 2
+// saved → two sidebar sources (each with its own projects and Settings… window), two link ▾ in the review panel
+// ("SG · <host> ▾"); a link and a smart collection are filed per site; site 1 disconnected (paused) is not the alias's
+// site; Remove on site 1 leaves site 2 (its source, a plain "SG ▾"), and the old /api/sg/… alias answers for site 2.
 // Leaves site 1 disconnected and site 2 connected (tests/test_shotgrid.py removes site 2 and reconnects site 1).
 // Run by tests/test_shotgrid.py:  node tests/trackers_multi_e2e.cjs <sightBase> <fakeSite1> <fakeSite2> <assetId>
 const { chromium } = require("playwright");
@@ -20,16 +20,18 @@ const X = { "X-Sight": "1", "content-type": "application/json" };
   await p.waitForSelector(".card[data-id]", { timeout: 20000 });
   await p.waitForSelector(".trk-src", { timeout: 5000 });
   assert.strictEqual(await p.locator(".trk-src").count(), 1);
-  // Settings → Trackers: ShotGrid connected, Connect a tracker… still offers it (another site)
-  if (await p.locator("#settingsBody[hidden]").count()) await p.click("#settingsHead");
-  await p.waitForSelector(`.trk-set[data-key="${K1}"]`);
-  assert.ok(await p.locator("#trkAddRow").isVisible(), "Connect a tracker… while ShotGrid is connected");
-  await p.click("#trkAdd"); await p.click("#trkKinds [data-kind=shotgrid]");
-  const NEW = '.trk-set[data-tracker=shotgrid]:not([data-key="' + K1 + '"])';
+  // Add Source → Add Tracker: ShotGrid connected, still offered (another site)
+  const addTracker = async () => {
+    await p.hover(".navsec:has(.sec-add[aria-label='Add a source'])"); await p.click(".navsec .sec-add[aria-label='Add a source']");
+    await p.waitForSelector("#fbOverlay:not([hidden])");
+    await p.click("#fbTabs [data-tab=tracker]");
+    await p.click("#trkKinds [data-kind=shotgrid]");
+  };
+  await addTracker();
+  assert.ok(/another ShotGrid site/.test(await p.getAttribute("#trkKinds [data-kind=shotgrid]", "title")));
+  const NEW = '#trkForms .trk-set[data-tracker=shotgrid]';
   await p.waitForSelector(NEW, { state: "visible" });
   assert.strictEqual(await p.inputValue(NEW + " [name=site]"), "", "another site starts empty");
-  // (only the other kinds are offered while its fields are open — Coreline since 0.135; ShotGrid alone hid the row)
-  assert.deepStrictEqual(await p.$$eval("#trkKinds [data-kind]", (x) => x.map((e) => e.dataset.kind).filter(Boolean)), ["coreline"], "no second ShotGrid while its fields are open");
   // the same site again: refused, in words
   await p.fill(NEW + " [name=site]", site1); await p.fill(NEW + " [name=script]", "sight"); await p.fill(NEW + " [name=key]", "secret");
   await p.click(NEW + " [data-act=save]");
@@ -37,13 +39,15 @@ const X = { "X-Sight": "1", "content-type": "application/json" };
   assert.strictEqual((await j("/api/trackers")).trackers.length, 1);
   await p.fill(NEW + " [name=site]", site2); await p.fill(NEW + " [name=key]", "secret");
   await p.click(NEW + " [data-act=save]");
-  await p.waitForSelector(`.trk-set[data-key="${K2}"] [data-act=disconnect]`, { state: "visible", timeout: 5000 });
-  assert.strictEqual(await p.locator(".trk-set").count(), 2, "a block per site");
-  assert.ok(/Saved/.test(await p.textContent(`.trk-set[data-key="${K2}"] .trk-msg`)), "the block that connected keeps its message");
-  assert.ok(new RegExp(H2.replace(/\./g, "\\.") + " · connected").test(await p.textContent(`.trk-set[data-key="${K2}"] .trk-state`)));
+  await p.waitForSelector("#fbOverlay", { state: "hidden", timeout: 5000 });   // (connected: the dialog closes)
+  assert.strictEqual(await p.locator(".trk-set").count(), 0);
   assert.deepStrictEqual((await j("/api/trackers")).trackers.map((t) => t.key), [K1, K2]);
+  // each site's Settings… window names its own site
+  await p.click(`.trk-src[data-tracker="${K2}"]`, { button: "right" }); await p.click("#ctx [data-act=trkset]");
+  await p.waitForSelector(`#trkSetOverlay:not([hidden]) .trk-set[data-key="${K2}"]`);
+  assert.ok(new RegExp(H2.replace(/\./g, "\\.") + " · connected").test(await p.textContent(`.trk-set[data-key="${K2}"] .trk-state`)));
+  await p.click("#trkSetClose");
   // two sources, each with its own projects
-  await p.click("#settingsHead");
   await p.waitForFunction(() => document.querySelectorAll(".trk-src").length === 2);
   assert.deepStrictEqual(await p.$$eval(".trk-src", (x) => x.map((e) => e.dataset.tracker)), [K1, K2]);
   await p.click(`.trk-src[data-tracker="${K2}"]`);
@@ -79,20 +83,24 @@ const X = { "X-Sight": "1", "content-type": "application/json" };
   await p.click(`.an-panel [data-act=trk][data-tracker="${K2}"]`);
   await p.waitForFunction(() => /Link .* to a ShotGrid Version/.test(document.querySelector(".an-panel .an-trk").textContent), null, { timeout: 5000 });
   await p.keyboard.press("Escape"); await p.waitForSelector(".light", { state: "detached", timeout: 5000 }).catch(() => {});
-  // Disconnect site 1 (its block): site 2 stays — its source, its block, a plain "SG ▾"
-  if (await p.locator("#settingsBody[hidden]").count()) await p.click("#settingsHead");
-  await p.click(`.trk-set[data-key="${K1}"] [data-act=disconnect]`);
-  await p.waitForSelector(`.trk-set[data-key="${K1}"]`, { state: "detached", timeout: 5000 });
-  assert.ok(await p.locator(`.trk-set[data-key="${K2}"]`).isVisible());
-  await p.click("#settingsHead");
+  // Disconnect site 1 (a pause, from its row's menu): its row stays grey; the alias answers for site 2 (the first on)
+  await p.click(`.trk-src[data-tracker="${K1}"]`, { button: "right" }); await p.click("#ctx [data-act=trkpause]");
+  await p.waitForSelector(`.trk-src.trk-paused[data-tracker="${K1}"]`, { timeout: 5000 });
+  assert.strictEqual((await j("/api/sg/status")).key, K2, "a paused site is not the kind's primary");
+  await p.click(`.trk-src[data-tracker="${K1}"]`, { button: "right" }); await p.click("#ctx [data-act=trkpause]");
+  await p.waitForSelector(`.trk-src:not(.trk-paused)[data-tracker="${K1}"]`, { timeout: 5000 });
+  // Remove site 1 (its Settings… window): site 2 stays — its source, a plain "SG ▾"
+  await p.click(`.trk-src[data-tracker="${K1}"]`, { button: "right" }); await p.click("#ctx [data-act=trkset]");
+  p.once("dialog", (d) => d.accept());
+  await p.click(`#trkSetOverlay .trk-set[data-key="${K1}"] [data-act=remove]`);
+  await p.waitForSelector("#trkSetOverlay", { state: "hidden", timeout: 5000 });
   await p.waitForFunction(() => document.querySelectorAll(".trk-src").length === 1);
   assert.strictEqual(await p.getAttribute(".trk-src", "data-tracker"), K2);
   const st = await j("/api/sg/status");
   assert.deepStrictEqual([st.key, st.configured], [K2, true], "the alias answers for the first connected site now");
   assert.strictEqual((await j(`/api/trackers/${enc(K1)}/status`)).script, "sight", "site 1's settings are kept");
-  // Connect a tracker… → ShotGrid now fills site 1's kept settings (the spare site)
-  if (await p.locator("#settingsBody[hidden]").count()) await p.click("#settingsHead");
-  await p.click("#trkAdd"); await p.click("#trkKinds [data-kind=shotgrid]");
+  // Add Tracker → ShotGrid now fills site 1's kept settings (the spare site)
+  await addTracker();
   await p.waitForSelector(`.trk-set[data-key="${K1}"]`, { state: "visible" });
   assert.strictEqual(await p.inputValue(`.trk-set[data-key="${K1}"] [name=site]`), site1);
   await p.click(`.trk-set[data-key="${K1}"] [data-act=cancel]`);

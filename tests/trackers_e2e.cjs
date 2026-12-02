@@ -1,9 +1,9 @@
 // Tracker UI only for a connected tracker (docs/PLAN-trackers.md stage 5a, decision 10), in Chromium against Sight
 // with ShotGrid NOT connected (site + script saved, no key): no ShotGrid source, no tracker row in the You panel, no
-// SG ▾ in the review panel; Settings → Trackers offers only Connect a tracker…. Connecting (the API, then the You
-// panel's re-check) brings SG ▾ in the open lightbox at once; Settings → Trackers → Connect a tracker… → ShotGrid →
-// Save brings the sidebar source live; a project open → Disconnect closes it and every control goes; a phone-size
-// window shows none either. Leaves ShotGrid disconnected (tests/test_shotgrid.py restores it).
+// SG ▾ in the review panel. Connecting (the API, then the You panel's re-check) brings SG ▾ in the open lightbox at
+// once; the + of Sources → Add Tracker → ShotGrid → Save brings the sidebar source live (0.163); the row's menu →
+// Settings… is its window; Disconnect pauses it (grey row, the project closes), Connect brings it back, Remove takes the
+// key and the row; a phone-size window shows none either. Leaves ShotGrid disconnected (tests/test_shotgrid.py restores it).
 // Run by tests/test_shotgrid.py:  node tests/trackers_e2e.cjs <sightBase> <fakeSite>
 const { chromium } = require("playwright");
 const assert = require("assert");
@@ -16,7 +16,7 @@ const put = (body) => fetch(base + "/api/sg/config", { method: "PUT", headers: {
   const errs = []; p.on("pageerror", (e) => errs.push(e.message)); p.on("console", (m) => { if (m.type() === "error") errs.push("console: " + m.text()); });
   await p.goto(base + "/");
   await p.waitForSelector(".card[data-id]", { timeout: 20000 });
-  await p.waitForSelector("#trkAdd", { state: "attached" });
+  await p.waitForSelector("#trkKinds", { state: "attached" });
   await p.waitForTimeout(500);   // (refreshTrackers' first answer)
   assert.strictEqual(await p.locator(".trk-src").count(), 0, "no ShotGrid source while not connected");
   // You panel: the name, no Trackers part
@@ -46,12 +46,14 @@ const put = (body) => fetch(base + "/api/sg/config", { method: "PUT", headers: {
   assert.ok(await p.locator(".an-panel .an-trk").isHidden());
   await p.click(".an-panel .an-user"); await p.waitForSelector("#userPop", { state: "hidden" });
   await p.keyboard.press("Escape"); await p.waitForSelector(".light", { state: "detached", timeout: 5000 }).catch(() => {});
-  // Settings → Trackers: none connected, Connect a tracker… → ShotGrid → its fields → Save → the source comes live
-  if (await p.locator("#settingsBody[hidden]").count()) await p.click("#settingsHead");
-  await p.waitForSelector("#trkAdd", { state: "visible" });
-  assert.ok(await p.locator(SG).isHidden(), "no ShotGrid block while not connected");
-  assert.ok(await p.locator("#trkNone").isVisible());
-  await p.click("#trkAdd"); await p.click("#trkKinds [data-kind=shotgrid]");
+  // Add Source (the + of Sources) → Add Tracker → ShotGrid → its fields → Save → the source comes live, the dialog closes
+  await p.hover(".navsec:has(.sec-add[aria-label='Add a source'])");
+  await p.click(".navsec .sec-add[aria-label='Add a source']");
+  await p.waitForSelector("#fbOverlay:not([hidden])");
+  await p.click("#fbTabs [data-tab=tracker]");
+  await p.waitForSelector("#fbTrkPane:not([hidden]) #trkKinds [data-kind=shotgrid]");
+  assert.strictEqual(await p.locator(SG).count(), 0, "no ShotGrid block until it is picked");
+  await p.click("#trkKinds [data-kind=shotgrid]");
   await p.waitForSelector(SG, { state: "visible" });
   // the declarative form renders ShotGrid's fields as the hand-written block did (order, kinds, placeholders, titles)
   const form = await p.$$eval(SG + " label", (ls) => ls.map((l) => { const i = l.querySelector("input, textarea"); const all = [...l.querySelectorAll("input")];
@@ -67,47 +69,75 @@ const put = (body) => fetch(base + "/api/sg/config", { method: "PUT", headers: {
   ], "ShotGrid's fields");
   assert.strictEqual(await p.getAttribute(SG + " [name=logins]", "placeholder"), "Ann Lee = ann.lee@studio.com");
   assert.ok(/Test/.test(await p.textContent(SG + " [data-act=test]")) && /not connected — site, script name and key/.test(await p.textContent(SG + " .trk-state")));
-  assert.ok(await p.locator(SG + " [data-act=cancel]").isVisible() && await p.locator(SG + " [data-act=disconnect]").isHidden() && await p.locator(SG + " .trk-cache").isHidden());
-  // (only the other kinds are offered while ShotGrid's fields are open — Coreline since 0.135; ShotGrid alone hid the row)
-  assert.deepStrictEqual(await p.$$eval("#trkKinds [data-kind]", (x) => x.map((e) => e.dataset.kind).filter(Boolean)), ["coreline"], "no second ShotGrid while ShotGrid's fields are open");
-  assert.strictEqual(await p.inputValue(SG + " [name=site]"), site, "a disconnect kept the site");
+  assert.ok(await p.locator(SG + " [data-act=cancel]").isVisible() && await p.locator(SG + " [data-act=pause]").isHidden()
+    && await p.locator(SG + " [data-act=remove]").isHidden() && await p.locator(SG + " .trk-cache").isHidden());
+  assert.deepStrictEqual(await p.$$eval("#trkKinds [data-kind]", (x) => x.map((e) => e.dataset.kind + (e.classList.contains("on") ? "*" : ""))), ["shotgrid*", "coreline"]);
+  assert.strictEqual(await p.inputValue(SG + " [name=site]"), site, "a removed key kept the site");
   await p.fill(SG + " [name=key]", "secret");
   await p.click(SG + " [data-act=save]");
   await p.waitForSelector(".trk-src", { timeout: 5000 });
-  await p.waitForSelector(SG + " [data-act=disconnect]", { state: "visible" });
-  assert.ok(/connected/.test(await p.textContent(SG + " .trk-state")) && await p.locator(SG + " .trk-cache").isVisible());
-  // saving only the logins keeps the sidebar's open tree (the projects are not dropped)
-  await p.click("#settingsHead");   // (the open Settings cover the sources)
+  await p.waitForSelector("#fbOverlay", { state: "hidden", timeout: 5000 });
+  assert.strictEqual(await p.locator(SG).count(), 0, "the connected block left the dialog");
+  await p.waitForSelector(".trk-src .trk-dot.live", { timeout: 5000 });
+  // the row's menu → Settings…: its window; saving only the logins keeps the sidebar's open tree
   await p.click(".trk-src"); await p.waitForSelector(".trk-proj[data-proj='70']");
-  await p.click("#settingsHead"); await p.waitForSelector(SG + " [data-act=save]", { state: "visible" });
+  const settings = async () => {
+    await p.click(".trk-src", { button: "right" });
+    await p.click("#ctx [data-act=trkset]");
+    await p.waitForSelector("#trkSetOverlay:not([hidden]) " + SG + " [data-act=save]", { state: "visible" });
+  };
+  await settings();
+  assert.ok(/connected/.test(await p.textContent(SG + " .trk-state")) && await p.locator(SG + " .trk-cache").isVisible());
+  assert.ok(await p.locator(SG + " [data-act=cancel]").isHidden() && await p.locator(SG + " [data-act=remove]").isVisible());
+  assert.strictEqual(await p.textContent(SG + " [data-act=pause]"), "Disconnect");
   await p.fill(SG + " [name=logins]", "Bob Smith = bob\nAnn Lee = ann");
   await p.click(SG + " [data-act=save]");
   await p.waitForFunction(() => /Saved/.test(document.querySelector(".trk-set[data-tracker=shotgrid] .trk-msg").textContent), null, { timeout: 5000 });
   assert.strictEqual(await p.locator(".trk-proj[data-proj='70']").count(), 1, "a logins-only save keeps the projects listed");
-  // a Version downloaded (the tracker media cache), a project open → Disconnect → back to the library, no source,
-  // Filter ▾ on library fields; an unsaved form edit is not saved by the Disconnect
+  await p.keyboard.press("Escape"); await p.waitForSelector("#trkSetOverlay", { state: "hidden" });
+  assert.strictEqual(await p.locator(SG).count(), 0, "the window's block goes with it");
+  // a Version downloaded (the tracker media cache), a project open → Disconnect (a pause) → back to the library, the
+  // row stays grey; an unsaved form edit is not saved by it
   const opened = await fetch(base + "/api/sg/open/78", { method: "POST", headers: { "X-Sight": "1" } });
   assert.strictEqual(opened.status, 200);
-  await p.click("#settingsHead");
   await p.click(".trk-proj[data-proj='70']");
   await p.waitForSelector(".card[data-id^='trk:']", { timeout: 10000 });
-  await p.click("#settingsHead"); await p.waitForSelector(SG + " [data-act=disconnect]", { state: "visible" });
-  assert.ok(await p.locator("#trkCacheRow").isHidden(), "connected: the cache is in ShotGrid's block");
+  await settings();
   await p.fill(SG + " [name=script]", "not-saved");
-  await p.click(SG + " [data-act=disconnect]");
-  await p.waitForSelector(".trk-src", { state: "detached", timeout: 5000 });
+  await p.click(SG + " [data-act=pause]");
+  await p.waitForSelector(".trk-src.trk-paused .trk-dot.paused", { timeout: 5000 });
   await p.waitForFunction(() => !document.querySelector(".card[data-id^='trk:']") && document.querySelectorAll(".card[data-id]").length > 0, null, { timeout: 8000 });
   assert.ok(await p.locator("#trkSeg").isHidden());
-  assert.ok(await p.locator(SG).isHidden() && await p.locator("#trkAdd").isVisible());
-  const st = await (await fetch(base + "/api/sg/status")).json();
-  assert.deepStrictEqual([st.configured, st.script, st.logins["Ann Lee"]], [false, "sight", "ann"], "Disconnect kept the stored settings, not the form's edit");
-  // disconnected: the downloaded media can still be cleared
+  assert.strictEqual(await p.locator(".trk-proj").count(), 0, "a disconnected tracker lists no projects");
+  await p.waitForFunction(() => document.querySelector(".trk-set[data-tracker=shotgrid] [data-act=pause]")?.textContent === "Connect", null, { timeout: 5000 });
+  assert.ok(await p.locator(SG + " [data-act=test]").isHidden(), "no Test while disconnected");
+  let st = await (await fetch(base + "/api/sg/status")).json();
+  assert.deepStrictEqual([st.configured, st.paused, st.script], [true, true, "sight"], "Disconnect kept the key and the stored settings, not the form's edit");
+  assert.ok(await p.locator(".an-panel [data-act=trk]").count() === 0 || await p.locator(".an-panel [data-act=trk]").isHidden());
+  await p.keyboard.press("Escape");
+  // Connect from the row's menu: green again
+  await p.click(".trk-src", { button: "right" });
+  assert.strictEqual(await p.textContent("#ctx [data-act=trkpause]"), "Connect");
+  assert.strictEqual(await p.locator("#ctx [data-act=rescan]").count(), 0, "no rescan of a disconnected tracker");
+  await p.click("#ctx [data-act=trkpause]");
+  await p.waitForSelector(".trk-src:not(.trk-paused) .trk-dot.live", { timeout: 5000 });
+  // Remove (the window): the key goes, the row goes, the window closes; the other settings stay
+  await settings();
+  p.once("dialog", (d) => d.accept());
+  await p.click(SG + " [data-act=remove]");
+  await p.waitForSelector(".trk-src", { state: "detached", timeout: 5000 });
+  await p.waitForSelector("#trkSetOverlay", { state: "hidden", timeout: 5000 });
+  st = await (await fetch(base + "/api/sg/status")).json();
+  assert.deepStrictEqual([st.configured, st.paused, st.script, st.logins["Ann Lee"]], [false, false, "sight", "ann"], "Remove kept the stored settings");
+  // not connected: the downloaded media can still be cleared (Add Tracker)
+  await p.hover(".navsec:has(.sec-add[aria-label='Add a source'])"); await p.click(".navsec .sec-add[aria-label='Add a source']");
+  await p.waitForSelector("#fbTrkPane:not([hidden])");   // (the dialog opens on the tab it was left on)
   await p.waitForSelector("#trkCacheRow", { state: "visible", timeout: 5000 });
-  assert.ok(/Tracker media cache/.test(await p.textContent("#trkCacheInfo")));
+  assert.ok(/trackers not connected/.test(await p.textContent("#trkCacheInfo")));
   await p.click("#trkCacheClear");
   await p.waitForSelector("#trkCacheRow", { state: "hidden", timeout: 5000 });
   assert.strictEqual((await (await fetch(base + "/api/sg/cache")).json()).files, 0);
-  await p.click("#settingsHead");
+  await p.click("#fbClose");
   await p.click("#filterBtn"); await p.waitForSelector("#filterPop [data-act=add]");
   await p.click("#filterPop [data-act=add]");
   const fields = await p.$$eval("#filterPop .flt-row .flt-f option", (x) => x.map((o) => o.value));
@@ -121,14 +151,15 @@ const put = (body) => fetch(base + "/api/sg/config", { method: "PUT", headers: {
   await put({ site, script: "sight", key: "", logins: { "Bob Smith": "bob" }, sudo: true });
   await p.evaluate(() => window.dispatchEvent(new Event("focus")));
   await p.waitForSelector(".trk-src", { state: "detached", timeout: 5000 });
-  // a phone-size window: none of it either
+  // a phone-size window: none of it either; the + of Sources shows with no hover
   const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   const m = await ctx.newPage(); m.on("pageerror", (e) => errs.push("phone: " + e.message));
   await m.goto(base + "/");
-  await m.waitForSelector("#trkAdd", { state: "attached", timeout: 20000 });
+  await m.waitForSelector("#trkKinds", { state: "attached", timeout: 20000 });
   await m.waitForTimeout(500);
   assert.strictEqual(await m.locator(".trk-src").count(), 0);
   assert.ok(await m.locator(SG).isHidden());
+  assert.strictEqual(await m.$eval(".navsec .sec-add[aria-label='Add a source']", (e) => getComputedStyle(e).opacity), "1");
   assert.deepStrictEqual(errs, []);
   console.log(JSON.stringify({ ok: true }));
   await b.close();

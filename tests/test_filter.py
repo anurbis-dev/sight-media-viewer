@@ -121,6 +121,17 @@ class WhereSqlTest(unittest.TestCase):
             for i in ids:
                 self.lib.execute("DELETE FROM annotations WHERE id=?", (i,))
 
+    def test_off_sources(self):
+        # Sources switched off in the sidebar (GET /api/assets?off=): their rows leave the list and the count.
+        self.lib.execute("UPDATE assets SET source_id='src2' WHERE id='a3'")
+        try:
+            self.assertEqual({a["id"] for a in self.lib.list_assets(limit=100, off_sources=["src2"])}, {"a1", "a2", "a4", "a5"})
+            self.assertEqual(self.lib.count_filtered(off_sources=["src2"]), 4)
+            self.assertEqual(self.lib.count_filtered(off_sources=["src"]), 1)
+            self.assertEqual(self.lib.count_filtered(off_sources=[]), 5)
+        finally:
+            self.lib.execute("UPDATE assets SET source_id='src' WHERE id='a3'")
+
     def test_groups_and_other_filters(self):
         tree = {"op": "or", "c": [
             {"f": "kind", "o": "is", "v": "video"},

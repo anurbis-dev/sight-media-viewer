@@ -174,19 +174,33 @@ body.light-split .touch-selbar { left: calc(var(--light-l, 50vw) / 2); max-width
 /* a tracker's row (the You panel, Settings → Trackers) */
 .trk { display: flex; align-items: center; gap: 8px; }
 .trk b { font-weight: 600; } .trk span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--subtle); }
-.trk .dot { flex: none; width: 8px; height: 8px; border-radius: 4px; background: var(--subtle); } .trk .dot.ok { background: #34c759; }
 .settings-body .trk { padding: 6px 8px 2px; font-size: 12px; }
 .settings-body .trk .btn { height: 30px; padding: 0 10px; font-size: 11px; flex: none; }
-.trk-set[hidden], .trk-kinds[hidden], #trkAddRow[hidden], #trkCacheRow[hidden], .trk .btn[hidden], #trkNone[hidden], .trk-cache[hidden] { display: none; }
-.trk-kinds { display: flex; flex-wrap: wrap; gap: 6px; padding: 2px 8px 2px; }
+.trk-set[hidden], #trkCacheRow[hidden], .trk .btn[hidden], .trk-cache[hidden], .fb-pane[hidden] { display: none; }
+.trk-kinds { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 4px 8px; }
 .trk-kinds .btn { height: 30px; padding: 0 12px; font-size: 11px; }
+.trk-kinds .btn.on, .trk-kinds .btn.ghost.on { border-color: var(--accent); color: var(--accent-fg, var(--fg)); background: var(--accent-soft); }
+/* Add Source (the + of Sources): Add Folder / Add Tracker tabs; a tracker's Settings… window. */
+.fb-pane { display: contents; }
+.fb-tabs { display: flex; gap: 2px; padding: 2px; border-radius: var(--radius-sm); background: var(--surface-2); flex: none; }
+.fb-tabs button { height: 26px; padding: 0 12px; border-radius: 5px; font-size: 12px; color: var(--muted); }
+.fb-tabs button.on { background: var(--surface); color: var(--fg); box-shadow: 0 1px 2px rgb(0 0 0 / .25); }
+.fb-head h2.fb-title { flex: none; margin-right: 4px; }
+.fb-head .fb-gap { flex: 1; }
+.trk-pane { flex: 1; min-height: 0; overflow: auto; padding: 8px 6px; }
+.trk-pane .trk-hint { padding: 0 8px; font-size: 12px; color: var(--subtle); }
+.trkset-modal { height: auto; max-height: min(92vh, 780px); width: min(92vw, 540px); }
+@media (pointer: coarse){ .fb-tabs button { height: 36px; } }
 @media (pointer: coarse){ .settings-body .trk .btn, .trk-kinds .btn { height: 38px; } }
-.brand #add { margin-left: auto; flex: none; height: 26px; padding: 0 10px; font-size: calc(var(--text-size) - 1px); }
+.brand .user-btn { margin-left: auto; }
 .sub { font-size: 11px; color: var(--subtle); }
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); height: var(--ctl-h); padding: 0 12px; border-radius: var(--radius-sm); background: var(--primary); color: var(--bg); font-weight: 500; transition: opacity var(--motion-quick) var(--ease), transform var(--motion-quick) var(--ease); }
 .btn:hover { opacity: .92; }
 .btn:active { transform: scale(0.98); }
 .btn.ghost { background: var(--surface-2); color: var(--fg); border: 1px solid var(--border); }
+/* One "on" look for every toggle button (a panel or mode switched on): the accent glyph and border. Give a
+   button its own .on rule only when it needs a different kind of highlight (a filled glyph, a tab). */
+.btn.ghost.on { color: var(--accent); border-color: var(--accent); }
 .side-scroll { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; }
 .nav { display: flex; flex-direction: column; gap: var(--menu-gap); flex: none; }
 .row { display: flex; align-items: center; gap: var(--space-2); min-height: 20px; height: var(--menu-row-h); padding: 0 var(--space-2); border-radius: var(--radius-sm); color: var(--muted); text-align: left; width: 100%; cursor: pointer; transition: background-color var(--motion-quick) var(--ease), color var(--motion-quick) var(--ease); }
@@ -201,12 +215,23 @@ body.light-split .touch-selbar { left: calc(var(--light-l, 50vw) / 2); max-width
 .tiny.tree-chev .chev { display: block; font-size: 15px; line-height: 1; transition: transform var(--motion-quick) var(--ease); }
 .tiny.tree-chev.open .chev { transform: rotate(90deg); }
 .badge { font-size: 11px; color: var(--subtle); font-variant-numeric: tabular-nums; }
+.src-row.src-off > span:not(.row-icon), .src-row.src-off .badge { opacity: .4; text-decoration: line-through; }
+.src-row.src-off .row-icon { opacity: .35; }
+.src-toggle { cursor: pointer; }
 .src-row.dragging, .col-row.dragging, .tag-row.dragging, .sec-row.dragging { opacity: .4; }
-/* A tracker source: shimmer while Sight is still connecting, red once the site does not answer.
-   The row stays until the user disconnects it. */
-.row.trk-src.trk-down, .row.trk-src.trk-down.on { color: #e5484d; }
-.row.trk-src.trk-down > span { color: inherit; }
-.row.trk-src.trk-wait > span.shimmer { background: linear-gradient(90deg, var(--subtle), var(--fg), var(--subtle)); background-size: 180% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: sh 1.6s linear infinite; }
+/* A tracker's state dot (sidebar row, You panel, its Settings window — trkDotState): green = connected, blinking green =
+   talking to the site, blinking orange = log in again / a problem that is not fatal, red = the site does not answer,
+   grey = disconnected by the user (paused). The blink is a CSS animation of its own (opacity, on the compositor):
+   it never waits on the data being read. */
+.trk-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--subtle); }
+.trk-dot.live, .trk-dot.busy { background: #34c759; }
+.trk-dot.warn { background: #ff9f0a; }
+.trk-dot.down { background: #e5484d; }
+.trk-dot.paused { background: var(--subtle); opacity: .7; }
+.trk-dot.busy, .trk-dot.warn { animation: trk-blink 1.1s ease-in-out infinite; }
+@keyframes trk-blink { 50% { opacity: .2; } }
+.row.trk-src .trk-dot { margin: 0 -2px 0 1px; }
+.row.trk-src.trk-paused > span:not(.row-icon) { color: var(--subtle); }
 .col-row.drop-into { outline: 1px solid var(--accent); outline-offset: -1px; }
 .col-row.drop-before { box-shadow: inset 0 1px 0 0 var(--accent); }
 .col-row.drop-after { box-shadow: inset 0 -1px 0 0 var(--accent); }
@@ -216,10 +241,15 @@ body.light-split .touch-selbar { left: calc(var(--light-l, 50vw) / 2); max-width
 /* Section headers sit on a tinted band (--sec-bg) a step up from the rows, so they never read as
    one more row of the list above them (feedback on the 0.54 Graphite port). */
 .sec { margin: 14px 0 4px; min-height: 26px; padding: 0 4px 0 var(--space-2); border-radius: var(--radius-sm); background: var(--sec-bg, var(--surface)); font-size: var(--sec-size, calc(var(--text-size) - 1px)); font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--sec-fg, var(--fg)); display: flex; align-items: center; }
-.sec .sec-count { flex: none; margin: 0 6px; font-size: 11px; font-weight: 400; letter-spacing: 0; text-transform: none; color: var(--subtle); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .sec .sec-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sec button { width: 22px; height: 22px; border-radius: 6px; color: var(--subtle); flex: none; }
 .sec button:hover { background: var(--surface-2); color: var(--fg); }
+/* A section's + (Sources: Add Source, Collections, Canvas): a small blue square, shown while the pointer is over the
+   section (or the + has the keyboard focus); always shown on a screen with no hover (touch). */
+.sec button.sec-add { width: 18px; height: 18px; margin-right: 4px; border-radius: 4px; background: var(--accent); color: #fff; font-size: 14px; font-weight: 600; line-height: 1; display: grid; place-items: center; opacity: 0; transition: opacity var(--motion-quick) var(--ease); }
+.sec button.sec-add:hover { background: var(--accent); color: #fff; filter: brightness(1.12); }
+.navsec:hover > .sec .sec-add, .sec .sec-add:focus-visible { opacity: 1; }
+@media (hover: none), (any-pointer: coarse) { .sec button.sec-add { opacity: 1; width: 26px; height: 26px; } }
 .sec.toggle { cursor: pointer; user-select: none; }
 .sec .chev { flex: none; font-size: 12px; opacity: .5; transition: transform var(--motion-quick) var(--ease), opacity var(--motion-quick) var(--ease); }
 .sec.toggle:hover .chev { opacity: 1; }
@@ -241,7 +271,7 @@ body.light-split .touch-selbar { left: calc(var(--light-l, 50vw) / 2); max-width
 .top.tl2 .tl-ix { margin-right: 0 !important; }
 .top.tl2 .top-tools { gap: 4px; }
 .top.tl2 .top-tools .btn:not(.icon) { padding: 0 7px; }
-.top-tools .btn.on, .top-tools .btn.active { border-color: var(--accent); color: var(--fg); }
+.top-tools .btn.active { border-color: var(--accent); }
 #filterBtn svg { fill: none; }
 #filterBtn.on svg { fill: var(--accent); color: var(--accent); }
 .top-pop { position: absolute; z-index: 100; top: calc(100% + 6px); left: 0; min-width: 200px; max-height: calc(70vh / var(--ui-k, 1)); overflow: auto; padding: 4px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 12px 32px rgb(0 0 0 / .45); }
@@ -376,8 +406,6 @@ html.ctrl-down .card { cursor: default; }
 .insp .sec-body { margin: 2px 2px 8px; }
 .insp .sec-body .wait { color: var(--subtle); font-size: calc(var(--text-size) - 3px); }
 .empty { display: grid; place-items: center; min-height: 50vh; color: var(--subtle); font-size: 15px; text-align: center; padding: 24px; }
-.shimmer { background: linear-gradient(90deg, var(--subtle), var(--fg), var(--subtle)); background-size: 180% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: sh 1.6s linear infinite; }
-@keyframes sh { to { background-position: -80% 0; } }
 /* Loading mark (.ld): the Sight logo — the ring and its blue focus dot — turning. The ring is round, so turning
    the whole mark reads as the dot orbiting inside it. Drawn by ::before (inline, so it also sits in one-line toasts
    that ellipsize), so a textContent change keeps it: put the class on the element whose text says what loads, or
@@ -463,7 +491,6 @@ label.field textarea { min-height: 72px; resize: vertical; }
 .light { position: fixed; inset: 0; background: var(--bg); z-index: 50; display: flex; flex-direction: column; opacity: 0; transform: scale(0.985); transition: opacity var(--motion-fast) var(--ease), transform 220ms var(--ease); }
 .light.on { opacity: 1; transform: none; }
 .light-bar { display: flex; align-items: center; gap: 12px; padding: 8px 16px; border-bottom: 1px solid var(--border); }
-.light-bar .btn.on { color: var(--accent); border-color: var(--accent); }
 .light-bar .t { flex: 1; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .light-hint { font-size: 11px; color: var(--subtle); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: right; }
 .light-stage { flex: 1; min-height: 0; overflow: hidden; display: grid; place-items: center; background: var(--bg); container-type: size; box-sizing: border-box; }
@@ -573,7 +600,6 @@ label.field textarea { min-height: 72px; resize: vertical; }
 .mask-chip i.free { aspect-ratio: 4 / 3; border-style: dashed; }
 .mask-chip i.circle { border-radius: 50%; }
 .frame-pop .opt.off { opacity: .4; pointer-events: none; }
-#frameBtn.on { color: var(--accent); border-color: var(--accent); }
 .v3d-gear { position: absolute; right: calc(16px + var(--hud-in, 0px)); bottom: calc(16px + var(--hud-in, 0px)); z-index: 10; width: 40px; height: 40px; border-radius: 999px; background: rgb(10 10 11 / .6); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); border: 1px solid var(--border); color: var(--fg); font-size: 16px; }
 .v3d-gear:hover { background: rgb(10 10 11 / .8); }
 .v3d-gear.on { color: var(--accent); border-color: var(--accent); }
@@ -610,7 +636,6 @@ label.field textarea { min-height: 72px; resize: vertical; }
 body.light-split .cmp { left: var(--light-l, 0px); border-left: 1px solid var(--border); }
 .cmp-lbtn:disabled:active { transform: none; }
 .cmp-lbtn[data-n]::after { content: attr(data-n); position: absolute; top: -4px; right: -4px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--accent); color: #fff; font-size: 10px; line-height: 16px; font-weight: 600; }
-#boardAnnoBtn.on, #boardNotesBtn.on { color: var(--accent); }
 #boardNotesBtn { position: relative; }
 .v3d-help { padding: 6px 8px 2px; font-size: 11px; line-height: 1.55; color: var(--subtle); }
 .v3d-toast { position: absolute; left: 50%; top: calc(var(--bar-h, 47px) + 9px); transform: translateX(-50%); z-index: 12; padding: 6px 14px; border-radius: 999px; font-size: 12px; color: var(--fg); background: rgb(10 10 11 / .75); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); border: 1px solid var(--border); pointer-events: none; opacity: 0; transition: opacity 160ms var(--ease); }
@@ -833,11 +858,10 @@ body.k-alt:not(.k-rot) .view.vid, body.k-alt:not(.k-rot) .view.vid .view-media, 
   .row .tiny { display: grid; place-items: center; visibility: hidden; }
   .row:hover .tiny { visibility: visible; }
   .row .tiny.tree-chev { visibility: visible; width: 36px; height: 36px; margin: 0 -6px; }
-  .brand #add { height: 34px; }
   .mark::after { inset: -8px; } /* 24 px icon + 8 px halo = 40 px hit area; the look is unchanged */
 }
 @media (prefers-reduced-motion: reduce) {
-  .shimmer, .row.trk-src.trk-wait > span.shimmer { animation: none; color: var(--muted); background: none; }
+  .trk-dot.busy, .trk-dot.warn { animation: none; }
   .ld::before { animation-duration: 4s; } /* still says "working", without the quick spin */
   .thumb img.fade { opacity: 1; transition: none; }
   .model-loading { transition: none; }
@@ -851,7 +875,6 @@ body.k-alt:not(.k-rot) .view.vid, body.k-alt:not(.k-rot) .view.vid .view-media, 
     <div class="brand">
       <button class="mark" id="aboutBtn" type="button" title="About Sight" aria-label="About Sight"><img src="/static/favicon.svg" alt="" draggable="false"></button>
       <div><h1>Sight</h1><div class="sub" id="buildTag" style="opacity:.7"></div></div>
-      <button class="btn" id="add" title="Add a folder to the library">+ Folder</button>
       <button class="user-btn" id="userBtn" data-userbtn type="button" title="You: reviewer name and tracker logins" aria-label="You: reviewer name and tracker logins"></button>
     </div>
     <div class="user-pop" id="userPop" hidden></div>
@@ -881,17 +904,36 @@ body.k-alt:not(.k-rot) .view.vid, body.k-alt:not(.k-rot) .view.vid .view-media, 
   </div>
   <div id="fbOverlay" class="fb-overlay" hidden>
     <div class="fb-modal">
-      <div class="fb-head"><h2>Add Folder</h2><button class="btn ghost" id="fbClose" type="button" style="width:32px;height:32px;padding:0">✕</button></div>
-      <div class="fb-crumbs" id="fbCrumbs"></div>
-      <div class="fb-body">
-        <div class="fb-side" id="fbSide"></div>
-        <div class="fb-list" id="fbList"></div>
+      <div class="fb-head"><h2 class="fb-title">Add Source</h2><div class="fb-tabs" id="fbTabs" role="tablist"><button type="button" role="tab" data-tab="folder">Add Folder</button><button type="button" role="tab" data-tab="tracker">Add Tracker</button></div><span class="fb-gap"></span><button class="btn ghost" id="fbClose" type="button" aria-label="Close" style="width:32px;height:32px;padding:0">✕</button></div>
+      <div class="fb-pane" id="fbFolderPane">
+        <div class="fb-crumbs" id="fbCrumbs"></div>
+        <div class="fb-body">
+          <div class="fb-side" id="fbSide"></div>
+          <div class="fb-list" id="fbList"></div>
+        </div>
+        <div class="fb-foot">
+          <span class="fb-path" id="fbPath"></span>
+          <button class="btn ghost" id="fbCancel" type="button">Cancel</button>
+          <button class="btn" id="fbSelect" type="button">Add this folder</button>
+        </div>
       </div>
-      <div class="fb-foot">
-        <span class="fb-path" id="fbPath"></span>
-        <button class="btn ghost" id="fbCancel" type="button">Cancel</button>
-        <button class="btn" id="fbSelect" type="button">Add this folder</button>
+      <!-- Add Tracker: a button per kind Sight can connect; the picked one's connect fields below (makeTrackerBlock with
+           no key: the kind's spare site); paintTrackerSettings() fills it. A connected one leaves for Sources. -->
+      <div class="fb-pane" id="fbTrkPane" hidden>
+        <div class="settings-body trk-pane">
+          <div class="trk-hint">Link Sight to a production tracker: its projects become a source, reviews sync with it.</div>
+          <div class="trk-kinds" id="trkKinds"></div>
+          <div id="trkForms"></div>
+          <div class="theme-actions" id="trkCacheRow" hidden><span class="ign-msg" id="trkCacheInfo"></span><button class="btn ghost" id="trkCacheClear" type="button" title="Delete the media downloaded from trackers that are not connected now; they download again when opened after a connect">Clear</button></div>
+        </div>
       </div>
+    </div>
+  </div>
+  <!-- A connected (or disconnected) tracker's own settings: its source row's menu → Settings…, the You panel's Settings…. -->
+  <div id="trkSetOverlay" class="fb-overlay" hidden>
+    <div class="fb-modal trkset-modal" role="dialog" aria-modal="true" aria-labelledby="trkSetTitle">
+      <div class="fb-head"><h2 id="trkSetTitle">Tracker settings</h2><button class="btn ghost" id="trkSetClose" type="button" aria-label="Close" style="width:32px;height:32px;padding:0">✕</button></div>
+      <div class="settings-body trk-pane" id="trkSetBody"></div>
     </div>
   </div>
   <div id="aboutOverlay" class="fb-overlay" hidden>
@@ -1178,10 +1220,15 @@ const adapterOf = (t) => TRK().adapterOf(t);
 // The kinds Sight can connect: the ones both this page (an adapter) and the server (/api/trackers kinds) have.
 const trackerKinds = () => TRK().kinds().filter((k) => !trkSrvKinds || trkSrvKinds.has(k.id));
 let trackers = [], trkSeq = 0, trkRead = false;
-const trkOpen = new Set();   // the settings blocks kept open while not connected (being connected, or a save left them so)
+// trkPaused: the sites the user disconnected in Sight (POST …/pause — settings and key kept; /api/trackers `paused`).
+// They are not `trackers` (nothing talks to them); Sources still lists them, grey, to Connect again.
+let trkPaused = [];
+const trkOpen = new Set();   // Add Tracker's block being connected (one at most: another kind picked replaces it)
 let trkStat = {}, trkCacheIds = [], trkSrvKinds = null;   // ref (tracker key, or kind = its primary site) → its status; every media cache source id
 const trackerOn = (id) => trackers.some((t) => t.kind === id || t.key === id);   // (a kind — any site of it — or a tracker key)
 const trackerByKey = (key) => trackers.find((t) => t.key === key) || null;
+const pausedByKey = (key) => trkPaused.find((t) => t.key === key) || null;
+const srcTrackers = () => [...trackers, ...trkPaused];   // every tracker with a Sources row
 const trkApi = (ref, path) => `/api/trackers/${encodeURIComponent(ref)}/${path}`;
 // "another connection" for a tracker: another account (ShotGrid: script) or connected state — its sidebar tree is read
 // again and a project of it on screen closes; a save of logins or statuses keeps both. (Another site = another key.)
@@ -1194,12 +1241,15 @@ async function refreshTrackers(changed){
   let tl, refs, sts;
   try {
     tl = await api("/api/trackers");
-    const keys = (Array.isArray(tl?.trackers) ? tl.trackers : []).map((t) => t && t.key).filter((k) => typeof k === "string" && k);
+    const keys = [...(Array.isArray(tl?.trackers) ? tl.trackers : []), ...(Array.isArray(tl?.paused) ? tl.paused : [])]
+      .map((t) => t && t.key).filter((k) => typeof k === "string" && k);
     refs = [...kinds, ...keys];
     sts = await Promise.all(refs.map((r) => api(trkApi(r, "status")).catch(() => null)));
   } catch { if (my === trkSeq && changed) flash("Could not read the trackers' state", 3000); return; }
   if (my !== trkSeq) return;   // (an older answer after a newer one)
-  const list = Array.isArray(tl?.trackers) ? tl.trackers.filter((t) => t && typeof t.id === "string" && typeof t.key === "string" && adapterOf(t)) : [];
+  const okT = (t) => t && typeof t.id === "string" && typeof t.key === "string" && adapterOf(t);
+  const list = Array.isArray(tl?.trackers) ? tl.trackers.filter(okT) : [];
+  const paused = Array.isArray(tl?.paused) ? tl.paused.filter((t) => okT(t) && !list.some((x) => x.key === t.key)) : [];
   const stats = {};
   // (a tracker whose status could not be read keeps the last one: a failed re-check must not look like another
   // connection — that would close its project on screen and drop its sidebar tree)
@@ -1207,21 +1257,23 @@ async function refreshTrackers(changed){
   const caches = Array.isArray(tl?.cacheSources) ? tl.cacheSources.filter((x) => typeof x === "string") : [];
   const srvKinds = Array.isArray(tl?.kinds) ? tl.kinds.map((k) => k && k.id).filter((x) => typeof x === "string") : [];
   const was = JSON.stringify(trackers), statWas = trkStat;
-  if (!changed && trkRead && JSON.stringify(list) === was && JSON.stringify(stats) === JSON.stringify(trkStat)
+  if (!changed && trkRead && JSON.stringify(list) === was && JSON.stringify(paused) === JSON.stringify(trkPaused) && JSON.stringify(stats) === JSON.stringify(trkStat)
       && JSON.stringify(caches) === JSON.stringify(trkCacheIds)){
     for (const t of trackers) if (trkPhase.get(t.key) !== "live") ensureTrkLink(t);
     return;
   }
-  trackers = list; trkStat = stats; trkCacheIds = caches; trkSrvKinds = new Set(srvKinds); trkRead = true;
+  const offWas = JSON.stringify(srcOffIds());
+  trackers = list; trkPaused = paused; trkStat = stats; trkCacheIds = caches; trkSrvKinds = new Set(srvKinds); trkRead = true;
+  // a tracker switched off whose cache source is known only now (made by its first media download): the list leaves it
+  if (!trkListOn() && JSON.stringify(srcOffIds()) !== offWas) resetList();
   // the owner of a kind's pre-0.110 settings (fields, filter, where, project): recorded while unset and exactly one site
   // of the kind is connected — the one site of before, on the first launch after the upgrade (SightTrackers.claimLegacy)
   for (const k of kinds){ const A = TRK().adapter(k); if (A) TRK().claimLegacy((x) => localStorage.getItem(x), putSetting, A, undefined, list.filter((t) => t.kind === k).map((t) => t.host)); }
-  // connected: such a block is a connected one now (in place, its message kept); another block already showing that
-  // tracker goes (never two blocks of one key)
-  for (const b of [...trkOpen]) if (trackerByKey(b.key)){
-    trkOpen.delete(b);
-    for (const o of trkBlocks.filter((x) => x !== b && x.key === b.key)){ o.el.remove(); trkBlocks = trkBlocks.filter((x) => x !== o); }
-  }
+  // Add Tracker's block connected now: it leaves the dialog (the tracker is a Sources row from here on, its Settings…
+  // there); the dialog closes when it was showing it
+  // (not while its Test still waits for the projects: Test hands it over itself, or keeps it open with the error)
+  // (held: a Test failed — it stays for the fix until a Save or a Test that works)
+  for (const b of [...trkOpen]) if (!b.testing && !b.held) trkHandOver(b);
   const moved = (key) => trkSig(statWas[key]) !== trkSig(stats[key]);
   for (const key of [...trkTree.keys()]){ if (!trackerByKey(key) || moved(key)) trkTree.delete(key); }
   // a tracker project on screen whose connection went (or moved to another account): back to the library
@@ -1239,40 +1291,46 @@ async function refreshTrackers(changed){
   document.addEventListener("visibilitychange", again);
   window.addEventListener("focus", again);
 }
-// Settings → Trackers' blocks, one per connected tracker plus the ones kept open while not connected (trkOpen): each made from
-// its kind's settings form (makeTrackerBlock) — {kind, key, el, paint(on, tracker), focus()}. `key` = the site the block
-// edits (its tracker key; "" = the kind's spare site, `?spare=1`: Connect a tracker… on a kind — its stored settings
-// from a Disconnect, else a new site); a save that moves the site moves `key` with it.
-let trkBlocks = [];
+// Tracker settings blocks, each made from its kind's settings form (makeTrackerBlock) — {kind, key, el, paint(t), focus()}:
+// Add Source → Add Tracker's block being connected (trkOpen; `key` "" = the kind's spare site, `?spare=1`: its stored
+// settings from a Remove, else a new site), and the one in a tracker's Settings… window (trkSetBlock). A save that
+// moves the site moves `key` with it.
+let trkBlocks = [], trkSetBlock = null;
 const trkFormKinds = () => trackerKinds().filter((k) => { const A = TRK().adapter(k.id); return !!(A?.settings && TRK().formFields(A, "sight").length); });
-// Settings → Trackers: which blocks show, each connected tracker's state, what Connect a tracker… offers.
+// Add Tracker's block whose site is connected now: it leaves, the dialog closes (when showing it), a message says so.
+function trkHandOver(b){
+  const t = b.key && (trackerByKey(b.key) || pausedByKey(b.key));
+  if (!t || !trkOpen.has(b)) return false;
+  dropTrkBlock(b);
+  if (!$("fbOverlay").hidden && fbTab === "tracker") fbClose();
+  flash(`${t.name} · ${t.host || t.site} connected — it is under Sources`, 3000);
+  return true;
+}
+function dropTrkBlock(b){
+  trkOpen.delete(b);
+  b.el.remove();
+  trkBlocks = trkBlocks.filter((x) => x !== b);
+}
+// The blocks' state, and Add Tracker's kind buttons.
 function paintTrackerSettings(){
-  const wrap = $("trkForms");
-  if (!$("trkAddRow") || !wrap) return;
-  for (const t of trackers) if (!trkBlocks.some((b) => b.key === t.key) && trkFormKinds().some((k) => k.id === t.kind)) makeTrackerBlock(t.kind, t.key);
   for (const b of trkBlocks.slice()){
-    const t = trackerByKey(b.key);
-    if (!t && !trkOpen.has(b)){ b.el.remove(); trkBlocks = trkBlocks.filter((x) => x !== b); continue; }
-    b.paint(!!t, t);
+    if (trkOpen.has(b)){ b.paint(null); continue; }
+    const t = trackerByKey(b.key) || pausedByKey(b.key);
+    if (t) b.paint(t);
+    else if (b === trkSetBlock) closeTrkSettings();   // (removed — here or in another window)
   }
-  // the connected ones in the list's order, the one being connected last
-  // (moved only when the order differs: re-inserting a block would take the focus out of a field being typed in)
-  const order = trackers.map((t) => trkBlocks.find((x) => x.key === t.key && !trkOpen.has(x))).filter(Boolean).map((x) => x.el);
-  trkBlocks.filter((x) => trkOpen.has(x)).forEach((x) => order.push(x.el));
-  if (order.some((el, i) => wrap.children[i] !== el)) order.forEach((el) => wrap.appendChild(el));
-  paintTrackerCache();
-  // every kind with a form — a connected one too (another site of it) — but the one whose connect fields are open
-  const left = trkFormKinds().filter((k) => ![...trkOpen].some((b) => b.kind === k.id));
-  $("trkAddRow").hidden = !left.length;
-  $("trkNone").hidden = trackers.length > 0 || trkOpen.size > 0;
   const kinds = $("trkKinds");
-  kinds.innerHTML = left.map((k) => `<button class="btn ghost" type="button" data-kind="${esc(k.id)}" title="${esc(trackerOn(k.id) ? `Connect another ${k.name} site` : `Connect ${k.name}`)}">${esc(k.name)}</button>`).join("")
-    + `<button class="btn ghost" type="button" data-kind="">Cancel</button>`;
-  if (!left.length) kinds.hidden = true;
+  if (!kinds) return;
+  const open = [...trkOpen][0];
+  const list = trkFormKinds();
+  kinds.innerHTML = list.length
+    ? list.map((k) => `<button class="btn ghost${open?.kind === k.id ? " on" : ""}" type="button" data-kind="${esc(k.id)}" title="${esc(trackerOn(k.id) ? `Connect another ${k.name} site` : `Connect ${k.name}`)}">${esc(k.name)}</button>`).join("")
+    : `<span class="ign-msg">No tracker Sight can connect</span>`;
+  paintTrackerCache();
 }
 // Media downloaded from tracker sites that are not connected now (opened media stay in Sight's cache, the sidebar
-// keeps hiding those sources; `?idle=1`: per kind, the files of no connected site): a line under Trackers with their
-// size and Clear while they hold anything. A connected tracker's own block has its cache limit / Clear cache instead.
+// keeps hiding those sources; `?idle=1`: per kind, the files of no connected site): a line under Add Tracker with their
+// size and Clear while they hold anything. A connected tracker's Settings… has its cache limit / Clear cache instead.
 let trkCacheSeq = 0;
 function paintTrackerCache(){
   const row = $("trkCacheRow");
@@ -1283,76 +1341,81 @@ function paintTrackerCache(){
     if (my !== trkCacheSeq || !$("trkCacheRow")) return;
     const used = cs.reduce((n, c) => n + (c?.used || 0), 0), files = cs.reduce((n, c) => n + (c?.files || 0), 0);
     $("trkCacheRow").hidden = !files;
-    $("trkCacheInfo").textContent = `Tracker media cache: ${bytes(used)} in ${files} file${files === 1 ? "" : "s"}`;
+    $("trkCacheInfo").textContent = `Media of trackers not connected: ${bytes(used)} in ${files} file${files === 1 ? "" : "s"}`;
   });
 }
-// Connect a tracker… → a kind: its connect fields open under Trackers (the kind's spare site: the settings kept from a
-// Disconnect, else a new site — a second site of a connected kind too).
+// Add Tracker → a kind: its connect fields open below the kind buttons (the kind's spare site: the settings kept from a
+// Remove, else a new site — a second site of a connected kind too). Another kind's half-filled block goes.
 function startTrackerConnect(kind){
   let b = [...trkOpen].find((x) => x.kind === kind);
-  if (!b){ b = makeTrackerBlock(kind, ""); if (b) trkOpen.add(b); }
+  for (const o of [...trkOpen]) if (o !== b) dropTrkBlock(o);
+  if (!b){ b = makeTrackerBlock(kind, "", 0, $("trkForms")); if (b) trkOpen.add(b); }
   paintTrackerSettings();
   b?.focus();
 }
-// The You panel's Settings… (or anything that wants Trackers on screen): opens Settings at that tracker's block.
+// A tracker's own settings in a window of its own: its source row's menu → Settings…, the You panel's Settings….
 function openTrackerSettings(key){
-  if (!state.settingsOpen) $("settingsHead").click();
-  setTimeout(() => {
-    const b = (key && (document.querySelector(`.trk-set[data-key="${CSS.escape(key)}"]:not([hidden])`)
-      || document.querySelector(`.trk-set[data-tracker="${CSS.escape(key)}"]:not([hidden])`))) || $("trkHead");
-    b?.scrollIntoView({ block: "start" });
-  }, 60);
+  const t = trackerByKey(key) || pausedByKey(key);
+  if (!t) return;
+  closeTrkSettings();
+  const b = makeTrackerBlock(t.kind, t.key, 0, $("trkSetBody"));
+  if (!b){ flash(`${t.name} has no settings in Sight`, 2500); return; }
+  trkSetBlock = b;
+  $("trkSetTitle").textContent = `${t.name} · ${t.host || t.site}`;
+  $("trkSetOverlay").hidden = false;
+  paintTrackerSettings();
+  b.focus();
+}
+function closeTrkSettings(){
+  const b = trkSetBlock;
+  trkSetBlock = null;
+  $("trkSetOverlay").hidden = true;
+  if (b) dropTrkBlock(b);
 }
 function bindTrackerSettings(){
-  const add = $("trkAdd"), kinds = $("trkKinds");
-  if (!add) return;
-  add.onclick = () => { kinds.hidden = !kinds.hidden; };
-  kinds.onclick = (e) => {
+  $("trkKinds").onclick = (e) => {
     const b = e.target.closest("[data-kind]");
-    if (!b) return;
-    kinds.hidden = true;
-    if (b.dataset.kind) startTrackerConnect(b.dataset.kind);
+    if (b) startTrackerConnect(b.dataset.kind);
   };
   $("trkCacheClear").onclick = async () => {
     await Promise.all(trackerKinds().map((k) => api(trkApi(k.id, "cache/clear?idle=1"), { method: "POST", headers: { "X-Sight": "1" } }).catch(() => {})));
     paintTrackerCache();
   };
-  bindTrackerForms();
-  paintTrackerSettings();
+  $("trkSetClose").onclick = closeTrkSettings;
+  $("trkSetOverlay").addEventListener("pointerdown", (e) => { if (e.target === $("trkSetOverlay")) closeTrkSettings(); });
 }
-// The Settings section is made again on every opening: the blocks with it (the one being connected keeps its site).
-function bindTrackerForms(){
-  const wrap = $("trkForms");
-  if (!wrap) return;
-  wrap.textContent = "";
-  const open = [...trkOpen];
-  trkBlocks = []; trkOpen.clear();
-  for (const o of open){ const b = makeTrackerBlock(o.kind, o.key, o.slot); if (b) trkOpen.add(b); }
+// Disconnect (a pause: settings and key stay, Sources keeps the row grey) / Connect again.
+async function setTrkPaused(t, on){
+  try { await api(trkApi(t.key, "pause"), { method: "POST", headers: { "content-type": "application/json", "X-Sight": "1" }, body: JSON.stringify({ paused: on }) }); }
+  catch { flash(`Could not ${on ? "disconnect" : "connect"} ${t.name}`, 3000); return; }
+  if (!on) trkPhase.delete(t.key);   // (talks to the site again: green blink until it answers)
+  await refreshTrackers(true);
+  flash(`${t.name} · ${t.host || t.site} ${on ? "disconnected — its settings stay; Connect brings it back" : "connected"}`, 2500);
 }
-// One block in Settings → Trackers, made from its kind's declarative settings form (adapter.settings, rendered by
+// One tracker settings block, made from its kind's declarative settings form (adapter.settings, rendered by
 // SightTrackers.mountForm — the same renderer as the phone's settings sheet): its fields (ShotGrid: site, API script
 // name + key — kept by the server only, never sent back —, post as the reviewer, reviewer → login, note status codes),
-// once connected the media cache limit / Clear cache and Disconnect (removes the secret; the other settings stay),
-// while being connected Cancel; Test / Save. Values go to / come from /api/trackers/<key>/config | status (no key yet:
-// /api/trackers/<kind>/…?spare=1).
-function makeTrackerBlock(K, key, slot){
+// once connected the media cache limit / Clear cache, Disconnect / Connect (a pause) and Remove (deletes the secret; the
+// other settings stay), while being connected Cancel; Test / Save. Values go to / come from /api/trackers/<key>/config |
+// status (no key yet: /api/trackers/<kind>/…?spare=1).
+function makeTrackerBlock(K, key, slot, host){
   const A = TRK().adapter(K), F = A?.settings;
-  if (!F || !TRK().formFields(A, "sight").length) return null;
+  if (!F || !TRK().formFields(A, "sight").length || !host) return null;
   const box = document.createElement("div");
   box.className = "trk-set"; box.dataset.tracker = K; box.dataset.key = key || "";
   const cache = TRK().formFields(A, "sight").some((f) => f.part === "cache");
-  box.innerHTML = `<div class="trk"><i class="dot"></i><b>${esc(A.name)}</b><span class="trk-state"></span><button class="btn ghost" data-act="disconnect" type="button" title="${esc(F.disconnectTitle || `Remove the saved key: ${A.name}'s controls go until it is connected again`)}">Disconnect</button><button class="btn ghost" data-act="cancel" type="button" title="Do not connect ${esc(A.name)} now">Cancel</button></div>
+  box.innerHTML = `<div class="trk"><i class="trk-dot"></i><b>${esc(A.name)}</b><span class="trk-state"></span><button class="btn ghost" data-act="pause" type="button"></button><button class="btn ghost" data-act="remove" type="button" title="${esc(F.disconnectTitle || `Remove the saved key: ${A.name}'s controls go until it is connected again`)}">Remove</button><button class="btn ghost" data-act="cancel" type="button" title="Do not connect ${esc(A.name)} now">Cancel</button></div>
     <div class="trk-fields"></div>
     ${cache ? `<div class="trk-cache"><div class="trk-cache-fields"></div><div class="theme-actions"><span class="ign-msg trk-cache-info"></span><button class="btn ghost" data-act="clearcache" type="button" title="${esc(F.cache?.clearTitle || "Delete the downloaded media (they download again when opened)")}">Clear cache</button></div></div>` : ""}
     <div class="theme-actions"><span class="ign-msg trk-msg"></span><button class="btn ghost" data-act="test" type="button" title="${esc(F.testTitle || "Connect and list the projects")}">Test</button><button class="btn ghost" data-act="save" type="button">Save</button></div>`;
-  $("trkForms").appendChild(box);
-  const B = { kind: K, key: key || "", slot: slot || 0, el: box };
+  host.appendChild(box);
+  const B = { kind: K, key: key || "", slot: slot || 0, el: box, inSettings: host === $("trkSetBody"), testing: false, held: false };
   const q = (s) => box.querySelector(s), msg = q(".trk-msg");
   const form = TRK().mountForm(q(".trk-fields"), A, "sight", { parts: { cache: q(".trk-cache-fields") } });
   const sec = TRK().secretOf(A, "sight"), secIn = sec ? form.input(sec.name) : null;
   const clearSecret = () => { if (secIn) secIn.value = ""; };
   // the block's routes: its site by key, else the kind's spare site — pinned to the slot the first answer named
-  // (`&slot=`: a Disconnect elsewhere meanwhile must not move this block's save onto that site's kept settings)
+  // (`&slot=`: a Remove elsewhere meanwhile must not move this block's save onto that site's kept settings)
   const url = (path) => B.key ? trkApi(B.key, path)
     : trkApi(K, path + (path.includes("?") ? "&" : "?") + "spare=1" + (B.slot ? "&slot=" + B.slot : ""));
   const rekey = (st) => {
@@ -1369,11 +1432,10 @@ function makeTrackerBlock(K, key, slot){
     msg.textContent = lost ? sec.lostText || "The key was removed — enter it again" : "";
   };
   const put = async (b) => { await first; const st = await api(url("config"), { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(b) }); rekey(st); return st; };
-  // after a save: still not connected (no key, or the key went with a new site) → the fields stay open to finish
+  // after a save: still not connected (no key, or the key went with a new site) → an Add Tracker block stays open to
+  // finish; a Settings… window whose site lost its connection closes with the next refresh
   const settle = async (st) => {
-    if (st && !st.configured){
-      trkOpen.add(B);   // (another block kept open stays as it is: its typed fields are the user's)
-    }
+    if (st && !st.configured && !B.inSettings && trkBlocks.includes(B)) trkOpen.add(B);   // (not one closed / cancelled meanwhile)
     await refreshTrackers(true);
   };
   const first = api(url("status")).then((st) => { if (!B.key) rekey(st); show(st); }).catch(() => {});
@@ -1392,42 +1454,63 @@ function makeTrackerBlock(K, key, slot){
     return typeof d === "string" && /already connected|is needed|meanwhile/.test(d) ? d : F.saveError || "Check the settings";
   };
   q("[data-act=save]").onclick = async () => {
+    B.held = false;
     let st;
     try { st = await put(form.read()); show(st); clearSecret(); }
     catch (e){ msg.textContent = why(e); return; }
     await settle(st);
     if (!msg.textContent) msg.textContent = st.configured ? "Saved" : `Saved — not connected yet: the ${F.needs || "settings"} are all needed`;
   };
-  // Disconnect: the stored settings as the server has them now (not the form's unsaved edits, not a stale `saved`),
-  // only the secret cleared.
-  q("[data-act=disconnect]").onclick = async () => {
+  q("[data-act=pause]").onclick = () => {
+    const t = trackerByKey(B.key) || pausedByKey(B.key);
+    if (t) setTrkPaused(t, !pausedByKey(B.key));
+  };
+  // Remove: the stored settings as the server has them now (not the form's unsaved edits, not a stale `saved`), only
+  // the secret cleared — the site leaves Sources; Add Tracker finds its other settings again.
+  q("[data-act=remove]").onclick = async () => {
+    const t = trackerByKey(B.key) || pausedByKey(B.key);
+    if (t && !confirm(`Remove ${t.name} · ${t.host || t.site}?\n\nIts saved key is deleted and it leaves Sources. To stop syncing for a while and keep the key, use Disconnect instead.`)) return;
     let st;
     try {
       const cur = await api(url("status"));
       if (!cur.site) { await refreshTrackers(true); return; }
       st = await put(TRK().formStored(A, "sight", cur));
       show(st); clearSecret();
-    } catch { msg.textContent = "Could not disconnect"; return; }
+    } catch { msg.textContent = "Could not remove"; return; }
     trkOpen.delete(B);
     await refreshTrackers(true);
   };
-  q("[data-act=cancel]").onclick = () => { trkOpen.delete(B); clearSecret(); show(saved); paintTrackerSettings(); };
+  q("[data-act=cancel]").onclick = () => { dropTrkBlock(B); paintTrackerSettings(); };
+  // Test in Add Tracker: the block stays until the projects answer — then it is handed over (connected), or stays with
+  // the error to fix (the tracker is saved and listed meanwhile; Remove takes it away)
   q("[data-act=test]").onclick = async () => {
     msg.innerHTML = `<span class="ld">Connecting…</span>`;
+    B.testing = true;
+    let ok = false;
     try {
       const b = form.read();
       if ((sec && b[sec.name]) || !saved || saved.site !== b.site){ const st = await put(b); show(st); clearSecret(); await settle(st); }
       const ps = await A.projects(A.serverClient(form.input("site")?.value || "x", B.key || K));
       msg.textContent = `Connected — ${ps.length} project${ps.length === 1 ? "" : "s"}`;
+      ok = true;
     } catch (e){ msg.textContent = e.message || "Could not connect"; }
+    finally { B.testing = false; }
+    B.held = !ok;
+    if (ok) trkHandOver(B);
   };
-  B.paint = (on, t) => {
-    q(".dot").classList.toggle("ok", on);
-    const s = q(".trk-state");
-    s.textContent = s.title = on ? `${t.host || t.site} · connected${t.note ? " · " + t.note : ""}` : `not connected — ${F.needs || "its settings"}`;
-    q("[data-act=disconnect]").hidden = !on;
-    q("[data-act=cancel]").hidden = on;
-    if (q(".trk-cache")) q(".trk-cache").hidden = !on;
+  // t: the connected / paused tracker this block edits, null while it is being connected
+  B.paint = (t) => {
+    const dot = q(".trk-dot"), s = q(".trk-state"), paused = !!(t && pausedByKey(t.key));
+    if (t){ dot.dataset.trkdot = t.key; paintTrkDot(dot, t); } else { delete dot.dataset.trkdot; dot.className = "trk-dot"; dot.title = ""; }
+    s.textContent = s.title = t ? `${t.host || t.site} · ${trkDotState(t).text}${t.note ? " · " + t.note : ""}` : `not connected — ${F.needs || "its settings"}`;
+    const pb = q("[data-act=pause]");
+    pb.hidden = !t;
+    pb.textContent = paused ? "Connect" : "Disconnect";
+    pb.title = paused ? `Sync with ${A.name} again` : "Stop syncing with this site for now: its settings and key stay, Connect brings it back";
+    q("[data-act=remove]").hidden = !t;
+    q("[data-act=cancel]").hidden = !!t;
+    q("[data-act=test]").hidden = paused;   // (a paused site's calls are refused)
+    if (q(".trk-cache")) q(".trk-cache").hidden = !t;
   };
   B.focus = () => form.focus();
   trkBlocks.push(B);
@@ -1487,11 +1570,12 @@ async function openUserPanel(anchor){
   ent.anchor = anchor; ent.armed = false;
   refreshTrackers();   // (a re-check: repaints the rows below when the list changed)
 }
-// The You panel's tracker rows: one per connected tracker, Settings… opens its block in Settings → Trackers.
+// The You panel's tracker rows: one per connected (or disconnected) tracker with its state dot; Settings… opens its window.
 function paintUserTrackers(){
   const box = $("userTrk");
   if (!box) return;
-  box.innerHTML = trackers.length ? "<h3>Trackers</h3>" + trackers.map((t) => `<div class="trk" data-tracker="${esc(t.kind)}" data-key="${esc(t.key)}"><i class="dot ok"></i><b>${esc(t.name)}</b><span>${esc(t.host || t.site || "")}${t.note ? " · " + esc(t.note) : ""}</span><button class="btn ghost" type="button" data-act="trkset">Settings…</button></div>`).join("") : "";
+  const all = srcTrackers();
+  box.innerHTML = all.length ? "<h3>Trackers</h3>" + all.map((t) => `<div class="trk" data-tracker="${esc(t.kind)}" data-key="${esc(t.key)}">${trkDotHtml(t)}<b>${esc(t.name)}</b><span>${esc(t.host || t.site || "")}${t.note ? " · " + esc(t.note) : ""}</span><button class="btn ghost" type="button" data-act="trkset">Settings…</button></div>`).join("") : "";
   box.querySelectorAll("[data-act=trkset]").forEach((b) => {
     b.onclick = () => { closeUserPanel(); openTrackerSettings(b.closest("[data-key]").dataset.key); };
   });
@@ -1504,23 +1588,65 @@ function paintUserTrackers(){
 // lightbox shows {item, asset} (arrows step through the records). trkSmartOn: the tracker smart collection whose rule
 // filters the project on screen (stage 3c; null: its own conditions).
 const trkTree = new Map(), trkSources = new Map();
-// tracker key → "connecting" | "live" | "down". A source stays listed until the user disconnects it.
-const trkPhase = new Map();
+// tracker key → "connecting" | "live" | "warn" (an answer that is an error: log in again, no access…) | "down" (the
+// site does not answer). A source stays listed until the user removes it. trkBusyN: tracker key → reads in flight (a
+// project's records), which blink its dot too.
+const trkPhase = new Map(), trkBusyN = new Map();
 const trkDown = (e) => {
   const m = String(e && e.message || "");
   return (e && e.name === "TypeError") || /failed to fetch|not reachable|unreachable|networkerror|timed out|timeout/i.test(m);
 };
+// A tracker's state dot: {cls, text} — paused (grey), busy (blinking green: connecting or reading), warn (blinking
+// orange), down (red), live (green).
+function trkDotState(t){
+  if (pausedByKey(t.key)) return { cls: "paused", text: "disconnected" };
+  const ph = trkPhase.get(t.key) || "connecting", err = trkTree.get(t.key)?.err?.message || "";
+  if (ph === "down") return { cls: "down", text: "not reachable" + (err ? " — " + err : "") };
+  if (ph === "warn") return { cls: "warn", text: "needs attention" + (err ? " — " + err : " — log in again?") };
+  if (ph === "connecting") return { cls: "busy", text: "connecting…" };
+  return (trkBusyN.get(t.key) || 0) > 0 ? { cls: "busy", text: "updating…" } : { cls: "live", text: "connected" };
+}
+// The blink is one clock for every dot (a negative delay from the page's time): a dot made again by a sidebar repaint
+// goes on in step instead of starting over.
+const trkBlinkDelay = () => `-${Math.round(performance.now() % 1100)}ms`;
+// (the delay is set only when the state changes — a new animation starts then; re-timing a running one makes it jump)
+function paintTrkDot(el, t){
+  const d = trkDotState(t), cls = "trk-dot " + d.cls;
+  el.title = `${t.name} · ${t.host || t.site}: ${d.text}`;
+  if (el.className === cls) return;
+  el.className = cls;
+  el.style.animationDelay = trkBlinkDelay();
+}
+function trkDotHtml(t){
+  const d = trkDotState(t);
+  return `<i class="trk-dot ${d.cls}" data-trkdot="${esc(t.key)}" title="${esc(`${t.name} · ${t.host || t.site}: ${d.text}`)}" style="animation-delay:${trkBlinkDelay()}"></i>`;
+}
+function paintTrkDots(){
+  document.querySelectorAll("[data-trkdot]").forEach((el) => {
+    const t = trackerByKey(el.dataset.trkdot) || pausedByKey(el.dataset.trkdot);
+    if (!t) return;
+    paintTrkDot(el, t);
+  });
+  const t = trkSetBlock && (trackerByKey(trkSetBlock.key) || pausedByKey(trkSetBlock.key));
+  if (t) trkSetBlock.paint(t);
+}
 function setTrkPhase(key, phase){
+  if (trkPhase.get(key) === phase) return;
   trkPhase.set(key, phase);
-  document.querySelectorAll(".trk-src").forEach((row) => {
-    if (row.dataset.tracker !== key) return;
-    row.classList.toggle("trk-down", phase === "down");
-    row.classList.toggle("trk-wait", phase === "connecting");
-    row.querySelector(":scope > span")?.classList.toggle("shimmer", phase === "connecting");
+  paintTrkDots();
+}
+// A read of a tracker's records in flight: its dot blinks green until it ends.
+function trkBusy(key, p){
+  trkBusyN.set(key, (trkBusyN.get(key) || 0) + 1);
+  paintTrkDots();
+  return Promise.resolve(p).finally(() => {
+    const n = (trkBusyN.get(key) || 1) - 1;
+    if (n > 0) trkBusyN.set(key, n); else trkBusyN.delete(key);
+    paintTrkDots();
   });
 }
-// Talks to the site once and keeps the project list. While it is in flight the source shimmers;
-// if the site does not answer the source goes red and stays, for another try later.
+// Talks to the site once and keeps the project list. While it is in flight the dot blinks green; an error answer
+// blinks it orange, no answer at all turns it red (it stays, for another try later).
 function ensureTrkLink(t, force){
   const A = adapterOf(t);
   if (!A) return Promise.resolve();
@@ -1528,7 +1654,7 @@ function ensureTrkLink(t, force){
   if (!node){ node = { projects: null, open: false }; trkTree.set(t.key, node); }
   if (node.loading) return node.loading;
   if (!force && trkPhase.get(t.key) === "live" && node.projects) return Promise.resolve();
-  if (!force && node.tried && Date.now() - node.tried < 15000 && trkPhase.get(t.key) === "down") return Promise.resolve();
+  if (!force && node.tried && Date.now() - node.tried < 15000 && ["down", "warn"].includes(trkPhase.get(t.key))) return Promise.resolve();
   node.tried = Date.now();
   setTrkPhase(t.key, "connecting");
   node.loading = A.projects(A.serverClient(t.site, t.key)).then((ps) => {
@@ -1539,7 +1665,7 @@ function ensureTrkLink(t, force){
     if (node.open) renderNav();
   }, (e) => {
     node.err = e;
-    if (trackerByKey(t.key)) setTrkPhase(t.key, "down");
+    if (trackerByKey(t.key)) setTrkPhase(t.key, trkDown(e) ? "down" : "warn");
   }).finally(() => { node.loading = null; });
   return node.loading;
 }
@@ -1574,12 +1700,13 @@ function rescanTrkProject(t, p){
 }
 // A touch screen has no right button: a long press on a tracker's / project's row opens the same menu. (Folder source
 // rows are HTML5-draggable and keep the browser's own long-press → contextmenu.) The click after it is swallowed.
-function bindRowLongPress(row, open){
+// skip(e): true = this pointerdown / contextmenu is someone else's (a tracker row's icon: its hold solos, bindSrcHold).
+function bindRowLongPress(row, open, skip){
   let timer = 0, x = 0, y = 0, longed = false;
   const stop = () => { clearTimeout(timer); timer = 0; };
   row.addEventListener("pointerdown", (e) => {
     longed = false; stop();
-    if (e.pointerType === "mouse") return;
+    if (e.pointerType === "mouse" || skip?.(e)) return;
     x = e.clientX; y = e.clientY;
     timer = setTimeout(() => { timer = 0; longed = true; open(x, y); }, LONG_PRESS_MS);
   });
@@ -1588,25 +1715,28 @@ function bindRowLongPress(row, open){
   row.addEventListener("click", (e) => { if (longed){ longed = false; e.stopImmediatePropagation(); e.preventDefault(); } }, true);
   row.addEventListener("contextmenu", (e) => {
     e.preventDefault();
+    if (skip?.(e)) return;
     if (longed) return;   // (ours already opened: Windows fires contextmenu when the finger lifts)
     if (timer){ stop(); longed = true; }   // (the browser's own long press came first: open now, a pointercancel may follow)
     open(e.clientX, e.clientY);
   });
 }
-function renderTrackerSources(wrap){
-  for (const t of trackers) renderTrackerSource(wrap, t);   // (only connected ones are listed: decision 10)
-}
+// One tracker's row (and its projects) in Sources; renderSources places it among the folders (srcEntries). Connected
+// trackers are listed (decision 10), and the ones the user disconnected (paused: a grey dot, no projects, the menu
+// connects them again).
 function renderTrackerSource(wrap, t){
   const A = adapterOf(t);
   if (!A) return;
+  if (pausedByKey(t.key)){ renderPausedTracker(wrap, t); return; }
   let node = trkTree.get(t.key);
   if (!node){ node = { projects: null, open: false }; trkTree.set(t.key, node); }
   const here = trkListOn() && trkSrc.tracker.key === t.key;
-  const phase = trkPhase.get(t.key) || "connecting";
   const b = document.createElement("div");
-  b.className = "row src-row trk-src" + (here ? " on" : "") + (phase === "down" ? " trk-down" : phase === "connecting" ? " trk-wait" : "");
+  const ok = trkOffKey(t), off = srcOff.has(ok) && !here;
+  b.className = "row src-row trk-src" + (here ? " on" : "") + (off ? " src-off" : "");
   b.dataset.tracker = t.key;
-  b.innerHTML = `${state.showIcons ? iconSpan("film", "var(--subtle)", 15) : ""}<span class="${phase === "connecting" ? "shimmer" : ""}">${esc(t.name)} · ${esc(t.host)}</span><button class="tiny tree-chev${node.open ? " open" : ""}" data-act="expand" type="button" aria-expanded="${node.open}" aria-label="${node.open ? "Collapse" : "Show projects"}"><span class="chev">›</span></button>`;
+  b.dataset.ord = ok;
+  b.innerHTML = `${state.showIcons ? srcToggleIcon("film", off, "this tracker's opened media") : ""}${trkDotHtml(t)}<span>${esc(t.name)} · ${esc(t.host)}</span><button class="tiny tree-chev${node.open ? " open" : ""}" data-act="expand" type="button" aria-expanded="${node.open}" aria-label="${node.open ? "Collapse" : "Show projects"}"><span class="chev">›</span></button>`;
   const toggle = async () => {
     node.open = !node.open;
     renderNav();
@@ -1618,10 +1748,21 @@ function renderTrackerSource(wrap, t){
     }
     renderNav();
   };
-  b.onclick = (e) => { if (!e.target.closest("button")) toggle(); };
+  b.onclick = (e) => {
+    if (e.target.closest("button")) return;
+    if (srcClickTaken(e, ok)) return;
+    toggle();
+  };
   b.querySelector("[data-act=expand]").onclick = (e) => { e.stopPropagation(); toggle(); };
-  // Force rescan, as on a folder source: the projects listed again, and the project open from it read again
-  bindRowLongPress(b, (x, y) => showSourceCtx(x, y, () => rescanTracker(t)));
+  // Force rescan, as on a folder source: the projects listed again, and the project open from it read again; its
+  // icon hides / solos like a folder's. The menu also comes on a long press of the row body (iOS fires no contextmenu
+  // on touch); not on the icon, whose hold solos (bindSrcHold) — and a drag starting (Windows touch: hold, then move)
+  // closes it.
+  const H = bindSrcHold(b, ok);
+  bindRowLongPress(b, (x, y) => showSourceCtx(x, y, () => rescanTracker(t), ok, t),
+    (e) => e.type === "contextmenu" ? H.fire() || srcHoldQuiet() : !!e.target.closest?.(".src-toggle"));
+  b.addEventListener("dragstart", () => { if (!$("ctx").hidden) hideCtx(); });
+  bindSrcDrag(b);
   wrap.append(b);
   if (!node.open || !node.projects) return;
   const projRow = (cls, pad) => { const n = document.createElement("div"); n.className = "row folder-row trk-proj" + cls; n.style.paddingLeft = pad + "px"; n.dataset.tracker = t.key; return n; };
@@ -1666,6 +1807,28 @@ function renderTrackerSource(wrap, t){
     };
     wrap.append(b);
   });
+}
+// A tracker the user disconnected: its row, grey dot, no projects; a click / the menu (right-click, long press) offers
+// Connect and Settings…. Its icon still hides / solos its opened media, it still drags among the sources.
+function renderPausedTracker(wrap, t){
+  const b = document.createElement("div");
+  const ok = trkOffKey(t), off = srcOff.has(ok);
+  b.className = "row src-row trk-src trk-paused" + (off ? " src-off" : "");
+  b.dataset.tracker = t.key;
+  b.dataset.ord = ok;
+  b.title = `${t.name} · ${t.host || t.site} is disconnected — right-click (or long-press) to connect it again`;
+  b.innerHTML = `${state.showIcons ? srcToggleIcon("film", off, "this tracker's opened media") : ""}${trkDotHtml(t)}<span>${esc(t.name)} · ${esc(t.host)}</span>`;
+  const menu = (x, y) => showSourceCtx(x, y, null, ok, t);
+  b.onclick = (e) => {
+    if (srcClickTaken(e, ok)) return;
+    const r = b.getBoundingClientRect();
+    menu(e.clientX || r.left + 24, e.clientY || r.bottom);
+  };
+  const H = bindSrcHold(b, ok);
+  bindRowLongPress(b, menu, (e) => e.type === "contextmenu" ? H.fire() || srcHoldQuiet() : !!e.target.closest?.(".src-toggle"));
+  b.addEventListener("dragstart", () => { if (!$("ctx").hidden) hideCtx(); });
+  bindSrcDrag(b);
+  wrap.append(b);
 }
 // The item source of one tracker (made once per tracker key; the type buttons in the top bar are shared, the source
 // opening a project binds them).
@@ -1718,7 +1881,7 @@ function openTrkProject(t, p, smartId = null){
   renderFilterBtn();   // (another project: no entity picked)
   showTrkCached(L);
   $("q").value = trkSrc.query;
-  renderNav(); renderStatus();
+  renderNav();
   const my = L.seq;
   trkSrc.warm().then((w) => { if (trkList === L && my === L.seq && w && !state.items.length) adoptTrk(w); });
   syncTrk(L, my);
@@ -1750,7 +1913,7 @@ function adoptTrk(view){
   loadedIds = new Set(out.map((a) => a.id));
   L.page = view.page; L.more = view.more; L.failed = false;
   state.total = view.more ? null : out.length;
-  scheduleRender(); renderStatus();
+  scheduleRender();
   if (state.selectedIds.length === 1 && out.some((a) => a.id === state.selectedIds[0])) renderInsp();
 }
 // hard (Force rescan on the tracker's / project's sidebar row): the view is read again from the tracker's first page,
@@ -1782,7 +1945,7 @@ async function syncTrk(L, my, hard){
   const src = trkSrc, said = hard ? `Rescanning ${trkProjectName() || "the project"} on ${src.tracker.name}…` : "";
   if (hard) flash(said, 60000);
   try {
-    const view = await (hard ? src.reload() : src.sync());
+    const view = await trkBusy(src.tracker.key, hard ? src.reload() : src.sync());
     if (trkList !== L || my !== L.seq){ if (hard) rescanToastOff(said); return; }
     adoptTrk(view);
     setTrkPhase(src.tracker.key, "live");
@@ -1795,8 +1958,8 @@ async function syncTrk(L, my, hard){
     if (trkList !== L || my !== L.seq){ if (hard) rescanToastOff(said); return; }
     L.failed = true;
     flash(`${trkSrc.tracker.name}: ${e.message}`, 4000);
-    if (trkDown(e)) setTrkPhase(trkSrc.tracker.key, "down");
-    renderStatus();
+    setTrkPhase(trkSrc.tracker.key, trkDown(e) ? "down" : "warn");
+   
     setTimeout(() => { if (trkList === L) L.failed = false; }, 4000);
   } finally {
     if (trkList === L && my === L.seq){ L.loading = false; scheduleRender(); }
@@ -1830,7 +1993,7 @@ async function pullTrk(fromStart){
   const my = L.seq;
   L.loading = true;
   try {
-    const view = await trkSrc.more();
+    const view = await trkBusy(trkSrc.tracker.key, trkSrc.more());
     if (trkList !== L || my !== L.seq) return;
     adoptTrk(view);
     setTrkPhase(trkSrc.tracker.key, "live");
@@ -1838,8 +2001,8 @@ async function pullTrk(fromStart){
     if (trkList === L && my === L.seq){
       L.failed = true;
       flash(`${trkSrc.tracker.name}: ${e.message}`, 4000);
-      if (trkDown(e)) setTrkPhase(trkSrc.tracker.key, "down");
-      renderStatus();
+      setTrkPhase(trkSrc.tracker.key, trkDown(e) ? "down" : "warn");
+     
       setTimeout(() => { if (trkList === L) L.failed = false; }, 4000);
     }
   } finally {
@@ -2065,7 +2228,7 @@ function clampPanel(which, v){
   return Number.isFinite(n) && n > 0 ? Math.round(Math.min(max, Math.max(min, n))) : def;
 }
 function saveLayout(){
-  putSetting(LAYOUT_KEY, JSON.stringify({ details: state.details, navCollapse: state.navCollapse, navOrder: state.navOrder, settingsOpen: state.settingsOpen, showIcons: state.showIcons, themeBase: state.themeBase, canvasSplit: state.canvasSplit, canvasSplitRatio: state.canvasSplitRatio, canvasSplitStacked: state.canvasSplitStacked, lightSplit: state.lightSplit, lightSplitRatio: state.lightSplitRatio, sideW: state.sideW, inspW: state.inspW }));
+  putSetting(LAYOUT_KEY, JSON.stringify({ details: state.details, navCollapse: state.navCollapse, navOrder: state.navOrder, srcMix: state.srcMix, settingsOpen: state.settingsOpen, showIcons: state.showIcons, colorIcons: state.colorIcons, themeBase: state.themeBase, canvasSplit: state.canvasSplit, canvasSplitRatio: state.canvasSplitRatio, canvasSplitStacked: state.canvasSplitStacked, lightSplit: state.lightSplit, lightSplitRatio: state.lightSplitRatio, sideW: state.sideW, inspW: state.inspW }));
 }
 // The info panel (inspector). Wide screens: a docked panel shown / hidden by state.details (saved in
 // the layout). Narrow screens (< 1024 px, see the media query): a drawer, .open, never saved.
@@ -2127,11 +2290,14 @@ const state = {
   themes: loadThemeList(),
   settingsOpen: savedLayout.settingsOpen === true,
   showIcons: savedLayout.showIcons !== false,
+  colorIcons: savedLayout.colorIcons !== false,
   themeBase: savedLayout.themeBase && typeof savedLayout.themeBase === "object" ? savedLayout.themeBase : null, // preset last picked / saved: { kind: "b"|"u", name }
   sideW: clampPanel("side", savedLayout.sideW), // sidebar / inspector widths, px (drag their inner edge)
   inspW: clampPanel("insp", savedLayout.inspW),
   navCollapse: { types: false, sources: false, collections: false, tags: false, canvas: false, inspFile: false, ...savedLayout.navCollapse },
   navOrder: loadNavOrder(),
+  // Sources' rows in the order last dragged: folder ids and "t:<tracker key>" (srcEntries; folders' own order is the server's)
+  srcMix: Array.isArray(savedLayout.srcMix) ? savedLayout.srcMix.filter((k) => typeof k === "string").slice(0, 500) : [],
   sourceTree: { expandedSources: new Set(), expandedPaths: new Set(), dirsCache: new Map() },
   v3d: loadV3D(),
   v3dPanelOpen: false,
@@ -3010,8 +3176,17 @@ function renderIconSvg(id, color, size = 16){
   const body = ICONS[id] || ICONS.folder;
   return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="${esc(color)}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
 }
+// Sidebar icon colors (Settings → View → Colored icons; off = the monochrome look). Folders are yellow; the rest go
+// by what the icon stands for. A color the user picked for a collection / tag / board always wins (it is passed in).
+const ICON_TINT = {
+  folder: "#e3b341", image: "#4aa8e0", film: "#9b7bea", music: "#e26aa3", box: "#ee8e3a", file: "#6b95e0",
+  font: "#2fb3a0", palette: "#e2626b", layers: "#55b884", alertcircle: "#e0544c", flag: "#ee8e3a", pencil: "#bf7ad8",
+  funnel: "#2fb3a0", pin: "#e2626b", tag: "#d9a23a", gear: "#8b9bb0",
+};
+function iconTint(id, mono = "var(--subtle)"){ return state.colorIcons ? ICON_TINT[id] || mono : mono; }
 function iconSpan(id, color, size = 15){
-  return `<span class="row-icon">${renderIconSvg(id, color || "var(--subtle)", size)}</span>`;
+  if (!color || color === "var(--subtle)") color = iconTint(id);
+  return `<span class="row-icon">${renderIconSvg(id, color, size)}</span>`;
 }
 // Every new tag gets its own color for free, no picking required — hashed out of its name so
 // it's deterministic (the same tag always lands on the same color) and stable across reloads.
@@ -3783,6 +3958,10 @@ function bindResetPress(btn, go){
   });
 }
 let longPress = null;
+let srcHeldAt = 0, srcHoldLive = false;   // a hold on a source's icon soloed it: still down (live) / when it lifted
+// The release click and a touch context menu of such a hold do nothing more: while the finger is still down, and for
+// 800 ms after it lifts (Windows fires contextmenu at the lift, however long the hold was).
+const srcHoldQuiet = () => srcHoldLive || Date.now() - srcHeldAt < 800;
 let lastGridPtr = ""; // the last grid press's pointerType: decides a click's input (not a PointerEvent in older Safari)
 const fingerish = (type) => type === "touch" || type === "pen"; // no keyboard modifiers to select with
 function cancelLongPress(){ if (longPress){ clearTimeout(longPress.timer); longPress = null; } }
@@ -4202,10 +4381,10 @@ function paintLooseDraw(aid, n){
   if (!typing && state.selectedIds.length === 1 && state.selectedIds[0] === aid) renderInsp();
 }
 
-function row(label, count, on, click, iconId = ""){
+function row(label, count, on, click, iconId = "", tint = ""){
   const b = document.createElement("button");
   b.className = "row" + (on ? " on" : "");
-  b.innerHTML = `${state.showIcons && iconId ? iconSpan(iconId, "var(--subtle)", 15) : ""}<span>${esc(label)}</span><em class="badge">${count ?? 0}</em>`;
+  b.innerHTML = `${state.showIcons && iconId ? iconSpan(iconId, state.colorIcons && tint || "var(--subtle)", 15) : ""}<span>${esc(label)}</span><em class="badge">${count ?? 0}</em>`;
   if (typeof click === "function") b.onclick = click;
   return b;
 }
@@ -4238,7 +4417,7 @@ function sectionHeader(title, key, extraHtml = "", iconId = ""){
   const open = !state.navCollapse[key];
   const head = document.createElement("div");
   head.className = "sec toggle" + (open ? " open" : "");
-  const iconHtml = state.showIcons && iconId ? `<span class="sec-icon">${renderIconSvg(iconId, "currentColor", 14)}</span>` : "";
+  const iconHtml = state.showIcons && iconId ? `<span class="sec-icon">${renderIconSvg(iconId, iconTint(iconId, "currentColor"), 14)}</span>` : "";
   head.innerHTML = `${iconHtml}<span class="sec-title">${esc(title)}</span>${extraHtml}<span class="chev">›</span>`;
   head.addEventListener("click", (e) => {
     if (e.target.closest("button")) return;
@@ -4315,14 +4494,18 @@ function collapseAll(sid, path){
 // responsible for saving/re-rendering itself. Collections have their own drag handling (see
 // `moveCollection`) since, being a tree rather than a flat list, they also need to support
 // reparenting a row, not just reordering it among fixed siblings.
+let rowDragDropped = false;
 function bindRowDrag(el, { mime, rowSelector, idKey, reorderUrl, bodyKey = "ids", onReorder }){
   el.draggable = true;
   el.addEventListener("dragstart", (e) => {
     e.dataTransfer.effectAllowed = "move";
     e.dataTransfer.setData(mime, el.dataset[idKey]);
     el.classList.add("dragging");
+    rowDragDropped = false;
   });
-  el.addEventListener("dragend", () => el.classList.remove("dragging"));
+  // (released off a row — on a subfolder / project row, or outside: dragover moved the row in the DOM but nothing was
+  // saved, so the sidebar is drawn again from the saved order)
+  el.addEventListener("dragend", () => { el.classList.remove("dragging"); if (!rowDragDropped) renderNav(); });
   el.addEventListener("dragover", (e) => {
     if (!e.dataTransfer.types.includes(mime)) return;
     e.preventDefault();
@@ -4336,6 +4519,7 @@ function bindRowDrag(el, { mime, rowSelector, idKey, reorderUrl, bodyKey = "ids"
   el.addEventListener("drop", async (e) => {
     if (!e.dataTransfer.types.includes(mime)) return;
     e.preventDefault();
+    rowDragDropped = true;
     const ids = [...nav.querySelectorAll(rowSelector)].map((r) => r.dataset[idKey]);
     if (onReorder){ onReorder(ids); return; }
     await api(reorderUrl, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ [bodyKey]: ids }) });
@@ -4421,7 +4605,7 @@ function addNavSection(key, title, iconId, extraHtml, opts){
   const shown = items.filter(navRowShown);
   if (!shown.length && !opts.keep) return null;
   const wrap = document.createElement("div");
-  if (opts.className) wrap.className = opts.className;
+  wrap.className = "navsec" + (opts.className ? " " + opts.className : "");
   const head = sectionHeader(title, key, extraHtml, iconId);
   wrap.append(head);
   bindSectionDrag(wrap, key);
@@ -4464,12 +4648,13 @@ function renderTypes(set){
 function renderReviews(set){
   const c = state.meta.counts || {};
   const f = state.filter;
-  const items = REVIEW_ROWS.map(([k, label, icon]) => ({ id: k, label, icon, count: c["review_" + k] || 0, on: f.review === k }));
+  const items = REVIEW_ROWS.map(([k, label, icon, tint]) => ({ id: k, label, icon, tint, count: c["review_" + k] || 0, on: f.review === k }));
   addNavSection("reviews", "Reviews", "flag", "", { items, fill(wrap, _head, shown){
-    for (const it of shown) wrap.append(row(it.label, it.count, it.on, () => set({ review: it.id }), it.icon));
+    for (const it of shown) wrap.append(row(it.label, it.count, it.on, () => set({ review: it.id }), it.icon, it.tint));
   } });
 }
-const REVIEW_ROWS = [["open", "Open notes", "flag"], ["drawings", "Has drawings", "pencil"], ["review", "Needs review", "flag"], ["changes", "Changes requested", "flag"], ["approved", "Approved", "flag"]];
+// (4th: the flag's color with Colored icons — the review state's own color)
+const REVIEW_ROWS = [["open", "Open notes", "flag", "#ee8e3a"], ["drawings", "Has drawings", "pencil", ""], ["review", "Needs review", "flag", "#4aa8e0"], ["changes", "Changes requested", "flag", "#e0544c"], ["approved", "Approved", "flag", "#55b884"]];
 const REVIEW_LABEL = { review: "Needs review", changes: "Changes", approved: "Approved" };
 
 // Swaps the main content area between the library grid and a canvas board — the first alternate
@@ -4666,7 +4851,7 @@ function ensureCanvasCtl(){
       // Shared with the library grid rather than re-implemented: the marquee modifier rules and the
       // nearest-neighbour switch for small (pixel-art) sources.
       combineSelection, markSmallSrc, syncPixelation,
-      keysEnabled: () => !light && !paletteOpen && !keyHelpOpen() && $("fbOverlay").hidden && $("aboutOverlay").hidden && !cmp.isOpen() && canvasPaneActive(),
+      keysEnabled: () => !light && !paletteOpen && !keyHelpOpen() && $("fbOverlay").hidden && $("trkSetOverlay").hidden && $("aboutOverlay").hidden && !cmp.isOpen() && canvasPaneActive(),
       onContextMenu: showCanvasCtx,
       annot: boardAnnot,
       annButton: $("boardAnnoBtn"),
@@ -4695,7 +4880,7 @@ async function openBoard(id){
 function renderCanvasBoards(){
   const boards = state.meta.boards || [];
   // A board the user made stays even with nothing on it; the header's + is why an empty section stays.
-  addNavSection("canvas", "Canvas", "pin", `<button type="button" aria-label="New board">+</button>`, {
+  addNavSection("canvas", "Canvas", "pin", `<button type="button" class="sec-add" aria-label="New board" title="New board">+</button>`, {
     className: "nav-canvas",  // hidden beside the lightbox (Tab): boards are not a source of pictures there
     keep: true,
     items: boards.map(() => ({ keep: true })),
@@ -4767,28 +4952,193 @@ function renderCanvasBoards(){
   });
 }
 
-function renderSources(set){
-  // Each tracker's media cache is a source of its own (opened media's files) that the list does not show — connected
-  // or not (by id from /api/trackers, or by its folder from the kind's status).
+// Sources switched off for now (a click on a source's icon; Ctrl+click / a hold on it = solo): their own files leave
+// every library list (GET /api/assets `off`). Kept in memory only — a reload shows every source again. A source the
+// filter is on (its row clicked) is shown anyway; a nested source is a row of its own, so it is switched apart.
+// Entries: a folder source's id, or "t:<tracker key>" for a tracker's row — off, its opened media (its media cache
+// source's files) leave the lists; a project of it on screen closes.
+const srcOff = new Set();
+const trkOffKey = (t) => "t:" + t.key;
+// The sources the filter is on: its source, or those whose folder holds its folder (a subfolder row clicked).
+function srcInFilter(){
+  const f = state.filter, out = new Set();
+  if (f.source) out.add(f.source);
+  if (f.folder) for (const o of state.meta.sources || []){
+    const root = o.path.replace(/[\\/]$/, "");
+    if (normFsPath(f.folder) === normFsPath(o.path) || isUnder(f.folder, root)) out.add(o.id);
+  }
+  return out;
+}
+// The entries switched off that still have a row (a removed source / a disconnected tracker is forgotten), less those
+// the filter is on.
+function srcOffKeys(){
+  const have = new Set([...(state.meta.sources || []).map((s) => s.id), ...srcTrackers().map(trkOffKey)]), shown = srcInFilter();
+  for (const k of [...srcOff]) if (!have.has(k)) srcOff.delete(k);
+  return [...srcOff].filter((k) => !shown.has(k));
+}
+// What GET /api/assets leaves out: the folder sources off, and the media cache source of each tracker off (unless a
+// site still on shares that cache).
+function srcOffIds(){
+  const ids = srcOffKeys().filter((k) => !k.startsWith("t:"));
+  const cache = (t) => trkStat[t.key]?.cacheSource || "";
+  const onCaches = new Set(srcTrackers().filter((t) => !srcOff.has(trkOffKey(t))).map(cache));
+  for (const t of srcTrackers()){
+    const c = cache(t);
+    if (c && srcOff.has(trkOffKey(t)) && !onCaches.has(c) && !ids.includes(c)) ids.push(c);
+  }
+  return ids;
+}
+// The row is what the screen shows now: the filter is on that source, or a project of that tracker is open. Such a
+// row looks on (and its switch says Hide) even when its key is in srcOff.
+function srcOnScreen(key){
+  return srcInFilter().has(key) || (trkListOn() && trkOffKey(trkSrc.tracker) === key);
+}
+// keys: the entries this switch turned off. One of them on screen would leave it showing those files anyway: the filter
+// goes back to All / that tracker's project closes. (Other entries already off but on screen stay as they are.)
+function srcOffChanged(keys){
+  const hit = (k) => keys.includes(k) && srcOff.has(k);
+  if (trkListOn() && hit(trkOffKey(trkSrc.tracker))) closeTrkList(false);
+  if ([...srcInFilter()].some(hit)) applyFilter({});
+  else { renderNav(); resetList(); }
+}
+// (an entry off but on screen looks on: its switch hides it for real — the screen leaves it)
+// (a row turned on also brings back the row-less sources a solo switched off)
+function toggleSrcOff(key){
+  if (srcOff.has(key) && !srcOnScreen(key)){ srcOff.delete(key); for (const o of srcNoRow()) srcOff.delete(o); }
+  else srcOff.add(key);
+  srcOffChanged([key]);
+}
+// Solo: every other row off (folders and trackers), except the folder sources nested inside this one (their files are
+// part of its folder). Solo again on the same row (nothing else on) shows them all.
+function soloSource(key){
+  const folders = listedSources();   // (a tracker's media cache has no row of its own: switched with its tracker)
+  const all = [...folders.map((o) => o.id), ...srcTrackers().map(trkOffKey)];
+  if (!all.includes(key)) return;
+  const me = folders.find((o) => o.id === key);
+  const root = me ? me.path.replace(/[\\/]$/, "") : "";
+  const keep = new Set([key, ...(me ? folders.filter((o) => isUnder(o.path, root)).map((o) => o.id) : [])]);
+  const others = all.filter((k) => !keep.has(k));
+  const already = others.length && others.every((k) => srcOff.has(k)) && [...keep].every((k) => !srcOff.has(k));
+  srcOff.clear();
+  if (already){ srcOffChanged([]); return; }
+  for (const k of others) srcOff.add(k);
+  // Sources with no row (a media cache of a tracker not connected now, or one whose id is not known yet) go off too —
+  // never a connected tracker's known cache (its t: key governs it); soloing a tracker whose cache is not known yet,
+  // none of them (they might be it).
+  const known = new Set(srcTrackers().map((t) => trkStat[t.key]?.cacheSource).filter(Boolean));
+  if (!key.startsWith("t:") || trkStat[key.slice(2)]?.cacheSource) for (const o of srcNoRow()) if (!known.has(o)) srcOff.add(o);
+  srcOffChanged(others);
+}
+// The ids of the library's sources with no row in Sources (tracker media caches).
+function srcNoRow(){
+  const listed = new Set(listedSources().map((o) => o.id));
+  return (state.meta.sources || []).map((o) => o.id).filter((id) => !listed.has(id));
+}
+// A source row's icon as its switch (folder and tracker rows alike).
+function srcToggleIcon(id, off, what){
+  return iconSpan(id, "var(--subtle)", 15).replace('class="row-icon"', `class="row-icon src-toggle" role="button" title="${off ? "Show" : "Hide"} ${what} (click) · solo (Ctrl+click or hold)"`);
+}
+// A click on a source row that is the switch's: the release of a hold that soloed (ignored), Ctrl / ⌘ (solo), the icon
+// (on / off). False: the row's own click.
+function srcClickTaken(e, key){
+  if (srcHoldQuiet()) return true;
+  if (e.ctrlKey || e.metaKey){ soloSource(key); return true; }
+  if (e.target.closest(".src-toggle")){ toggleSrcOff(key); return true; }
+  return false;
+}
+// Touch has no Ctrl: holding a source row's icon solos it (a finger / pen only — a mouse has Ctrl+click). The phone's
+// own long-press reactions are taken over while it is held: the row's drag (dragstart) and Android's context menu (it
+// fires before our timer — the row's contextmenu calls fire(), which solos then instead of opening the menu).
+// (stopImmediatePropagation: bindRowDrag's own dragstart would mark the row .dragging with no dragend to clear it)
+function bindSrcHold(b, key){
+  const tog = b.querySelector(".src-toggle");
+  let hold = null;
+  const fire = () => {
+    if (!hold) return false;
+    hold.done();
+    srcHoldLive = true; srcHeldAt = Date.now();
+    const lift = () => { clearTimeout(safety); srcHoldLive = false; srcHeldAt = Date.now(); removeEventListener("pointerup", lift, true); removeEventListener("pointercancel", lift, true); };
+    const safety = setTimeout(lift, 10000);   // (no lift ever seen: never stay quiet for good)
+    addEventListener("pointerup", lift, true); addEventListener("pointercancel", lift, true);
+    soloSource(key);
+    return true;
+  };
+  if (tog) tog.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0 || e.pointerType === "mouse") return;
+    const x0 = e.clientX, y0 = e.clientY;
+    const t = setTimeout(fire, LONG_PRESS_MS);
+    const move = (ev) => { if (Math.hypot(ev.clientX - x0, ev.clientY - y0) > 8) done(); };
+    const done = () => { clearTimeout(t); hold = null; removeEventListener("pointermove", move); removeEventListener("pointerup", done); removeEventListener("pointercancel", done); };
+    hold = { done };
+    addEventListener("pointermove", move); addEventListener("pointerup", done); addEventListener("pointercancel", done);
+  });
+  b.addEventListener("dragstart", (e) => { if (hold){ e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+  return { fire };
+}
+// Folder and tracker rows reorder among each other: the folders' order goes to the server (as before), the whole
+// order — where each tracker sits between them — to the layout (state.srcMix, read back by srcEntries).
+function bindSrcDrag(b){
+  bindRowDrag(b, { mime: "application/x-sight-source", rowSelector: ".src-row", idKey: "ord", onReorder: async (keys) => {
+    state.srcMix = keys.filter(Boolean); saveLayout();
+    const ids = keys.filter((k) => k && !k.startsWith("t:"));
+    try { if (ids.length) await api("/api/sources/reorder", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ids }) }); }
+    catch (err) { flash("Could not save the order: " + err.message, 3000); }
+    await refreshMeta();
+  } });
+}
+// The Sources section's rows in order: folders in the server's order, each tracker after the folder it was last
+// dragged below (state.srcMix; above every folder: at the top), a tracker never placed at the end.
+function srcEntries(sources){
+  const ids = new Set(sources.map((s) => s.id)), after = new Map(), placed = new Set();   // folder id ("" = top) → trackers
+  let last = "";
+  for (const k of state.srcMix){
+    if (!k.startsWith("t:")){ if (ids.has(k)) last = k; continue; }
+    const t = trackerByKey(k.slice(2)) || pausedByKey(k.slice(2));
+    if (!t || placed.has(t)) continue;
+    placed.add(t);
+    if (!after.has(last)) after.set(last, []);
+    after.get(last).push(t);
+  }
+  const out = (after.get("") || []).map((t) => ({ t }));
+  for (const s of sources){ out.push({ s }); for (const t of after.get(s.id) || []) out.push({ t }); }
+  for (const t of srcTrackers()) if (!placed.has(t)) out.push({ t });
+  return out;
+}
+
+// Each tracker's media cache is a source of its own (opened media's files) that the list does not show — connected
+// or not (by id from /api/trackers, or by its folder from the kind's status).
+function listedSources(){
   const cacheDirs = new Set(Object.values(trkStat).map((st) => st?.cacheDir ? normFsPath(st.cacheDir) : "").filter(Boolean));
-  const sources = (state.meta.sources || []).filter((s) => !trkCacheIds.includes(s.id) && !cacheDirs.has(normFsPath(s.path)));
-  // An empty folder is still a source (it can be scanning, and its × is how it leaves). No folders and no
-  // tracker: the section itself goes.
-  addNavSection("sources", "Sources", "folder", `<span class="sec-count" id="srcCount">${statusHtml()}</span>`, {
-    items: [...sources.map(() => ({ keep: true })), ...trackers.map(() => ({ keep: true }))],
+  return (state.meta.sources || []).filter((s) => !trkCacheIds.includes(s.id) && !cacheDirs.has(normFsPath(s.path)));
+}
+function renderSources(set){
+  const sources = listedSources();
+  const shownSrc = srcInFilter();
+  // An empty folder is still a source (it can be scanning, and its × is how it leaves). The section stays with nothing
+  // in it: its + (Add Source: a folder or a tracker) is the way in.
+  addNavSection("sources", "Sources", "folder", `<button type="button" class="sec-add" aria-label="Add a source" title="Add a source: a folder or a tracker">+</button>`, {
+    keep: true,   // (its + is how a source is added)
+    items: [...sources.map(() => ({ keep: true })), ...srcTrackers().map(() => ({ keep: true }))],
+    onHead(head){
+      head.querySelector(".sec-add").onclick = (e) => { e.stopPropagation(); fbOpen(); };
+    },
     fill(wrap){
-  sources.forEach((s) => {
+  const folderRow = (s) => {
     const open = state.sourceTree.expandedSources.has(s.id);
     const b = document.createElement("div");
-    b.className = "row src-row" + (state.filter.source === s.id ? " on" : "");
+    const off = srcOff.has(s.id) && !shownSrc.has(s.id);
+    b.className = "row src-row" + (state.filter.source === s.id ? " on" : "") + (off ? " src-off" : "");
     b.dataset.sid = s.id;
-    const iconHtml = state.showIcons ? iconSpan("folder", "var(--subtle)", 15) : "";
+    b.dataset.ord = s.id;
+    const iconHtml = state.showIcons ? srcToggleIcon("folder", off, "this source's files") : "";
     const chev = s.dropped ? "" : `<button class="tiny tree-chev${open ? " open" : ""}" data-act="expand" type="button" aria-expanded="${open}" aria-label="${open ? "Collapse" : "Expand folders"}"><span class="chev">›</span></button>`;
     b.innerHTML = `${iconHtml}<span>${esc(s.name)}</span><em class="badge">${s.count || 0}</em>${chev}<button class="tiny" data-act="remove" type="button" aria-label="Remove source">×</button>`;
     b.onclick = (e) => {
       if (e.target.closest("button")) return;
+      if (srcClickTaken(e, s.id)) return;
       set({ source: s.id });
     };
+    const H = bindSrcHold(b, s.id);
     const expandBtn = b.querySelector('[data-act="expand"]');
     if (expandBtn) expandBtn.onclick = async (e) => {
       e.stopPropagation();
@@ -4827,13 +5177,15 @@ function renderSources(set){
     };
     b.addEventListener("contextmenu", (e) => {
       e.preventDefault();
+      if (H.fire()) return;   // (Android: a long press on the icon)
+      if (srcHoldQuiet()) return;   // (a phone's long-press menu after the hold that soloed)
       showSourceCtx(e.clientX, e.clientY, s.id);
     });
-    bindRowDrag(b, { mime: "application/x-sight-source", rowSelector: ".src-row", idKey: "sid", reorderUrl: "/api/sources/reorder" });
+    bindSrcDrag(b);
     wrap.append(b);
     if (open) renderFolderChildren(s.id, s.path, 1, wrap);
-  });
-  renderTrackerSources(wrap);
+  };
+  for (const e of srcEntries(sources)) if (e.s) folderRow(e.s); else renderTrackerSource(wrap, e.t);
     },
   });
 }
@@ -4949,7 +5301,7 @@ function renameCollectionRow(b, col){
 function renderCollections(set){
   const cols = (state.meta.collections || []).filter((c) => !c.tracker && !c.sgSite);   // (a tracker smart collection sits under its project; one an older Sight added without a key yet too)
   // Empty collections stay: the user just made them, and the header's + is how the first one appears.
-  addNavSection("collections", "Collections", "layers", `<button type="button" aria-label="New collection">+</button>`, {
+  addNavSection("collections", "Collections", "layers", `<button type="button" class="sec-add" aria-label="New collection" title="New collection">+</button>`, {
     keep: true,
     items: cols.map((c) => ({ keep: true, count: c.count || 0 })),
     onHead(head){
@@ -5168,20 +5520,8 @@ function bindTagHold(el, name){
   });
 }
 
-// The file counter ("N files" / the shimmering "scanning · N") lives in the Sources header; renderNav
-// builds it with statusHtml(), renderStatus() repaints it in place when only the numbers change.
 // (see .ld in the stylesheet)
 const ldPhase = () => `--ld-d:${-Math.round(performance.now())}ms`;  // (no modulus: right for any duration, reduced motion too)
-function statusHtml(){
-  if (trkListOn()) return `${state.items.length}${trkList.more ? "+" : ""} ${esc(state.items.length === 1 ? trkMedia().one : trkMedia().many)}`;
-  const n = state.total || state.meta.counts?.all || 0;
-  return state.meta.scanning ? `<span class="ld" style="${ldPhase()}"><span class="shimmer">scanning · ${n}</span></span>` : n + " files";
-}
-function renderStatus(){
-  const el = $("srcCount");
-  if (el) el.innerHTML = statusHtml();
-}
-
 function renderFfmpeg(){
   const el = $("ffmpegBanner");
   if (state.meta.ffmpeg){ el.innerHTML = ""; return; }
@@ -6708,7 +7048,7 @@ function lightHelpGroups(){
       [["F"], splat ? "Back to the opening view" : "Frame the selection, or the whole model as it is now"],
       [["1–9"], "Recall a saved camera view"],
       [["Alt+1–9"], "Save the camera view under that digit"],
-      ...(splat ? [] : [[["Shift+right-drag"], "Turn the lights (across) or raise / lower them (up / down)"], [["Ctrl+right-drag"], "Explode: pull the parts apart (also the slider)"]]),
+      ...(splat ? [] : [[["Shift+right-drag"], "Turn the lights (across) and raise / lower them (up / down), both at once"], [["Ctrl+right-drag"], "Explode: pull the parts apart (also the slider)"]]),
       [["Shift (held)"], "Slower pan / zoom / fly"],
     ] });
     groups.push({ group: "Model", rows: splat ? [[["G"], "View settings panel — the gear button"]] : [
@@ -6770,7 +7110,7 @@ function browserHelpGroups(){
       [["K"], "Compare the selected files (one: its versions) — also Compare in the top bar"],
       [["▶▶ Sequence"], "Play the selected videos one after another (Space over one of them)"],
       [["Ctrl+K"], "Command palette"],
-      [["+ Folder"], "Add a folder (or drop one on the window)"],
+      [["+ of Sources"], "Add a folder or a tracker (or drop a folder on the window)"],
       [["Drop a file"], "On the sidebar: add to the library. On the rest of the window: open to view"],
       [["?"], "Show / hide this list — the ? button"],
     ] },
@@ -7058,7 +7398,7 @@ function inspectSection(ins, kind, title, open){
 function renderLightInfo(){
   if (!light) return;
   const el = $("lightInfo"), on = lightInfoOn();
-  $("infoBtn").classList.toggle("on", on);
+  light?.el.querySelector("#infoBtn")?.classList.toggle("on", on);   // (the lightbox i button: $("infoBtn") is the top bar's Details toggle)
   el.hidden = !on;
   if (!on) return;
   const a = assetById(light.id);
@@ -8076,11 +8416,20 @@ async function findInFolder(assetIds){
 }
 
 // Right-click on a source row. sid: a folder source's id (the server rescans it); or a function doing the rescan
-// (a tracker's or a tracker project's row: the same command, read again from the tracker).
-function showSourceCtx(x, y, sid){
+// (a tracker's or a tracker project's row: the same command, read again from the tracker). key: the row's switch
+// (srcOff) — a tracker's row passes it; a folder's is its id; a project's row has none.
+// trk: a tracker's row — its Settings… window and Disconnect / Connect too (a disconnected one: no rescan).
+function showSourceCtx(x, y, sid, key, trk){
   const menu = $("ctx");
   menu.className = "ctx";
-  menu.innerHTML = `<button type="button" data-act="rescan">⟳ Force rescan</button>`;
+  if (typeof sid === "string" && (state.meta.sources || []).some((o) => o.id === sid)) key = sid;
+  const paused = !!(trk && pausedByKey(trk.key));
+  menu.innerHTML = (paused ? "" : `<button type="button" data-act="rescan">⟳ Force rescan</button>`)
+    + (trk ? `<button type="button" data-act="trkpause">${paused ? "Connect" : "Disconnect"}</button><button type="button" data-act="trkset">Settings…</button><div class="sep"></div>` : "")
+    + (key
+    ? `<button type="button" data-act="off">${srcOff.has(key) && !srcOnScreen(key) ? "Show its files" : "Hide its files"}</button><button type="button" data-act="solo">Solo</button>`
+      + (srcOffKeys().length ? `<button type="button" data-act="allon">Show every source</button>` : "")
+    : "");
   menu.hidden = false;
   menu.style.left = "0px";
   menu.style.top = "0px";
@@ -8089,6 +8438,11 @@ function showSourceCtx(x, y, sid){
     const btn = e.target.closest("button[data-act]");
     if (!btn) return;
     hideCtx();
+    if (btn.dataset.act === "trkset"){ openTrackerSettings(trk.key); return; }
+    if (btn.dataset.act === "trkpause"){ setTrkPaused(trk, !paused); return; }
+    if (btn.dataset.act === "off"){ toggleSrcOff(key); return; }
+    if (btn.dataset.act === "solo"){ soloSource(key); return; }
+    if (btn.dataset.act === "allon"){ srcOff.clear(); srcOffChanged([]); return; }
     if (btn.dataset.act === "rescan"){
       if (typeof sid === "function"){ sid(); return; }
       try {
@@ -8285,7 +8639,7 @@ function lightStepRow(dir, e){
 }
 
 function isFilterEmpty(f){
-  return !f.q && !f.kind && !f.source && !f.tag && !f.collection && !f.folder && !f.review && !libWhere(f);
+  return !f.q && !f.kind && !f.source && !f.tag && !f.collection && !f.folder && !f.review && !libWhere(f) && !srcOffIds().length;
 }
 // The builder's conditions as /api/assets sends them (null: none complete) — a smart collection's rule while one is on.
 function libTree(f){ if (f.smart){ const c = smartCol(f.smart); return c ? smartRule(c) : SightFilter.empty(); } return f.where; }
@@ -8302,6 +8656,8 @@ function filterParams(f){
   if (f.review) p.set("review", f.review);
   const w = libWhere(f);
   if (w) p.set("where", JSON.stringify(w));
+  const off = srcOffIds();
+  if (off.length) p.set("off", off.join(","));
   return p;
 }
 
@@ -8335,7 +8691,7 @@ async function purgeMissing(scoped){
     r = await api("/api/missing/purge", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify(scoped ? { q: f.q, kind: f.kind, source: f.source, tag: f.tag, collection: f.collection, folder: f.folder, review: f.review, where: libWhere(f) } : {}),
+      body: JSON.stringify(scoped ? { q: f.q, kind: f.kind, source: f.source, tag: f.tag, collection: f.collection, folder: f.folder, review: f.review, where: libWhere(f), off: srcOffIds() } : {}),
     });
   } catch (err){
     alert("Could not clean up missing files: " + err.message);
@@ -8423,7 +8779,7 @@ async function refreshMeta(){
   renderBuildTag(); // version + build stamp come with the state; the first call at boot runs before it is loaded
   syncSmart();
   renderNav();
-  renderStatus();
+ 
   renderFfmpeg();
   syncSourcesView();
 }
@@ -8462,6 +8818,8 @@ function params(){
   if (f.review) p.set("review", f.review);
   const w = libWhere(f);
   if (w) p.set("where", JSON.stringify(w));
+  const off = srcOffIds();
+  if (off.length) p.set("off", off.join(","));
   if (state.sort.key){ p.set("sort", state.sort.key); p.set("order", state.sort.dir); }
   return p;
 }
@@ -8491,7 +8849,7 @@ async function pull(fromStart){
         try { detail = String(JSON.parse(err.message).detail || ""); } catch {}
         if (trkListOn() || !libWhere(state.filter) || !/^(filter|where)\b/.test(detail)) throw err;
         if (reset){ state.total = 0; scheduleRender(); }
-        flash("Filter ▾: " + detail.replace(/^(filter|where):\s*/, ""), 6000); renderStatus(); break;
+        flash("Filter ▾: " + detail.replace(/^(filter|where):\s*/, ""), 6000); break;
       }
       if (trkListOn()) break;   // a tracker project opened meanwhile: this page is not its list
       const items = data.items || [];
@@ -8503,7 +8861,7 @@ async function pull(fromStart){
         for (const a of items) if (!loadedIds.has(a.id)){ state.items.push(a); loadedIds.add(a.id); staleIds.delete(a.id); }
       }
       scheduleRender();
-      renderStatus();
+     
       if (wantReset) continue;
       if (items.length === 400){
         clearTimeout(pullTimer);
@@ -8544,7 +8902,7 @@ async function refreshItems(){
   const p = params();
   p.set("offset", "0");
   p.set("limit", "1");
-  const total = api("/api/assets?" + p).then((d) => { if (d.total != null){ state.total = d.total; renderStatus(); } }).catch(() => {});
+  const total = api("/api/assets?" + p).then((d) => { if (d.total != null){ state.total = d.total; } }).catch(() => {});
   // What is on screen now: the cards, the inspector's item and the lightbox's. The rest of the
   // selection (Ctrl+A can select tens of thousands) stays stale until its cards show.
   const now = [...cardPool.keys(), state.selected, light?.id].filter(Boolean);
@@ -8587,7 +8945,7 @@ async function refreshIds(ids){
   }
   if (resized) masonryCache = null; // the masonry signature alone won't catch a size change
   scheduleRender();
-  renderStatus();
+ 
 }
 let staleT = 0;
 function refreshStaleVisible(visItems){
@@ -8644,7 +9002,8 @@ function togglePalette(){ paletteOpen ? closePalette() : openPalette(); }
 
 function paletteActions(){
   return [
-    { label: "Add folder", run: () => $("add").click() },
+    { label: "Add folder", run: () => fbOpen("folder") },
+    { label: "Add tracker", run: () => fbOpen("tracker") },
     { label: "New board", run: async () => {
       const b = await api("/api/boards", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: "Untitled board" }) });
       await refreshMeta();
@@ -8853,7 +9212,7 @@ async function takeDroppedFolders(pending, uris, mode){
     return;
   }
   if (!names.length && !paths.length){
-    flash("Could not add the folder — use + Folder", 4000);
+    flash("Could not add the folder — use the + of Sources", 4000);
     return;
   }
   addDroppedFolders(paths, names);
@@ -8881,8 +9240,8 @@ async function addDroppedFolders(paths, names){
     else if (known.length) bits.push(known.length === 1 ? `${known[0].name} is already in the library` : "Already in the library");
     const lost = missed.filter((m) => m.reason === "unknown" || m.reason === "ambiguous" || m.reason === "rejected" || m.reason === "too many");
     if (lost.some((m) => m.reason === "too many")) bits.push("only the first 32 folders");
-    else if (lost.length && !added.length) bits.push("Could not add the folder — use + Folder");
-    else if (lost.length) bits.push("some folders need + Folder");
+    else if (lost.length && !added.length) bits.push("Could not add the folder — use the + of Sources");
+    else if (lost.length) bits.push("some folders need the + of Sources");
     if (bits.length) flash(bits.join(" · "), 4000);
   } catch (err) {
     let why = err.message;
@@ -8916,7 +9275,7 @@ async function takeDroppedFiles(pending, uris, mode){
   const mediaUris = paths.filter((u) => !/\.(srev|sightreview)$/i.test(u));
   if (!anyFile && sawEntry) return;
   if (!names.length && !mediaUris.length){
-    if (!paths.length) flash("Could not open the file — drop a folder with + Folder, or copy its path", 4000);
+    if (!paths.length) flash("Could not open the file — add its folder with the + of Sources, or copy its path", 4000);
     return;
   }
   addDroppedFiles(mediaUris, names, mode === "library" ? "library" : "view");
@@ -9122,7 +9481,7 @@ function connectEvents(){
     if (ev.type === "thumb" && ev.id) canvasCtl?.refreshMissing({ id: ev.id });
     else if (ev.type === "source") canvasCtl?.refreshMissing({ sweep: "all" });
     else if (ev.type === "scan" && !ev.scanning) canvasCtl?.refreshMissing({ sweep: "bad" });
-    if (ev.type === "batch"){ scheduleRefreshItems(); scheduleMeta(); pull(false); renderStatus(); }
+    if (ev.type === "batch"){ scheduleRefreshItems(); scheduleMeta(); pull(false); }
     if (ev.type === "scan" || ev.type === "source"){
       scheduleMeta();
       if (ev.scanning || ev.type === "source") pull(false);
@@ -9444,12 +9803,13 @@ function renderOptions(){
   const fontKnown = FONT_CHOICES.some((f) => f[0] === t.font);
   el.classList.toggle("expanded", state.settingsOpen);
   el.innerHTML = `
-    <div class="sec toggle${state.settingsOpen ? " open" : ""}" id="settingsHead">${state.showIcons ? `<span class="sec-icon">${renderIconSvg("gear", "currentColor", 14)}</span>` : ""}<span class="sec-title">Settings</span><span class="chev">›</span></div>
+    <div class="sec toggle${state.settingsOpen ? " open" : ""}" id="settingsHead">${state.showIcons ? `<span class="sec-icon">${renderIconSvg("gear", iconTint("gear", "currentColor"), 14)}</span>` : ""}<span class="sec-title">Settings</span><span class="chev">›</span></div>
     <div class="settings-body" id="settingsBody" ${state.settingsOpen ? "" : "hidden"}>
       <div class="theme-list" id="themeList"></div>
 
       <div class="settings-sub">View</div>
       <label class="opt">Sidebar icons <input type="checkbox" data-layout-opt="showIcons" ${state.showIcons ? "checked" : ""}></label>
+      <label class="opt" title="Off: every sidebar icon in one muted color">Colored icons <input type="checkbox" data-layout-opt="colorIcons" ${state.colorIcons ? "checked" : ""}></label>
 
       <div class="settings-sub">Scan Filtering</div>
       <label class="field" title="Files and folders the library skips, one pattern per line:&#10;*.meta, Thumbs.db — a file or folder name anywhere (* ? [..] globs)&#10;Library/ — folders only (trailing slash)&#10;Library/PackageCache — that run of folders anywhere&#10;# comment. Case-insensitive, relative to each source folder.">Ignore (one pattern per line)
@@ -9472,15 +9832,6 @@ function renderOptions(){
       <label class="field stt-row" title="Only if the service needs one. Kept by the Sight server only (stt.json in Sight's own data folder), never shown again. Changing the address drops the saved key.">API key
         <input type="password" id="sttKey" autocomplete="off" spellcheck="false" placeholder="none"></label>
       <div class="theme-actions stt-row"><span class="ign-msg" id="sttMsg"></span><button class="btn ghost" id="sttForget" type="button" title="Remove the saved key">Forget key</button><button class="btn ghost" id="sttSave" type="button">Save</button></div>
-
-      <div class="settings-sub" id="trkHead">Trackers</div>
-      <!-- Connected trackers only (docs/PLAN-trackers.md decision 10): a block per connected tracker (site), made from
-           its kind's settings form (makeTrackerBlock), plus the one being connected (Connect a tracker… → a kind);
-           paintTrackerSettings() makes / fills / drops them. -->
-      <div id="trkForms"></div>
-      <div class="theme-actions" id="trkAddRow"><span class="ign-msg" id="trkNone">None connected</span><button class="btn ghost" id="trkAdd" type="button" title="Link Sight to a production tracker: its projects become a source, reviews sync with it">Connect a tracker…</button></div>
-      <div class="trk-kinds" id="trkKinds" hidden></div>
-      <div class="theme-actions" id="trkCacheRow" hidden><span class="ign-msg" id="trkCacheInfo"></span><button class="btn ghost" id="trkCacheClear" type="button" title="Delete the media downloaded from trackers (opened Versions); they download again when opened after a connect">Clear</button></div>
 
       <div class="settings-sub">Colors</div>
       <label class="opt">Backdrop <input type="color" data-color="bg" value="${t.bg}"></label>
@@ -9560,7 +9911,6 @@ function renderOptions(){
   $("zoomButtonSel").onchange = () => { state.theme.zoomButton = $("zoomButtonSel").value; saveTheme(); };
   $("scanIgnoreApply").onclick = applyScanIgnore;
   bindDictationSettings();
-  bindTrackerSettings();
   $("scanDefaults").onclick = dfOpen;
   $("scanIgnore").oninput = (e) => { e.target.dataset.dirty = "1"; };
   renderThemeList();
@@ -9864,6 +10214,7 @@ function attachPanScroll(el){
   let drag = null;
   el.addEventListener("pointerdown", (e) => {
     if (e.button !== 1 || e._panScroll) return; // a nested scroller (list inside a panel) already took it
+    if (e.target.closest?.("textarea, input:not([type=checkbox],[type=radio],[type=color],[type=range],[type=button]), [contenteditable]:not([contenteditable=false])")) return; // (a text field keeps its own middle button: paste, scroll)
     e._panScroll = true;
     e.preventDefault();
     drag = { x: e.clientX, y: e.clientY, sl: el.scrollLeft, st: el.scrollTop };
@@ -9885,6 +10236,7 @@ document.querySelectorAll(".top-pop").forEach(attachPanScroll);   // (Sort, Filt
 attachPanScroll($("trkSeg"));   // (the type buttons scroll sideways when the bar is narrow)
 attachPanScroll($("paletteList"));
 attachPanScroll($("fbList"));
+attachPanScroll(insp);   // (the Details panel: renderInsp replaces its content, the element stays)
 document.addEventListener("pointerdown", (e) => {
   const m = $("ctx");
   if (m && !m.hidden && !m.contains(e.target) && !$("colorPop").contains(e.target)) hideCtx();
@@ -9956,8 +10308,22 @@ function fbDeniedText(){
     ? "macOS doesn't let Sight read this folder. Allow it in System Settings → Privacy & Security → Files and Folders (or Full Disk Access) for Sight or the app that started it, then open the folder again."
     : "No permission to read this folder.";
 }
-async function fbOpen(){
+// Add Source (the + of Sources): tab "folder" (the folder browser) or "tracker" (Add Tracker); no tab = the last one.
+let fbTab = "folder";
+function fbShowTab(tab){
+  fbTab = tab === "tracker" ? "tracker" : "folder";
+  $("fbTabs").querySelectorAll("[data-tab]").forEach((b) => { const on = b.dataset.tab === fbTab; b.classList.toggle("on", on); b.setAttribute("aria-selected", on); });
+  $("fbFolderPane").hidden = fbTab !== "folder";
+  $("fbTrkPane").hidden = fbTab !== "tracker";
+  if (fbTab === "tracker"){
+    paintTrackerSettings();
+    if (!trkOpen.size && trkFormKinds().length === 1) startTrackerConnect(trkFormKinds()[0].id);   // (one kind: its fields at once)
+    else [...trkOpen][0]?.focus();
+  }
+}
+async function fbOpen(tab){
   $("fbOverlay").hidden = false;
+  fbShowTab(tab || fbTab);
   // Asked on every open: a drive plugged in or a share mounted since the last time shows up.
   try { fbRootsCache = await api("/api/fs/roots"); } catch { fbRootsCache = fbRootsCache || { drives: [], shortcuts: [] }; }
   $("fbSide").innerHTML = [
@@ -10057,7 +10423,8 @@ $("fbSelect").onclick = async () => {
     alert("Could not add that folder: " + why);
   }
 };
-$("add").onclick = () => { fbOpen(); };
+bindTrackerSettings();
+$("fbTabs").onclick = (e) => { const b = e.target.closest("[data-tab]"); if (b) fbShowTab(b.dataset.tab); };
 $("menu").onclick = () => $("side").classList.toggle("open");
 function setViewMode(mode){
   const next = mode === "masonry" ? "masonry" : "grid";
@@ -10136,7 +10503,7 @@ document.addEventListener("keydown", (e) => {
   // The board's annotation help / settings popup is modal the same way (canvas.js hands it the key).
   if (!light && canvasCtl?.annotModal()) return;
   // A modal (Add Folder, About, Default scan filters) owns the keyboard: the palette must not open behind it.
-  const modalOpen = !$("fbOverlay").hidden || !$("aboutOverlay").hidden || !$("dfOverlay").hidden;
+  const modalOpen = !$("fbOverlay").hidden || !$("aboutOverlay").hidden || !$("dfOverlay").hidden || !$("trkSetOverlay").hidden;
   if (hotkey(e, "Ctrl+KeyK") && !modalOpen){ e.preventDefault(); togglePalette(); return; }
   if (paletteOpen && hotkey(e, "Escape")){ e.preventDefault(); closePalette(); return; }
   if (paletteOpen) return;
@@ -10147,6 +10514,8 @@ document.addEventListener("keydown", (e) => {
   if (!$("dfOverlay").hidden) return;
   if (!$("fbOverlay").hidden && hotkey(e, "Escape")){ e.preventDefault(); fbClose(); return; }
   if (!$("fbOverlay").hidden) return;
+  if (!$("trkSetOverlay").hidden && hotkey(e, "Escape")){ e.preventDefault(); closeTrkSettings(); return; }
+  if (!$("trkSetOverlay").hidden) return;
   if (!$("aboutOverlay").hidden){ if (hotkey(e, "Escape")){ e.preventDefault(); aboutClose(); } return; }
   // Tab: the library beside the lightbox / player, or beside the board (the ◧ buttons). Not from a text field.
   if (hotkey(e, "Tab") && !typing && !cmp.isOpen() && (light || state.view === "canvas") && !(light && annot.modal())
@@ -10479,7 +10848,6 @@ renderOptions();
 renderSortBtn();
 renderFilterBtn();
 renderNav();
-renderStatus();
 // Reveal the shell now — sources/tags/counts and the asset grid still show their empty state and
 // fill in a moment later. Waiting for that data before showing anything just makes the tab sit
 // blank for longer; showing the chrome immediately gives the user something to get their bearings

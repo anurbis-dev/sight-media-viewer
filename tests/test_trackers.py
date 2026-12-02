@@ -458,6 +458,30 @@ class RoutesTest(unittest.TestCase):
         self.assertEqual(self.c.get("/api/trackers/shotgrid/thumb/abc").status_code, 404, "not a Version id")
         self.assertEqual(self.c.get("/api/trackers/shotgrid/fetch?url=x").status_code, 403, "Sight's page only")
 
+    def test_pause(self):
+        """Disconnect in Sight (0.163): the site leaves `trackers` for `paused`, keeps its key, its fetch is refused;
+        Connect brings it back."""
+        X = {"X-Sight": "1"}
+        try:
+            self.assertEqual(self.c.post("/api/trackers/shotgrid/pause", json={"paused": True}).status_code, 403, "header needed")
+            self.assertEqual(self.c.post("/api/trackers/shotgrid/pause", json={"paused": "yes"}, headers=X).status_code, 400)
+            st = self.c.post("/api/trackers/shotgrid:studio.example/pause", json={"paused": True}, headers=X).json()
+            self.assertEqual((st["paused"], st["configured"]), (True, True))
+            got = self.c.get("/api/trackers").json()
+            self.assertEqual(got["trackers"], [])
+            self.assertEqual([t["key"] for t in got["paused"]], ["shotgrid:studio.example"])
+            r = self.c.get("/api/trackers/shotgrid/fetch?url=/api/v1/projects", headers=X)
+            self.assertEqual(r.status_code, 409)
+            self.assertIn("disconnected", r.json()["errors"][0]["title"])
+            # a save of its settings keeps it paused; Connect a tracker… never gets its slot
+            self.assertTrue(self.c.get("/api/trackers/shotgrid/status?spare=1").json()["slot"] != 1)
+        finally:
+            st = self.c.post("/api/trackers/shotgrid/pause", json={"paused": False}, headers=X).json()
+        self.assertFalse(st["paused"])
+        got = self.c.get("/api/trackers").json()
+        self.assertEqual(([t["key"] for t in got["trackers"]], got["paused"]), (["shotgrid:studio.example"], []))
+        self.assertFalse((self.lib.root / "trackers-paused.json").exists(), "nothing paused: no file")
+
     def test_links_by_site(self):
         X = {"X-Sight": "1"}
         link = {"site": "studio.example", "version": {"id": 78, "code": "sh020"}}
