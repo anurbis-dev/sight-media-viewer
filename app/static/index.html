@@ -542,7 +542,7 @@ label.field textarea { min-height: 72px; resize: vertical; }
 .card .trk-strip { position: absolute; left: 0; right: 0; top: 50%; transform: translateY(-50%); background-repeat: no-repeat; opacity: 0; pointer-events: none; }  /* (its height from the frame's aspect: set on load) */
 .card.trk-scrub .trk-strip { opacity: 1; }
 .card.trk-scrub .thumb img { opacity: 0; }
-.card.trk-video .thumb { touch-action: pan-y; }
+.card.trk-video .thumb, .card.vstrip .thumb { touch-action: pan-y; }
 .card.trk-busy { opacity: .6; }
 .trk-codes { display: flex; gap: 4px; }
 .trk-codes input { flex: 1; min-width: 0; }
@@ -1008,6 +1008,7 @@ import { hotkey, runHotkeys } from "/static/keys.js";
 import { showKeyHelp, keyHelpOpen, onKeyHelpKey, isHelpKey, HELP_HINT } from "/static/key-help.js";
 import { setCursor, during as cursorDuring, zoomCursor } from "/static/cursors.js";
 import { createTrackerSource } from "/static/tracker-source.js";
+import { bindFilmstrip, localStripLoader, forgetStrips } from "/static/filmstrip.js";
 import "/static/trackers-core.js";  // globalThis.SightTrackers — the tracker registry (docs/ARCHITECTURE.md "Tracker adapters")
 import "/static/shotgrid-core.js";  // globalThis.SightShotGrid — registers the ShotGrid adapter (annotate.js syncs through it)
 import "/static/coreline-core.js";  // globalThis.SightCoreline — registers the Coreline adapter (docs/CORELINE.md)
@@ -1056,6 +1057,7 @@ const SORT_OPTIONS = [
 const DEFAULT_THEME = {
   name: true, kind: true, created: false, res: false, size: false, videoCache: 0, videoAhead: 70,
   snapPx: 22, // Ctrl-scrub snap to an annotated frame, in pointer px (was a fixed 10)
+  vstrip: true, vstripFrames: 0, vstripCap: 0, // video tile filmstrips (filmstrip.js): on, frames (0 = auto), cache MB (0 = 500)
   // Graphite (0.54.0): Inter 13 px, compact rows, one blue accent, frameless cards captioned underneath.
   bg: "#17181b", fg: "#e9eaec", border: "#e9eaec", button: "#5b8cff", accent: "#5b8cff",
   font: "Inter", textSize: 13,
@@ -3574,6 +3576,7 @@ function ensureCard(a, i, L, pos){
     cardPool.set(a.id, el);
     fillThumb(el, a, false, pos);
     if (a.trk) trkSrc.bindFilmstrip(el, el.querySelector(".thumb"), () => assetById(el.dataset.id));
+    else if (a.kind === "video") bindFilmstrip(el, el.querySelector(".thumb"), () => assetById(el.dataset.id), localStrip);
   }
   el.dataset.i = String(i);
   const on = state.selectedIds.includes(a.id);
@@ -3625,6 +3628,7 @@ function ensureCard(a, i, L, pos){
     el.querySelector(".meta").hidden = !!L.compact;
     el.classList.toggle("trk-video", !!a.trkVideo);
   }
+  el.classList.toggle("vstrip", !a.trk && a.kind === "video" && state.theme.vstrip !== false);  // (a finger's sideways drag scrubs)
   paintCardBadges(el, a);
   fillThumb(el, a, false, pos);
   return el;
@@ -9661,6 +9665,42 @@ function bindThemeSliders(root){
     if (key === "videoAhead") fetch("/api/video/focus", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ahead: clampAhead(v) }) }).catch(() => {});
   });
 }
+// Video tile filmstrips (Settings → Video): frames 0 = auto (the server: one per 3 s, 5…50), else 2…50;
+// cache cap in MB, 0 = the default 500, else 50…100000.
+const VSTRIP_CAP_DEFAULT = 500;
+function clampStripFrames(v){ const n = Math.round(Number(v)); return Number.isFinite(n) && n > 0 ? Math.min(50, Math.max(2, n)) : 0; }
+function clampStripCap(v){ const n = Math.round(Number(v)); return Number.isFinite(n) && n > 0 ? Math.min(100000, Math.max(50, n)) : 0; }
+// (a function, made on first use: tiles can be built before this line has run)
+function localStrip(a){
+  localStrip.fn ||= localStripLoader({
+    enabled: () => state.theme.vstrip !== false,
+    frames: () => clampStripFrames(state.theme.vstripFrames),
+    capMb: () => clampStripCap(state.theme.vstripCap) || VSTRIP_CAP_DEFAULT,
+  });
+  return localStrip.fn(a);
+}
+function fmtMb(bytes){ const mb = bytes / 1048576; return mb >= 100 ? Math.round(mb) + " MB" : mb.toFixed(1) + " MB"; }
+function paintStripStats(j){
+  const m = $("vstripMsg");
+  if (m && j) m.textContent = `${fmtMb(j.bytes || 0)} · ${j.files || 0} strip${j.files === 1 ? "" : "s"}`;
+}
+function bindStripFields(){
+  const fr = $("vstripFrames"), cap = $("vstripCap"), clr = $("vstripClear");
+  if (!fr || !cap || !clr) return;
+  const enter = (ev) => { if (hotkey(ev, "Enter")){ ev.preventDefault(); ev.target.blur(); } };
+  fr.onchange = () => { const v = clampStripFrames(fr.value); state.theme.vstripFrames = v; fr.value = v ? String(v) : ""; saveTheme(); };
+  cap.onchange = () => { const v = clampStripCap(cap.value); state.theme.vstripCap = v; cap.value = v ? String(v) : ""; saveTheme(); refreshStripStats(); };
+  fr.onkeydown = enter; cap.onkeydown = enter;
+  clr.onclick = async () => {
+    const r = await fetch("/api/vstrips/clear", { method: "POST" }).catch(() => null);
+    forgetStrips();
+    paintStripStats(r && r.ok ? await r.json().catch(() => null) : null);
+  };
+  if (state.settingsOpen) refreshStripStats();
+}
+// (with the cap: a lowered cap prunes at once)
+function refreshStripStats(){ fetch("/api/vstrips?cap=" + (clampStripCap(state.theme.vstripCap) || VSTRIP_CAP_DEFAULT)).then((r) => r.ok ? r.json() : null).then(paintStripStats).catch(() => {}); }
+
 function bindRamCacheField(){
   const inp = $("videoCache");
   if (!inp) return;
@@ -9821,6 +9861,12 @@ function renderOptions(){
         <input type="number" id="videoCache" min="0" step="32" placeholder="Auto" autocomplete="off" spellcheck="false" value="${t.videoCache ? t.videoCache : ""}"></label>
       ${sliderRow("Cache ahead", "videoAhead", 50, 90, 5, " %")}
       ${sliderRow("Annotation snap", "snapPx", 6, 64, 1, " px", "Ctrl (Cmd) while scrubbing a video snaps the playhead to an annotated frame within this many pixels of the pointer")}
+      <label class="opt" title="Move the pointer over a video tile (or drag a finger sideways on it) to see its frames. Each strip is made the first time, small frames (no bigger than the thumbnail), and kept in the cache below.">Filmstrips on tiles <input type="checkbox" data-opt="vstrip" ${t.vstrip !== false ? "checked" : ""}></label>
+      <label class="field" title="Frames in each strip. Empty = Auto: one frame per 3 seconds of video, at least 5, at most 50. Or type 2–50. Strips already made are made again the next time with the new count.">Filmstrip frames
+        <input type="number" id="vstripFrames" min="0" max="50" step="1" placeholder="Auto" autocomplete="off" spellcheck="false" value="${clampStripFrames(t.vstripFrames) || ""}"></label>
+      <label class="field" title="Disk space for filmstrips. When it is full, the strips used longest ago are deleted (they are made again on the next hover). Empty = 500 MB.">Filmstrip cache (MB)
+        <input type="number" id="vstripCap" min="0" step="50" placeholder="500" autocomplete="off" spellcheck="false" value="${clampStripCap(t.vstripCap) || ""}"></label>
+      <div class="theme-actions"><span class="ign-msg" id="vstripMsg"></span><button class="btn ghost" id="vstripClear" type="button" title="Delete every filmstrip now">Clear</button></div>
 
       <div class="settings-sub">Dictation</div>
       <label class="field" title="Browser: built in, nothing to set up, words appear as you speak. The chip next to the mic (RU / EN…) switches the language in one tap; right-click or long-press it for all languages.&#10;My service: any speech-to-text service you like that speaks the OpenAI-compatible /audio/transcriptions API — a local whisper server, OpenAI, Groq and others. The audio of each phrase goes there; the text comes after each pause.">Engine
@@ -9884,6 +9930,7 @@ function renderOptions(){
     $("settingsHead").classList.toggle("open", state.settingsOpen);
     closeThemePop();
     $("settingsBody").hidden = !state.settingsOpen;
+    if (state.settingsOpen) refreshStripStats();
   };
   el.querySelectorAll("[data-opt]").forEach((inp) => {
     inp.onchange = () => { state.theme[inp.dataset.opt] = inp.checked; saveTheme(); };
@@ -9896,6 +9943,7 @@ function renderOptions(){
   });
   bindThemeSliders(el);
   bindRamCacheField();
+  bindStripFields();
   attachPanScroll($("settingsBody"));
   $("fontSel").onchange = () => {
     const v = $("fontSel").value;

@@ -22,6 +22,7 @@ app/static/index.html    the whole UI: one inline <script type="module"> (no bui
 app/static/canvas.js     the Canvas (board) view — ES module imported by index.html
 app/static/annotate.js   lightbox annotations + review notes panel — ES module imported by index.html
 app/static/review-core.js  drawing primitives + merge rules shared with the HTML page / mobile app (docs/FORMAT.md)
+app/static/filmstrip.js  the filmstrip scrub on a library tile (bindFilmstrip, stripCss), shared by local videos (localStripLoader → /api/vstrip) and tracker records (tracker-source.js)
 app/static/tracker-source.js  a tracker project's media entities (ShotGrid Versions) as an item source of the library grid: entity-type buttons in the top bar (`#trkSeg`), the Filter menu's entity / status section (`mountContext`), Display options' tile fields (`mountFields`), filmstrip, open as a library file (through the adapter)
 app/static/trackers-core.js  the client tracker registry (SightTrackers: keys, adapter lookup) + the client adapter interface; also the phone's (core/)
 app/static/filter-core.js  the filter builder (Filter ▾): model, the library wire form, the UI (SightFilter) — a tracker's fields / conditions come from its adapter; also the phone's (core/)
@@ -293,6 +294,19 @@ build_app_macos.sh       macOS build (dist/Sight.app); on Linux the same script 
   only when the browser fails on the source: the player calls `POST /api/video/transcode` (see
   `app/static/video-playable.js`), then polls `GET` until `ready`. Any new `<video>` that plays library
   files needs the same fallback (`convertForPlayback`), or it shows nothing for the codecs above.
+- Video tile filmstrips (`Library.video_strip`, `GET /api/vstrip/{id}?n=&cap=&v=`, `GET /api/vstrips`, `POST
+  /api/vstrips/clear`; page: `filmstrip.js` `localStripLoader`, bound in the card builder for `kind === "video"`):
+  made on the first hover / touch of a tile, never during a scan. One ffmpeg per frame (`-ss` before `-i`, accurate
+  seek, `STRIP_PARALLEL` at once, one strip at a time `_strip_slot`), frames at `duration·(i+½)/n`, scaled into a
+  `STRIP_BOX` (240) box — never above THUMB_SIZE or the source, SAR ignored like the card thumbnail — pasted side by side
+  by PIL, JPEG q70. File `thumbs/vstrip/<aid>_<size>_<mtime_ns>_<req>_<frames>.jpg` (`req` = `a` auto or the count);
+  one strip per asset (a new one deletes the rest); the asset delete / rename / changed-file paths cover `<aid>_*`
+  there. Frame count: auto = `round(duration / 3)` within 5…50, set = 2…50 (`strip_frames`); the response carries it in
+  `X-Strip-Frames`. Cache cap from the page (`cap`, Settings → Video, default 500 MB): after each new strip the least
+  recently used go (`_prune_strips`, mtime = last use, `os.utime` on a hit). The page fetches the URL once to read the
+  header (that fills the browser cache) and shows the same URL as the tile's background. Theme keys `vstrip`,
+  `vstripFrames` (0 = auto), `vstripCap` (0 = 500). Video tiles get `.vstrip` (`touch-action: pan-y`), or the browser
+  takes a sideways finger as a pan and cancels the pointer.
 - Scrub copy (lightbox, `attachViewer` `loadScrubCopy`): a browser seek decodes from the keyframe
   before the target, so a long-GOP clip costs ~0.9 ms per frame of distance (416x960 H.264; ~230 ms
   at the end of an 8.3 s GOP) — RAM cache or not. When the clip's metadata is in, it has a picture

@@ -1,0 +1,105 @@
+// Filmstrip scrub on a library tile: one picture of a video's frames side by side; the frame under the
+// pointer (mouse / pen hover) or under a finger dragged sideways is shown over the tile's thumbnail.
+// Shared by local videos (/api/vstrip, index.html) and tracker records (tracker-source.js).
+// ES module.
+//
+//   bindFilmstrip(card, host, getItem, load)
+//     card     the tile (.card): gets .trk-scrub while a frame is shown (CSS hides the thumbnail)
+//     host     the picture box (.thumb): the strip <div class="trk-strip"> goes in it
+//     getItem  () -> the tile's current item
+//     load     (item) -> null (no strip for it) | {key, get: () => Promise<{url, frames} | null>}
+//              key: the strip's identity (a changed key loads again); get runs once per key.
+//   stripCss(frames, fx) -> {size, pos, frame}   CSS background for the frame at fraction fx (0…1)
+//   localStripLoader(opts) -> load for library videos: opts.enabled(), .frames() (0 = auto), .capMb()
+
+export function stripCss(frames, fx){
+  const i = Math.min(frames - 1, Math.max(0, Math.floor(fx * frames)));
+  return { size: (frames * 100) + "% 100%", pos: (frames > 1 ? (i / (frames - 1)) * 100 : 0) + "% 0%", frame: i };
+}
+
+// A hover asks for the strip only after the pointer has rested on the tile HOVER_MS (a sweep across the grid
+// on the way to a button asks for nothing); a press (touch, pen, mouse) asks at once.
+const HOVER_MS = 150;
+
+export function bindFilmstrip(card, host, getItem, load){
+  let strip = null, key = "", frames = 0, down = null, timer = 0, failed = false;
+  const want = () => {
+    clearTimeout(timer); timer = 0;
+    const src = load(getItem());
+    if (!src){ key = ""; frames = 0; return; }
+    if (!strip){ strip = document.createElement("div"); strip.className = "trk-strip"; }
+    if (strip.parentNode !== host) host.appendChild(strip);  // (the thumbnail may have been rebuilt)
+    if (key === src.key) return;
+    key = src.key; frames = 0;
+    strip.style.backgroundImage = "";
+    const mine = key;
+    src.get().then((r) => {
+      if (key !== mine) return;
+      if (!r){ key = ""; failed = true; return; }  // failed: the next hover / touch asks again, not each move
+      if (!(r.frames > 1)) return;
+      const img = new Image();
+      img.onload = () => {
+        if (key !== mine) return;
+        frames = r.frames;
+        strip.style.backgroundImage = `url("${r.url}")`;
+        strip.style.aspectRatio = `${img.naturalWidth / frames} / ${img.naturalHeight}`;
+      };
+      img.onerror = () => { if (key === mine){ key = ""; failed = true; } };
+      img.src = r.url;
+    }, () => { if (key === mine){ key = ""; failed = true; } });
+  };
+  const soon = () => { if (failed) return; if (!timer && !frames) timer = setTimeout(want, HOVER_MS); else if (frames) want(); };
+  const scrub = (x) => {
+    if (frames < 2 || !strip) return;
+    const r = host.getBoundingClientRect(), c = stripCss(frames, (x - r.left) / Math.max(1, r.width));
+    strip.style.backgroundSize = c.size; strip.style.backgroundPosition = c.pos;
+    card.classList.add("trk-scrub");
+  };
+  const stop = () => card.classList.remove("trk-scrub");
+  host.addEventListener("pointerenter", (e) => { failed = false; if (e.pointerType !== "touch") soon(); });
+  host.addEventListener("pointermove", (e) => {
+    if (down){ if (Math.abs(e.clientX - down.x) > 8){ down.moved = true; scrub(e.clientX); } return; }  // finger / pen pressed
+    if (e.pointerType === "mouse" || e.pointerType === "pen"){
+      if (e.buttons){ stop(); return; }  // a mouse marquee, a tile drag, the tile-size drag: not a hover
+      soon(); scrub(e.clientX);
+    }
+  });
+  host.addEventListener("pointerleave", () => { clearTimeout(timer); timer = 0; stop(); });
+  host.addEventListener("pointerdown", (e) => { failed = false; want(); if (e.pointerType === "touch" || e.pointerType === "pen") down = { x: e.clientX, moved: false }; });
+  const end = () => { down = null; stop(); };
+  host.addEventListener("pointerup", end); host.addEventListener("pointercancel", end);
+}
+
+// Library videos: GET /api/vstrip/<id>?n=&cap=&v= (made on the server the first time). The fetch reads the
+// frame count (X-Strip-Frames) and fills the browser cache; the tile then shows the same URL from it, so no
+// picture is held here — only {url, frames} per key.
+const MAX_KEPT = 2000;
+const kept = new Map();  // key -> Promise<{url, frames} | null>
+
+export function localStripLoader(opts){
+  return (a) => {
+    if (!a || a.kind !== "video" || a.trk || a.status === "missing" || !opts.enabled()) return null;
+    const n = opts.frames();
+    // (e: bumped by Clear — a new URL, so the browser cache cannot answer with the strip just deleted)
+    const url = `/api/vstrip/${encodeURIComponent(a.id)}?n=${n}&v=${a.thumb_v || 0}&e=${epoch}&cap=${opts.capMb()}`;
+    const key = `${a.id}|${n}|${a.thumb_v || 0}|${epoch}`;
+    return {
+      key,
+      get(){
+        let p = kept.get(key);
+        if (p) return p;
+        p = fetch(url)
+          .then((r) => r.ok ? { url, frames: Number(r.headers.get("X-Strip-Frames")) || 0 } : null)
+          .catch(() => null);
+        p.then((r) => { if (!r && kept.get(key) === p) kept.delete(key); });  // a failure is asked again next hover
+        kept.set(key, p);
+        if (kept.size > MAX_KEPT) kept.delete(kept.keys().next().value);
+        return p;
+      },
+    };
+  };
+}
+
+// Forgets every strip (Settings → Clear): the next hover asks the server again (a new URL: past the browser cache).
+let epoch = 0;
+export function forgetStrips(){ kept.clear(); epoch++; }

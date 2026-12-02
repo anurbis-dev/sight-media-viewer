@@ -14,6 +14,34 @@ Entry format (heading must be exactly `## <version> — <YYYY-MM-DD> — <title>
 
 Add new entries directly below this line.
 
+## 0.165.0 — 2026-12-02 — Filmstrips on video tiles (hover / finger scrub), Settings → Video
+- **What:** a library video's tile plays through its frames under the pointer (mouse / pen hover; a finger or pressed
+  pen dragged sideways), like the tracker tiles. The strip (one JPEG, frames side by side) is made on the first hover
+  (after 150 ms of rest) or touch, never during a scan, and kept in `thumbs/vstrip/` under a cap. Settings → Video:
+  *Filmstrips on tiles* (on by default), *Filmstrip frames* (empty = Auto: one per 3 s, 5…50; or 2…50), *Filmstrip
+  cache (MB)* (empty = 500; LRU), a usage line and *Clear*.
+- **Where:** `app/library.py` (section "video filmstrips": `strip_frames`, `video_strip`, `_make_strip`,
+  `_prune_strips`, `strip_stats`, `clear_strips`; `STRIP_DIR` in the delete / rename / changed-file cleanups),
+  `app/server.py` (`GET /api/vstrip/{id}`, `GET /api/vstrips?cap=`, `POST /api/vstrips/clear`, `strip_pool`),
+  new `app/static/filmstrip.js` (`bindFilmstrip`, `stripCss`, `localStripLoader`, `forgetStrips`),
+  `app/static/tracker-source.js` (its `bindFilmstrip` delegates to it), `index.html` (theme keys `vstrip` /
+  `vstripFrames` / `vstripCap`, card binding, `.card.vstrip .thumb { touch-action: pan-y }`, `bindStripFields`,
+  `refreshStripStats`), tests `test_video_strip.py`, `test_vstrip_ui.py` + `vstrip_e2e.cjs`, MANUAL, ARCHITECTURE.
+- **Notes:** size economy is the point: frames fit a 240 px box (`STRIP_BOX`, ≤ THUMB_SIZE, never upscaled), JPEG q70 —
+  about 5–10 KB a frame, so 25–50 KB for a short shot and ≤ ~0.5 MB at 50 frames. Accurate seek per frame (one ffmpeg
+  each, 3 at once, one strip at a time) — a keyframe-only seek was rejected: long-GOP files would repeat one frame. The
+  strip endpoint has its own 2-thread executor: on `asyncio.to_thread` a sweep of queued builds starved every other
+  endpoint. A failed build is not retried for 10 min per (file stamp, count) (`_strip_failed`; Clear forgets it). The
+  page reads `X-Strip-Frames` with one fetch and then shows the same URL (browser cache) — Clear bumps `e=` in the URL.
+  Without `touch-action: pan-y` on the tile the browser takes a sideways finger as a pan and sends pointercancel.
+  The mouse scrub ignores moves with a button held (marquee, tile drag). The SAR is ignored like the card thumbnail.
+  Review (fresh agent): found pool starvation, Clear not getting past the browser cache, no retry after a failed
+  fetch on the same tile, failures rebuilt on every hover, a pressed pen no longer scrubbing (tracker tiles too), a
+  lowered cap applied only after the next build — all fixed (hover dwell, own executor, `e=`, key reset, failure cache,
+  pen like touch, `?cap=` prune). Its second pass found a request loop on a failed tile while the pointer moved (now a
+  `failed` flag, cleared by pointerenter / pointerdown) and "no ffmpeg" / a save error cached as a file failure (now
+  `_make_strip` returns False only for no length / no frame; None is not cached). The same reviewer confirmed every fix.
+
 ## 0.164.0 — 2026-12-02 — No file counter in Sources; Details panel middle-drag scroll; one toggle-button highlight
 - **What:** (a) The Sources header no longer shows the file counter ("N files" / "scanning · N") — the scanning hint
   went with it. (b) The Details panel (`#insp`) scrolls with a middle-button drag like every other panel. (c) Every
@@ -349,130 +377,3 @@ Add new entries directly below this line.
   test that they stay fixed without a container). Nits fixed: test comment, host.t vars asserted, menu height in a short
   container, an unused `C.mount`. Re-review (same agent) confirmed every fix and found nothing new. Suite: test_r0_views / test_r0e_labels / the new test pass except R0Export's PDF
   check (known, fails on master too).
-
-## 0.152.0 — 2026-12-01 — Host hook focusNote: open the review on a note (Coreline)
-- **What:** `annotator.focusNote(id, assetId?)` → `Promise<boolean>` for a host that embeds annotate.js (Coreline's
-  "Open in review" on a mirrored note). It opens the notes panel, picks the note as a click on its card does (seek / frame
-  / 3D view / board fly-to, but it always picks and never toggles off), puts a status filter that would hide the note
-  back on All and scrolls the card into view. A reply's id picks its note, scrolls to the reply and shows its drawings.
-  Sight does not call it, so Sight sees no change.
-- **Where:** `app/static/annotate.js` (`focusNote` / `focusNow` / `focusPending` next to `goNote`; hooks at the end of
-  `load()`, `bind2d` (both paths), `bind3d`, `setAsset`, `unmount`, the export's `finally`), `docs/ARCHITECTURE.md`
-  ("Annotator store", after `host.userPanel`), `tests/r0a_host.html` (`?seed=`, `?slow=`, `?hold=`). New test:
-  `tests/test_r0h_focus.py` + `tests/r0h_focus_e2e.cjs` (desktop and a narrow touch screen, 62 checks).
-- **Notes:** before the rows arrive (no file yet, a load in flight, no viewer bound, an export gathering) the request
-  **waits** and runs once all is there. One request waits at a time; a newer call replaces it (the older resolves
-  false). `assetId` makes it wait for that file, so the host can call it before `setAsset`. It resolves false when the
-  annotator is not mounted, the kind has no review, the panel cannot show, the id is not in the loaded rows (later
-  `applyRows` rows are not waited for), another file is set first, or on unmount. A 3D model that never binds leaves
-  it waiting until the next setAsset / unmount. Opening the panel stores "panel on" as the reader's choice.
-- **Review (fresh agent):** no race in the setAsset / load / bind ordering. Fixed: a status filter could hide the
-  focused card while the call still returned true (the filter is now reset to All); the call could not say which file
-  the note is on (`assetId` added); a call made while not mounted, or on a kind with no review, waited forever (now false
-  at once); a host with no reading panel got true without a panel (now false); a call made during an export would have
-  edited the export's temporary reply set (it now waits for the export to end); a host-page comment had moved. Not
-  handled, and documented: the lock banner and the eye. The re-review (same agent) confirmed every fix and found nothing new.
-<<<<<<< HEAD
-
-## 0.152.0 — 2026-12-01 — Tracker tiles: "No preview" instead of a broken image; Force rescan on tracker rows
-- **What:** (a) a tracker record with no picture (a ShotGrid Version of a `.ma` scene: ShotGrid makes no thumbnail, its
-  `image` is empty, Sight's thumb route answers 204) or whose picture failed showed the browser's broken-image icon on
-  its tile and in the inspector; now the grid's `.ph` placeholder, "No preview". (b) The ↻ button in the tracker bar
-  is gone (owner: interface consistency). Reading a project again is **Force rescan** in the sidebar row's right-click
-  menu — the same menu and command as a folder source — on a tracker's row (projects listed again + the open project
-  of it read again) and on a project's row (that project opened if needed, then read again). It is a *hard* reload:
-  the first page read afresh and the stored view replaced (the old ↻ only ran the "changed since" delta, which misses
-  records that left the filter and deletions on sites without a retired query), failed thumbnails asked once more, a
-  toast "Rescanning <project> on <tracker>…" then "N Versions loaded · K new / nothing new".
-- **Where:** `app/static/index.html` (`fillThumb` tracker branch: load / error listeners, `img.tfail` + `.ph`;
-  `trkThumbGen` + `wantTrkThumb` retry rule; `renderTrkInsp` placeholder; `trkReload(hard)` / `syncTrk(L, my,
-  before)`; `rescanTracker` / `rescanTrkProject` / `trkProjectName`; `showSourceCtx(x, y, sid | fn)`; contextmenu on
-  `.trk-src` / `.trk-proj` rows), `app/static/tracker-source.js` (`reload()` / `reloadSnap`; ↻ removed),
-  `MANUAL.md`. New test `tests/sg_reload_e2e.cjs` (run by `tests/test_shotgrid.py`; own project 71, purged at the end:
-  two other browser tests count project 70's Versions and site 1's projects).
-- **Notes:** a failed tracker thumbnail is *not* retried on every render (fillThumb runs on each paint — that would
-  loop 204s); only when `trkThumbGen` moves (a hard rescan). The server keeps "no picture" on disk per `updated_at`
-  (`ShotGridService.picture`), so a picture added on the site later arrives with the record's new stamp anyway.
-  The inspector remembers a failed URL too (`trkThumbFailed`, per generation) and shows the placeholder without asking.
-  Touch: tracker / project rows get a long press of their own (`bindRowLongPress`, `LONG_PRESS_MS`; iOS fires no
-  contextmenu). Folder source rows do not (they are HTML5-draggable, whose touch drag also starts on a long press):
-  they keep the browser's long-press → contextmenu, as before. The "Rescanning…" toast (60 s) is taken down
-  (`rescanToastOff`, only if still on screen) when its rescan ends stale; a rescan that had to open the project gives
-  no "K new" count (nothing to compare with). Pre-existing, unrelated failures on Windows:
-  `test_trackers.KeyTest.test_js_settings_form` (console encoding), `test_coreline.ConfigTest.test_store` (0o600).
-- **Review (fresh agent):** found the inspector's hidden `.ph` still showing (`.ph { display: grid }` beat `[hidden]`:
-  fixed with `.ph[hidden]`; `sg_view_e2e` now checks a pictured Version shows none); a test assertion satisfied by the
-  inspector's own request (now checks the tile's `tfail` generation); the 60 s toast left behind on a stale rescan;
-  a false "N new" when the rescan opened the project; a possible crash on `node.projects` in `rescanTracker`; no iOS
-  touch path; the inspector re-asking failed pictures. All fixed; the same reviewer confirmed all seven, then noted a
-  toast left up when a project opens during a tracker rescan and a possible missed menu if Android sends
-  pointercancel after its own long-press contextmenu — both fixed. Left as is (cosmetic): two quick rescans of one
-  project share the toast text, so the first, stale one takes it down early (the result toast still comes).
-
-## 0.151.0 — 2026-12-01 — Host hooks: store.exportKinds, no person button without host.userPanel (Coreline R3)
-- **What:** two hooks for a host that embeds annotate.js. (a) `store.exportKinds` (e.g. `["package"]`) narrows the
-  notes panel's Export menu to the listed kinds — the per-file entries and a sequence's "all clips" block alike; the
-  export backdrop shows only while a picture kind (pdf / html / zip) is listed. (b) A host that passes no
-  `host.userPanel` gets no person button in the panel header (Export / close stay at the right edge). Coreline used
-  to hide both with its own CSS rule. Sight passes no `exportKinds` and its user panel, so Sight sees no change.
-- **Where:** `app/static/annotate.js` (`exportKind(k)` / `picExports()` next to `reviewer`; `buildPanel` removes the
-  unlisted entries once, the export button's open handler and `paintBoardPanel` use `picExports()` for the
-  backdrop, `.an-mseq` hides when no `[data-exall]` is left; `.an-user` `hidden` without `userPanel`, CSS
-  `.an-user[hidden] + .an-trks…` keeps the right-hand buttons right), `docs/ARCHITECTURE.md` (store members,
-  `host.userPanel`), `tests/r0a_host.html` (`?exk=`, `?user=1`, `?seq=`). New test: `tests/test_r0g_host_ui.py` +
-  `tests/r0g_host_ui_e2e.cjs` (desktop and touch; fails on the old code).
-- **Notes:** `exportKinds` missing (or not an array) = every kind when `exportReview` exists; `[]` = none. The kinds
-  are read once when the panel is built (like `exportReview` / `importReview`): a host sets them before
-  `createAnnotator`. "Copy notes as text" and the import are not export kinds (import still follows
-  `importReview` and `can("write")`). The HTML review page and the phone app do not embed annotate.js.
-- **Review (fresh agent):** no correctness bug (Sight unchanged without `exportKinds`; text / import
-  untouched; board mode, the lock and the backdrop paths checked). Fixed: the "right edge" test check measured only
-  the gap between Export and close (it passed without the new CSS rule; now the distance from the header's right
-  edge, shown to fail without it); docs now say `host.seqExport` gets the menu's names (`pkg`, not `package`) and that
-  a non-array `exportKinds` = every kind (fails open, kept). Re-review (same agent) confirmed all three fixes.
-
-## 0.150.0 — 2026-11-30 — 3D lightbox: a portrait frame fits the model across (Coreline R2b)
-- **What:** in a tall, narrow frame (a phone held upright; Coreline's R2b review page) the 3D lightbox framed by the
-  vertical field of view only, so a wide model was cut at the sides. The opening framing, a quarter turn's re-frame,
-  a splat's home and F on a selection now also respect the horizontal field of view. Landscape / square frames are
-  framed exactly as before.
-- **Where:** `app/static/model3d-core.js` (`portraitPush(aspect)`; `frameObject3d(…, aspect)` and
-  `splatHome(THREE, box, aspect)` take an optional aspect), `app/static/viewers/model3d.js` (passes the frame's
-  aspect, `frameAspect()`, at open / turn / splat `place`; `frameBox` fits by `min(vFov, hFov)`), `MANUAL.md`, `docs/ARCHITECTURE.md` (phone
-  viewer note). Tests: `tests/m3d_host_e2e.cjs` (core unit checks + Sight's lightbox in a 390 × 844 window).
-- **Notes:** the rule keeps the lightbox's own margin: the corner framing is made for the vertical FOV, and in a frame
-  `aspect` < 1 wide the horizontal FOV is the narrower (tan(h/2) = aspect · tan(v/2)), so the distance is multiplied by
-  1 / aspect along the same line (aspect clamped at 0.2, far plane moved with it, near unchanged). Aspect ≥ 1, missing
-  or not a number → factor 1, the exact old numbers, so the R0-0 3D tests (landscape) are unchanged. The phone app
-  passes no aspect and keeps its own push-back (sphere fit, 1.05); thumbnails pass none either. The home is taken
-  when the view opens / turns: turning the phone later does not re-frame (F goes back to the home it opened with).
-  The aspect is read through `frameAspect()` (size synced first; undefined while a side is under 16 px, so a
-  collapsed host frame at boot does not bake a 5× push into the home). Not done: the floor / grid square
-  (3 × size) is not widened, so in a very narrow frame the camera starts outside it and its near edge can show.
-- **Review (fresh agent):** no correctness bug (aspect ≥ 1 / missing / NaN → factor exactly 1; phone app and
-  thumbnails pass no aspect; `camera.aspect` live at every framing; saved views / setView unaffected; the phone
-  check fails on the old code). Low findings fixed: `frameBox` was 1 ulp off in landscape for some FOVs (the old
-  expression is now kept verbatim for aspect ≥ 1); a host frame collapsed at boot (0 width) would have pushed the
-  home 5× back for good (`frameAspect`). The floor-edge note above is the third, left as is. Re-review (same agent) confirmed both fixes; its
-  docs nit (this entry's Where line) fixed.
-
-## 0.149.2 — 2026-11-30 — 3D viewer: a failed .ply sniff is not cached; glbUrl may be null (Coreline R2b)
-- **What:** two fixes asked for by the Coreline R2b session that hosts the 3D viewer. (a) A `.ply` whose header sniff
-  failed (a non-ok answer, a network error) was remembered as "not a splat" for the session, so a retry with a fresh
-  URL never sniffed again; now only a header that was read is remembered. (b) A store's `model.glbUrl(aid)` may answer
-  `null` (no `.usdz` conversion): the viewer goes straight to three's USDLoader with no request, and a broken file
-  shows USDLoader's own error. Sight's store always answers a URL, so Sight sees no change.
-- **Where:** `app/static/viewers/model3d.js` (`sniffPlyIsSplat` → true / false / null, `isSplatAsset`, `loadModel`
-  `.usdz` branch, header comment), `docs/ARCHITECTURE.md` (store `model.glbUrl`). New test: `tests/test_m3d_host.py`
-  + `tests/m3d_host_e2e.cjs` (a stub host page served by route on the dev server).
-- **Notes:** a failed sniff still answers false for that call (the file opens as a mesh PLY, as before); calls while a
-  sniff is in flight share it, and a failed one is dropped only if it is still the cached promise. A 500 body used to
-  be parsed as a header (the old test case shows one that read as a splat). `glbUrl` missing altogether is treated as
-  null too (`?.`). A `.ply` whose sniff never succeeds (missing / offline file, a 0-byte one → 416) is now sniffed
-  again on each call (thumbnail, viewer mount): one small Range request each, same answer — accepted.
-- **Review (fresh agent):** no correctness bug in the code; confirmed the test fails on the old code. Low findings
-  fixed: the "no conversion request" checks only counted `/glb/` requests (the old code asked for the relative URL
-  `null`), now any request other than the file / its resources fails them; the test docstring promised a framing check
-  of the next block; the re-sniff cost noted above. Re-review (same agent) confirmed all three fixes and that the checks now fail on the old code.
-=======
->>>>>>> 9e9c55e (Sight 0.164.0: No file counter in Sources; Details panel middle-drag scroll; one toggle-button highlight)

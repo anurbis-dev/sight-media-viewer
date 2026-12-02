@@ -1361,6 +1361,10 @@ class Library:
         self._scrub_procs: set[subprocess.Popen] = set()
         self._scrub_proc: subprocess.Popen | None = None  # one of them (tests, and "is a scrub running")
         self._scrub_audio_slot = threading.Semaphore(1)  # one scrub-audio extract at a time, beside the video slot
+        self._strip_slot = threading.Semaphore(1)  # one filmstrip at a time (its frames run STRIP_PARALLEL ffmpegs)
+        self._strip_locks: dict[str, threading.Lock] = {}  # asset id -> lock: one build per asset
+        self._strip_guard = threading.Lock()
+        self._strip_failed: dict[str, float] = {}  # "<aid>_<stamp>_<req>" -> when a build failed (STRIP_RETRY_S)
         self._play_enc: dict[str, tuple[str, list[str], str] | None] = {}
         workers = max(2, min(4, os.cpu_count() or 2))
         for _ in range(workers):
@@ -2325,6 +2329,11 @@ class Library:
                 src.replace(self.thumbs / "nprev" / (new_id + src.name[len(old_id):]))
             except OSError:
                 pass
+        for src in (self.thumbs / self.STRIP_DIR).glob(f"{old_id}_*"):
+            try:
+                src.replace(self.thumbs / self.STRIP_DIR / (new_id + src.name[len(old_id):]))
+            except OSError:
+                pass
         self.execute(
             """
             UPDATE assets SET tags=?, note=?, rating=?, added_at=MIN(added_at, ?),
@@ -2440,6 +2449,7 @@ class Library:
                 *(self.thumbs / "psd").glob(f"{aid}_*.png"),
                 *(self.thumbs / "video").glob(f"{aid}_*"),
                 *(self.thumbs / "nprev").glob(f"{aid}_*"),
+                *(self.thumbs / self.STRIP_DIR).glob(f"{aid}_*"),
             ):
                 try:
                     p.unlink(missing_ok=True)
@@ -3071,6 +3081,205 @@ class Library:
         dest.parent.mkdir(parents=True, exist_ok=True)
         im.save(dest, "JPEG", quality=82)
         return w, h
+
+    # ---- video filmstrips: the frame under the pointer on a library tile -----------------------------
+    # One JPEG per video, its frames side by side (ShotGrid's filmstrip thumbnails), made the first time a
+    # tile is hovered / touched and kept in thumbs/vstrip/ under a size cap (oldest use first). Frames are
+    # small on purpose: the long side is STRIP_BOX px, never above the card thumbnail (THUMB_SIZE) and
+    # never above the source. Named "<aid>_<stamp>_<req>_<frames>.jpg": <stamp> is the source's size +
+    # mtime (a changed file makes it stale), <req> the asked count ("a" = auto, else the number) and
+    # <frames> what it holds. One strip per asset: a new one deletes the others.
+    STRIP_DIR = "vstrip"
+    STRIP_BOX = 240                # frame long side, px (<= THUMB_SIZE)
+    STRIP_MIN, STRIP_MAX = 5, 50   # auto frame count: one per STRIP_SEC_PER_FRAME s, within these
+    STRIP_SEC_PER_FRAME = 3.0
+    STRIP_SET_MIN = 2              # a count set by hand: STRIP_SET_MIN .. STRIP_MAX
+    STRIP_QUALITY = 70
+    STRIP_PARALLEL = 3             # frame grabs of one strip at once
+    STRIP_CAP_MB = 500             # default cache cap
+    STRIP_RETRY_S = 600.0          # a failed build is not tried again for this long (same file, same count)
+    STRIP_VF = (f"scale=w='min({STRIP_BOX},iw)':h='min({STRIP_BOX},ih)'"
+                ":force_original_aspect_ratio=decrease:force_divisible_by=2")
+    _STRIP_NAME = re.compile(r"^(?P<aid>.+)_(?P<stamp>\d+_\d+)_(?P<req>a|\d+)_(?P<frames>\d+)\.jpg$")
+
+    @classmethod
+    def strip_frames(cls, duration: float, n: int = 0) -> int:
+        """Frames in a strip: ``n`` when set (clamped), else one per STRIP_SEC_PER_FRAME seconds of
+        ``duration`` within STRIP_MIN .. STRIP_MAX."""
+        if n:
+            return max(cls.STRIP_SET_MIN, min(cls.STRIP_MAX, int(n)))
+        if not duration or duration <= 0:
+            return cls.STRIP_MIN
+        return max(cls.STRIP_MIN, min(cls.STRIP_MAX, round(duration / cls.STRIP_SEC_PER_FRAME)))
+
+    def _strip_file(self, aid: str, stamp: str, req: str) -> tuple[Path, int] | None:
+        for p in (self.thumbs / self.STRIP_DIR).glob(f"{aid}_{stamp}_{req}_*.jpg"):
+            m = self._STRIP_NAME.match(p.name)
+            if m and m["aid"] == aid:
+                return p, int(m["frames"])
+        return None
+
+    def video_strip(self, aid: str, n: int = 0, cap_mb: float | None = None) -> tuple[Path, int] | None:
+        """(file, frames) of video ``aid``'s filmstrip with ``n`` frames (0 = auto), made now if missing;
+        None for a non-video, a missing file or no ffmpeg. ``cap_mb``: the cache cap applied after a new
+        strip (None = STRIP_CAP_MB)."""
+        a = self.resolve_asset(aid)
+        if not a or a.get("kind") != "video":
+            return None
+        stamp = self._play_stamp(a["path"])
+        if not stamp:
+            return None
+        n = max(0, int(n or 0))
+        req = str(self.strip_frames(0, n)) if n else "a"
+        hit = self._strip_file(aid, stamp, req)
+        if hit:
+            try:
+                os.utime(hit[0])  # last use: the cap removes the least recently used first
+            except OSError:
+                pass
+            return hit
+        fkey = f"{aid}_{stamp}_{req}"
+        with self._strip_guard:
+            if time.monotonic() - self._strip_failed.get(fkey, -1e9) < self.STRIP_RETRY_S:
+                return None  # (a corrupt / unseekable file must not hold the slot on every hover)
+            lock = self._strip_locks.setdefault(aid, threading.Lock())
+        with lock:
+            hit = self._strip_file(aid, stamp, req)  # made while this request waited
+            if hit:
+                return hit
+            with self._strip_guard:  # (failed while this request waited)
+                if time.monotonic() - self._strip_failed.get(fkey, -1e9) < self.STRIP_RETRY_S:
+                    return None
+            with self._strip_slot:
+                made = self._make_strip(aid, a, stamp, req, n)
+        with self._strip_guard:
+            if made:
+                self._strip_failed.pop(fkey, None)
+            elif made is False:  # the file itself (no length, no frame): not "no ffmpeg yet" or a save error
+                self._strip_failed[fkey] = time.monotonic()
+                if len(self._strip_failed) > 5000:
+                    self._strip_failed.clear()
+        if made:
+            self._prune_strips(made[0], cap_mb)
+            return made
+        return None
+
+    def _make_strip(self, aid: str, a: dict, stamp: str, req: str, n: int) -> tuple[Path, int] | None | bool:
+        """(file, frames); False when the file gives no strip (no length, no frame — remembered as a failure);
+        None for a passing reason (no ffmpeg yet, the save failed)."""
+        ffmpeg = self.ffmpeg_exe()
+        if not ffmpeg:
+            return None
+        src = a["path"]
+        duration = float(a.get("duration") or 0)
+        if duration <= 0:
+            m = re.search(r"Duration: (\d+):(\d+):([\d.]+)", _ffprobe_text(ffmpeg, Path(src)))
+            if m:
+                duration = int(m[1]) * 3600 + int(m[2]) * 60 + float(m[3])
+        if duration <= 0:
+            return False  # a still or a stream with no length: nothing to scrub
+        count = self.strip_frames(duration, n)
+        times = [duration * (i + 0.5) / count for i in range(count)]
+
+        from concurrent.futures import ThreadPoolExecutor
+        from io import BytesIO
+
+        from PIL import Image
+
+        def grab(t: float):
+            cmd = [ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin", "-threads", "2",
+                   "-ss", f"{t:.3f}", "-i", src, "-frames:v", "1", "-an", "-sn", "-dn",
+                   "-vf", self.STRIP_VF, "-f", "image2pipe", "-c:v", "bmp", "pipe:1"]
+            try:
+                out = subprocess.run(cmd, capture_output=True, timeout=30, creationflags=NO_WINDOW).stdout
+                if not out:
+                    return None
+                with Image.open(BytesIO(out)) as im:
+                    return im.convert("RGB")
+            except Exception:
+                return None
+
+        with ThreadPoolExecutor(max_workers=self.STRIP_PARALLEL) as pool:
+            frames = list(pool.map(grab, times))
+        first = next((f for f in frames if f is not None), None)
+        if first is None:
+            return False
+        w, h = first.size
+        sheet = Image.new("RGB", (w * count, h))
+        last = first
+        for i, f in enumerate(frames):
+            f = f or last  # a grab that found nothing (a seek past the last frame): the frame before it
+            if f.size != (w, h):
+                f = f.resize((w, h))
+            sheet.paste(f, (i * w, 0))
+            last = f
+        d = self.thumbs / self.STRIP_DIR
+        d.mkdir(parents=True, exist_ok=True)
+        dest = d / f"{aid}_{stamp}_{req}_{count}.jpg"
+        tmp = d / f"{aid}_{stamp}_{req}_{count}.tmp"
+        try:
+            sheet.save(tmp, "JPEG", quality=self.STRIP_QUALITY, optimize=True)
+            os.replace(tmp, dest)
+        except OSError:
+            try:
+                tmp.unlink(missing_ok=True)
+            except OSError:
+                pass
+            return None
+        for old in d.glob(f"{aid}_*.jpg"):  # one strip per asset: an older stamp or another count goes
+            m = self._STRIP_NAME.match(old.name)
+            if old != dest and m and m["aid"] == aid:
+                try:
+                    old.unlink(missing_ok=True)
+                except OSError:
+                    pass
+        return dest, count
+
+    def _prune_strips(self, keep: Path | None, cap_mb: float | None = None) -> None:
+        """Deletes the least recently used strips while the folder is over ``cap_mb`` MB, never ``keep``."""
+        cap = self.STRIP_CAP_MB if cap_mb is None else cap_mb
+        limit = max(0.0, float(cap)) * 1024 * 1024
+        found = []
+        for p in (self.thumbs / self.STRIP_DIR).glob("*.jpg"):
+            try:
+                st = p.stat()
+            except OSError:
+                continue
+            found.append((p == keep, st.st_mtime, st.st_size, p))
+        found.sort(key=lambda f: (f[0], f[1]), reverse=True)  # the new strip, then newest use first
+        total = 0
+        for is_keep, _mtime, size, p in found:
+            total += size
+            if not is_keep and total > limit:
+                try:
+                    p.unlink(missing_ok=True)
+                except OSError:
+                    pass
+
+    def strip_stats(self, cap_mb: float | None = None) -> dict:
+        """{files, bytes} of the filmstrip cache; with ``cap_mb``, pruned to that cap first (a lowered cap
+        applies at once, not only after the next new strip)."""
+        if cap_mb is not None:
+            self._prune_strips(None, cap_mb)
+        files = size = 0
+        for p in (self.thumbs / self.STRIP_DIR).glob("*.jpg"):
+            try:
+                size += p.stat().st_size
+                files += 1
+            except OSError:
+                pass
+        return {"files": files, "bytes": size}
+
+    def clear_strips(self) -> dict:
+        """Deletes every filmstrip (and a leftover .tmp); returns what is left (a file held open stays)."""
+        for p in (self.thumbs / self.STRIP_DIR).glob("*"):
+            try:
+                p.unlink(missing_ok=True)
+            except OSError:
+                pass
+        with self._strip_guard:
+            self._strip_failed.clear()
+        return self.strip_stats()
 
     # ---- playback copies: video the browser cannot decode -------------------------------------------
     # A browser plays a few codecs only. Old MPEG-1/2 program streams (.mpg / .mpeg / .vob), MPEG-4
@@ -3984,6 +4193,7 @@ class Library:
                 *(self.thumbs / "psd").glob(f"{aid}_*.png"),
                 *(self.thumbs / "video").glob(f"{aid}_*"),
                 *(self.thumbs / "nprev").glob(f"{aid}_*"),
+                *(self.thumbs / self.STRIP_DIR).glob(f"{aid}_*"),
             ):
                 try:
                     p.unlink(missing_ok=True)

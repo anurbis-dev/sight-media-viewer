@@ -13,6 +13,7 @@
 // The name filter is the top search box. ES module, imported by index.html; one source per tracker (key).
 
 import { applyDelta, appendPage, retiredIds, watermark } from "/static/tracker-view.js";
+import { bindFilmstrip } from "/static/filmstrip.js";
 
 const SF = () => globalThis.SightFilter;
 export const TRK_PAGE = 100;
@@ -423,38 +424,18 @@ export function createTrackerSource(opts){
       return keys.map((k) => [label(k), A.fmtField(v, k)]).filter(([, x]) => x);
     },
     thumbUrl(a){ return thumb(a.trk, ""); },
-    // Filmstrip on a tile's picture host: fetched on the first hover / touch, then the frame under the pointer.
+    // Filmstrip on a tile's picture host (filmstrip.js): fetched on the first hover / touch, then the frame under the pointer.
     bindFilmstrip(card, host, getItem){
-      let strip = null, fs = null, frames = 0, down = null, forId = "";
-      const want = () => {
-        const a = getItem();
-        if (!a || !a.trk || !A.hasFilmstrip(a.trk)) return;
-        if (fs && forId === a.id) return;
-        forId = a.id; frames = 0;
-        if (!strip){ strip = document.createElement("div"); strip.className = "trk-strip"; }
-        if (strip.parentNode !== host) host.appendChild(strip);
-        strip.style.backgroundImage = "";
-        fs = new Image();
-        const img = fs;
-        img.onload = () => { if (fs !== img) return; frames = A.filmstripFrames(img.naturalWidth); if (frames > 1){ strip.style.backgroundImage = `url("${img.src}")`; strip.style.aspectRatio = `${img.naturalWidth / frames} / ${img.naturalHeight}`; } };
-        img.src = thumb(a.trk, "filmstrip");
-      };
-      const scrub = (x) => {
-        if (frames < 2 || !strip) return;
-        const r = host.getBoundingClientRect(), c = A.filmstripCss(frames, (x - r.left) / Math.max(1, r.width));
-        strip.style.backgroundSize = c.size; strip.style.backgroundPosition = c.pos;
-        card.classList.add("trk-scrub");
-      };
-      const stop = () => card.classList.remove("trk-scrub");
-      host.addEventListener("pointerenter", want);
-      host.addEventListener("pointermove", (e) => {
-        if (e.pointerType === "mouse" || e.pointerType === "pen"){ want(); scrub(e.clientX); }
-        else if (down && Math.abs(e.clientX - down.x) > 8){ down.moved = true; scrub(e.clientX); }
+      bindFilmstrip(card, host, getItem, (a) => {
+        if (!a || !a.trk || !A.hasFilmstrip(a.trk)) return null;
+        const url = thumb(a.trk, "filmstrip");
+        return { key: a.id + "|" + url, get: () => new Promise((done) => {
+          const img = new Image();
+          img.onload = () => done({ url, frames: A.filmstripFrames(img.naturalWidth) });
+          img.onerror = () => done(null);
+          img.src = url;
+        }) };
       });
-      host.addEventListener("pointerleave", stop);
-      host.addEventListener("pointerdown", (e) => { want(); if (e.pointerType === "touch") down = { x: e.clientX, moved: false }; });
-      const end = () => { down = null; stop(); };
-      host.addEventListener("pointerup", end); host.addEventListener("pointercancel", end);
     },
     // Opens a record: {asset, record} once its media is a library file and its review is linked (to this tracker).
     // check: confirm the cached copy only — {stale: true} when a download is needed (nothing downloaded yet).

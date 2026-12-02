@@ -655,6 +655,8 @@ def build_app(lib: Library, settings: SettingsStore | None = None, dev: bool = F
     # reload (bye, then the new page's heartbeat) changes nothing.
     app.state.window_bye = None
     settings = settings or SettingsStore(lib.root)
+    from concurrent.futures import ThreadPoolExecutor
+    strip_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="vstrip")  # /api/vstrip (see there)
 
     @app.get("/")
     def home() -> FileResponse:
@@ -1066,6 +1068,33 @@ def build_app(lib: Library, settings: SettingsStore | None = None, dev: bool = F
             p, media_type="application/octet-stream",
             headers={"X-Audio-Rate": str(lib.SCRUB_AUDIO_SR), "Cache-Control": "private"},
         )
+
+    # Filmstrip of a video (Library.video_strip): asked by a library tile on its first hover / touch.
+    # n = frames (0 = auto), cap = the cache cap in MB (Settings → Video). The frame count comes back in
+    # X-Strip-Frames. Read whole (≤ a few hundred KB): an open file could not be pruned on Windows.
+    # Own threads, not asyncio.to_thread's shared pool: a sweep over many tiles queues builds that wait on
+    # one another (Library._strip_slot) and would starve every other to_thread endpoint.
+    @app.get("/api/vstrip/{aid}")
+    async def video_strip(aid: str, n: int = 0, cap: float = -1):
+        made = await asyncio.get_running_loop().run_in_executor(
+            strip_pool, lib.video_strip, aid, max(0, n), cap if cap >= 0 else None)
+        if not made:
+            raise HTTPException(404)
+        try:
+            data = made[0].read_bytes()
+        except OSError:
+            raise HTTPException(404) from None
+        return Response(data, media_type="image/jpeg", headers={
+            "X-Strip-Frames": str(made[1]), "Cache-Control": "private, max-age=86400",
+        })
+
+    @app.get("/api/vstrips")
+    def video_strips_stats(cap: float = -1) -> dict:
+        return lib.strip_stats(cap if cap >= 0 else None)  # cap: prune to it first
+
+    @app.post("/api/vstrips/clear")
+    async def video_strips_clear() -> dict:
+        return await asyncio.to_thread(lib.clear_strips)
 
     @app.get("/api/psd/{aid}/layers")
     def psd_layers(aid: str):
