@@ -1300,7 +1300,12 @@ hostname is refused, never converted — Python's IDNA 2003 differs from the bro
   localhost (the event stream holds one). The event stream refreshes `last_heartbeat` every second so the packaged
   watchdog does not quit while those sockets are busy. annotate.js shows a link ▾ per connected tracker
   (`host.trackers()`; `data-tracker` = its key; label = `adapter.short` (+ " · " + `siteLabel`) + " ▾", ShotGrid "SG ▾")
-  with one popover `.an-trk` (`trkState.key`; routes `/api/trackers/<key>/…`, `trkAdapter(key)`). Tracker settings
+  with one popover `.an-trk` (`trkState.key`; routes `/api/trackers/<key>/…`, `trkAdapter(key)`). On each `load()` of a
+  linked file `trkCheck` reads the tracker's notes on its entity (`adapter.openNotes`, keys by `adapter.noteKey`, local
+  tombstones ignored) into `TRKCHK.remote`: no live notes here and some there → `trkSync` at once (once per
+  `aid|key` a session, `TRKCHK.auto`); else `trkStale(key)` (local, run by `paintTrkStale` on every `renderPanel`) paints
+  the link button `.stale` (amber) while the two differ. While `trkState.busy`, `paintSyncing` shows `.an-syncov` and
+  `paintLock` makes the panel below the header inert (close stays live). Tracker settings
   (0.163 — no longer in Settings): `trkBlocks`, each `makeTrackerBlock(kind, key, slot, host)` → a block
   `.trk-set[data-tracker=<kind>][data-key=<key>]` made from its kind's form (fields by `name`, `[data-act=pause | remove
   | cancel | test | save | clearcache]`, `.trk-dot`, `.trk-state`, `.trk-msg`, `.trk-cache`). Two homes: Add Source
@@ -1402,6 +1407,14 @@ must not drive the element: annotate.js goes through `vidPause` / `vidSeek`, whi
 `openCompareSession` (the lightbox's annotator — not the compare's own). `compareFromContext` asks
 `latestCompareSession(focus)` before the file's versions. Keys while compare is open: the annotator's (when on)
 → `A` → compare's. On close, a lightbox underneath is reloaded if anything was annotated (its notes are stale).
+The viewer's mode menu (index.html `paintModes(box, files, mode, ctx)` / `vmodeRows`, since 0.168): ONE drop-down
+(`.vm-anchor` > `.vm-btn` + `.top-pop.vm-pop`) painted into the lightbox's `#lightModes` (`paintLightModes`, from
+`paintCmpBtn`, which every set change still calls) and the compare's `.cmp-modes` (`host.paintModes`). It is always
+shown; rows that can't be used are disabled with a reason (`vmodeRows`). A pick runs `switchViewMode` (or
+`compareFromContext` for *Compare versions*). A compare host WITH `paintModes` hides its own ⧉ `.cmp-lbtn`; one
+without (the Coreline host) keeps it. The compare bar's click listener returns when `C` is null: a menu pick inside
+the bar can close the comparison before the click bubbles there. Esc / an outside press close the menu (window /
+document capture listeners). The bars are `container-type: inline-size`; under 620 px the button drops its label.
 `host.passThrough(e)` (→ `cmp.wantsPress`: Stack with Swipe on, Alt+left or a touch / pen press within 24 px of a split) makes
 the annotator's capture `onDown` leave the press to compare (whose Alt+left pans only when not annotating).
 `host.captureView(dpr)` (→ `cmp.captureView`) paints the screenshot: the Stack box or whole stage from the media

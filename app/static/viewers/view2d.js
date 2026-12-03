@@ -87,10 +87,19 @@ export function mount2d(stage, a, src, opts, host, makeVideo){
     if (vs.mode === "fit") toFit(); else apply();
     paintMirBtns();
   }
+  // F / a double-click on a turned picture first takes the turn off (mirrors stay) and fits; only an
+  // unturned picture gets the usual fit (F) or fit ⇄ 100 % (double-click). Returns true when it unturned.
+  function unturnFit(){
+    if (!turn.rot) return false;
+    turn.rot = 0;
+    if (!opts.embedded) host.saveTurn(a.id, turn);
+    toFit();
+    return true;
+  }
   const vid = isVid ? makeVideo({ el, wrap, a, opts, host, L, apply: () => apply() }) : null;
   if (L() && !opts.embedded){
     const lt = L();
-    lt.video = isVid ? el : null; lt.setZoom = (n) => toScale(n); lt.fit = () => toFit();
+    lt.video = isVid ? el : null; lt.setZoom = (n) => toScale(n); lt.fit = () => { if (!unturnFit()) toFit(); };
     lt.vctl = isVid ? vid.transport : null;
     if (isVid && !opts.adopt){ host.vApplySnd(el); host.vApplyLoop(el); } else if (isVid) host.vApplyLoop(el);
     lt.turn = () => setTurn({ ...turn, rot: turn.rot + 90 });
@@ -252,7 +261,7 @@ export function mount2d(stage, a, src, opts, host, makeVideo){
       };
     },
     click: isVid ? () => { if (!el.isConnected) return; if (el.paused) el.play(); else el.pause(); } : null,
-    dblclick: (e) => { e.preventDefault(); if (vs.mode === "fit") toOne(); else toFit(); },
+    dblclick: (e) => { e.preventDefault(); if (unturnFit()) return; if (vs.mode === "fit") toOne(); else toFit(); },
     scrub: isVid ? vid.dragScrub : null,
     pan: (dx, dy) => {
       vs.pan = { x: vs.pan.x + dx, y: vs.pan.y + dy }; // (a screen move of the picture's centre, turned or not)

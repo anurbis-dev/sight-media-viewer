@@ -68,9 +68,12 @@ const KEY = "coreline:" + new URL(site).host;
   assert.strictEqual((await p.textContent(".an-panel [data-act=trk][data-kind=coreline]")).trim(), "CL ▾");
   await p.click(".an-panel [data-act=trk][data-kind=coreline]");
   await p.waitForFunction(() => /Linked to sh030_light_v001/.test(document.querySelector(".an-panel .an-trk")?.textContent || ""), null, { timeout: 8000 });
+  // a file with no notes here syncs on opening (0.170: annotate.js trkCheck) — the note arrives without a press
+  await p.waitForFunction(() => /Hello from Coreline/.test(document.querySelector(".an-panel .an-list")?.textContent || ""), null, { timeout: 15000 });
+  await p.waitForSelector(".an-panel .an-syncov", { state: "hidden", timeout: 15000 });
+  assert.ok(!(await p.evaluate(() => document.querySelector(".an-panel [data-act=trk][data-kind=coreline]").classList.contains("stale"))), "not amber after the sync on opening");
   await p.click(".an-panel .an-trk [data-trk=sync]");
-  await p.waitForFunction(() => /1 new from Coreline/.test(document.querySelector(".an-panel .an-trk")?.textContent || ""), null, { timeout: 15000 });
-  await p.waitForFunction(() => /Hello from Coreline/.test(document.querySelector(".an-panel")?.textContent || ""), null, { timeout: 8000 });
+  await p.waitForFunction(() => /Up to date/.test(document.querySelector(".an-panel .an-trk")?.textContent || ""), null, { timeout: 15000 });
   // a note written here goes to Coreline on the next sync
   assert.strictEqual(await p.getAttribute(".an-panel [data-act=trk][data-kind=coreline]", "data-tracker"), KEY);
   // (the file the lightbox shows: opening it again answers the same cached file)

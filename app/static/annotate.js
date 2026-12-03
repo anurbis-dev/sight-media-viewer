@@ -606,6 +606,10 @@ let sharedStyles = null, sharedStamp = null;
 const styleWatchers = new Set();
 function pokeStyles(){ for (const fn of styleWatchers){ try { fn(); } catch {} } }
 
+// Shared by every annotator of the page (the lightbox's, the compare view's): the files a tracker sync runs on now,
+// and the "aid|key" pairs already synced on opening this session (trkCheck) — two annotators on one file must not
+// sync it twice at once.
+const TRK_SYNCING = new Set(), TRK_AUTO = new Set();
 export function createAnnotator(host){
   // Every server call goes through the store (docs/ARCHITECTURE.md "Annotator store"; Sight's: sight-store.js).
   const store = host.store;
@@ -793,17 +797,19 @@ export function createAnnotator(host){
 
   // The tracker link popover's state (see "Trackers" below) — kind: the tracker it is open for; per file: msg / picking
   // belong to the file they were made for; projects to the site they were read from; busy: the kind syncing ("" none)
-  const trkState = { key: "", busy: "", msg: "", picking: false, projects: null, projSite: "", aid: "" };   // key: the tracker key whose popover is open
+  const trkState = { key: "", busy: "", busyAid: "", msg: "", picking: false, projects: null, projSite: "", aid: "" };   // key: the tracker key whose popover is open
+  const TRKCHK = { aid: "", gen: 0, remote: new Map() };   // the tracker's notes on the open file (trkCheck)
   async function load(a){
     const token = {};
     S.loading = token;
     // the tracker link popover belongs to the file it was opened on; a sync of this file repaints it itself
     if (trkState.aid && trkState.aid !== a.id){ const pop = S.ui?.querySelector(".an-trk"); if (pop) pop.hidden = true; }
-    let rows = [];
+    let rows = [], failed = false;
     try { rows = await store.loadRows(isBoard() ? "board" : "asset", a.id); }
-    catch (e){ console.warn(e); if (S.asset?.id === a.id) toast(TH("msg.loadFailed")); }
+    catch (e){ console.warn(e); failed = true; if (S.asset?.id === a.id) toast(TH("msg.loadFailed")); }
     if (S.loading !== token || S.asset?.id !== a.id) return;
     S.loading = null;
+    S.loadFailed = failed;   // (no notes read is not "no notes": trkCheck does not sync on opening then)
     rows = obOverlay(rows, a.id);  // writes still queued for this file count (re-opened before they landed)
     S.items.clear(); S.saved.clear(); S.createdAt.clear(); S.seenAt.clear();
     // The review state is a row of its own (kind 'status', newest wins) — not an editable item.
@@ -831,6 +837,7 @@ export function createAnnotator(host){
     paintBadge();
     loadVersions(a);
     focusPending();
+    trkCheck();   // (the tracker's notes on its media entity: sync at once or mark the link button)
   }
   // Rows that changed elsewhere (a live update: Coreline's journal deltas), applied by id to the open file without a
   // reload, so undo / redo survive. `rows`: whole rows as loadRows gives them (ms stamps); one with deleted_at set
@@ -3595,6 +3602,7 @@ export function createAnnotator(host){
         <button type="button" class="an-ib" data-act="close" title="${TH("panel.close.title")}">${ICON.close}</button>
       </div>
       <div class="an-lock" hidden></div>
+      <div class="an-syncov" hidden role="status"><span class="an-spin"></span><span>${TH("trk.syncing")}</span></div>
       <div class="an-menu" hidden>
         <button type="button" data-ex="pdf">${TH("ex.pdf")}</button>
         <button type="button" data-ex="html" title="${TH("ex.html.title")}">${TH("ex.html")}</button>
@@ -3766,8 +3774,10 @@ export function createAnnotator(host){
   const locked = () => !!lockOf();
   const panelShown = () => !!S.ui && supported() && (readable() ? S.readOn : S.on && S.panelOn);
   function setLock(aid, text, actions){
+    const was = LOCKS.has(aid);
     if (text) LOCKS.set(aid, { text, actions: actions || null });
     else LOCKS.delete(aid);
+    if (was && !text && aid === S.asset?.id && !S.loading) setTimeout(trkCheck, 0);   // (trkCheck waits while locked)
     if (locked()){
       if (S.on) toggle(false);
       S.ui?.querySelectorAll(".an-menu").forEach((m) => { m.hidden = true; });
@@ -3781,8 +3791,10 @@ export function createAnnotator(host){
     const L = lockOf(), acts = L?.actions || [];
     S.ui.classList.toggle("an-locked", !!L);
     // The CSS only stops the mouse; inert also takes the covered parts out of the keyboard's reach (Tab + Space).
-    for (const c of [...S.ui.children].filter((c) => !c.classList.contains("an-ph") && !c.classList.contains("an-lock"))
-      .concat([...S.ui.querySelectorAll(".an-ph > button:not([data-act=close]), .an-trks")])) c.inert = !!L;
+    // A tracker sync running (paintSyncing) shuts the same parts, the lock's own actions too.
+    const busy = syncingHere();
+    for (const c of [...S.ui.children].filter((c) => !c.classList.contains("an-ph") && !c.classList.contains("an-syncov"))
+      .concat([...S.ui.querySelectorAll(".an-ph > button:not([data-act=close]), .an-trks")])) c.inert = busy || (!!L && !c.classList.contains("an-lock"));
     el.hidden = !L;
     el.innerHTML = !L ? "" : `<p>${esc(L.text)}</p>` + (acts.length ? `<div class="an-lock-acts">${acts.map((a, i) =>
       `<button type="button" class="an-ib" data-lockact="${i}">${esc(a.label)}</button>`).join("")}</div>` : "");
@@ -3791,7 +3803,7 @@ export function createAnnotator(host){
   function syncPanel(){
     const show = panelShown();
     if (S.ui){ S.ui.hidden = !show; S.ui.classList.toggle("an-read", !S.on && !(S.kind === "audio" && can("write"))); }
-    paintLock();
+    paintSyncing();   // (and paintLock)
     paintBadge();
     S.light?.classList.toggle("an-panel-on", show);
     if (show && S.light){
@@ -3823,9 +3835,10 @@ export function createAnnotator(host){
     }
     // a link ▾ per connected tracker, none on a board (no media entity) (docs/PLAN-trackers.md decisions 10, 11)
     paintTrkBtns(b || au);
+    paintTrkStale();
   }
   // a tracker connected / disconnected in Settings → Trackers (index.html refreshTrackers): its link ▾ comes / goes live
-  window.addEventListener("sight-trackers", () => { if (S.ui) paintBoardPanel(); });
+  window.addEventListener("sight-trackers", () => { if (S.ui) paintBoardPanel(); if (S.asset && !S.loading) trkCheck(); });
 
   // ---- Trackers (docs/ARCHITECTURE.md "Tracker adapters"; ShotGrid: docs/SHOTGRID.md) -------------------------------
   // A link ▾ per connected tracker in the panel header (its adapter's short name: ShotGrid's reads "SG ▾"). Its popover:
@@ -3897,6 +3910,7 @@ export function createAnnotator(host){
         <button type="button" data-trk="sync" ${trkState.busy ? "disabled" : ""}>${busy ? `<span class="ld">${TH("trk.syncing")}</span>` : TH("trk.sync")}</button>
         <button type="button" data-trk="pick">${TH("trk.relink", { media: esc(A.media.one) })}</button>
         <button type="button" data-trk="unlink">${TH("trk.unlink")}</button>${msg}`;
+      box.querySelector("[data-trk=sync]").classList.toggle("stale", trkStale(key));
     } else {
       // Pick: the media entity the notes already name (sent from another machine / the phone), or project + search.
       const known = A.linkedIdOf(S.items ? [...S.items.values()] : [], A.siteHost(st.site));
@@ -3970,9 +3984,10 @@ export function createAnnotator(host){
     return out;
   }
   async function trkSync(key){
-    if (!S.asset || trkState.busy || exportBusy() || !allowed("write")) return;
+    if (!S.asset || trkState.busy || TRK_SYNCING.has(S.asset.id) || exportBusy() || !allowed("write")) return;
     const a = S.asset, aid = a.id, A = trkAdapter(key);
-    trkState.busy = key; trkState.msg = ""; trkPaint();
+    TRK_SYNCING.add(aid);
+    trkState.busy = key; trkState.busyAid = aid; trkState.msg = ""; trkPaint(); paintSyncing();
     const say = (m) => { if (trkState.key === key) trkState.msg = m; };
     try {
       await flush();
@@ -3987,6 +4002,7 @@ export function createAnnotator(host){
         pictures: (ids, opt) => S.asset?.id === aid ? trkPictures(ids, opt) : new Map(),
         progress: (t) => toast(`<span class="ld" style="--ld-d:${-Math.round(performance.now())}ms">${esc(t)}</span>`, 60000),  // (the phase: .ld in index.html)
       });
+      if (TRKCHK.aid === aid) TRKCHK.remote.delete(key);   // (read again by load() below: the old read would paint it amber meanwhile)
       await trkApi(key, `link/${encodeURIComponent(aid)}`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ state: res.state }) });
       const p = res.pulled, q = res.pushed, from = A.name;
       const parts = [p.added && T("trk.pulledNew", { count: p.added, tracker: from }), p.updated && T("trk.pulledUpd", { count: p.updated, tracker: from }), q.notes && T("trk.sent", { count: q.notes }),
@@ -3998,12 +4014,117 @@ export function createAnnotator(host){
       host.onReviewChanged?.(aid, { tracker: key });   // (the tracker's side may have changed too: Sight's tracker tiles)
     } catch (e){
       console.warn(e);
+      if (S.asset?.id === aid) trkCheck();   // (a sync that failed half way: compare again)
       host.onReviewChanged?.(aid, { tracker: key });   // (a sync that failed half way may have sent some of it)
       say(`<span class="an-trkerr">${esc(e.message || T("trk.syncFailed"))}</span>`);
       toast(TH("trk.failed", { tracker: esc(A.name) }), 3000);
     } finally {
-      trkState.busy = ""; trkPaint();
+      TRK_SYNCING.delete(aid);
+      trkState.busy = ""; trkState.busyAid = ""; trkPaint(); paintSyncing();
+      if (S.asset && S.asset.id !== aid) trkCheck();   // (the file open now may have waited for this sync to sync itself)
     }
+  }
+  // While a sync runs the panel is shut (inert, dimmed) under a "Syncing…" cover: its notes are about to be replaced
+  // by the merged ones (load() after the sync), so an edit made meanwhile would be lost. The header's close stays live.
+  // (busy for the file shown: a sync of another file, left meanwhile, does not shut this one)
+  function syncingHere(){ return !!trkState.busy && trkState.busyAid === S.asset?.id; }
+  function paintSyncing(){
+    const el = S.ui;
+    if (!el) return;
+    const on = syncingHere();
+    el.classList.toggle("an-syncing", on);
+    const cov = el.querySelector(".an-syncov");
+    if (cov){ cov.hidden = !on; if (on) cov.style.top = (el.querySelector(".an-ph")?.offsetHeight || 45) + "px"; }
+    paintLock();   // (sets inert for the lock and the sync alike)
+  }
+  // ---- Out of sync with the tracker (owner, 2026-12-02) ---------------------------------------------------------------
+  // A tile's "N open" chip counts the tracker's notes (adapter.openNotes), but the file holds them only once synced, so
+  // the lightbox could show none. When a linked file opens: the tracker's notes on its media entity are read once
+  // (TRKCHK.remote, per tracker key), then
+  //   - the file has no notes here and the tracker has some → synced at once (once per file and tracker a session:
+  //     a sync that brings nothing in must not loop through load());
+  //   - otherwise, while they differ (a note on one side only, or open on one and done on the other) the tracker's
+  //     link button is painted amber (.stale, its title says so) and Sync in its popover is marked, until a sync.
+  // The comparison is local after the read (paintTrkStale on every panel render), so a note written here turns it amber
+  // at once. Keys: adapter.noteKey, as the tiles' openCount; a note deleted here (a tombstone: it stays deleted, the
+  // sync does not bring it back) is not counted as missing.
+  // Not while the file is locked (index.html openTrkItem: a tracker copy being checked / replaced, or gone from the
+  // tracker) — setLock checks again when the lock goes. The read waits a moment: flipping through files reads only
+  // the one stopped on.
+  async function trkCheck(){
+    const a = S.asset, gen = ++TRKCHK.gen;
+    if (!a || isBoard() || S.kind === "audio" || !can("write") || !store.trackers || locked()){ TRKCHK.aid = a?.id || ""; TRKCHK.remote = new Map(); paintTrkStale(); return; }
+    const aid = a.id;
+    if (TRKCHK.aid !== aid){ TRKCHK.aid = aid; TRKCHK.remote = new Map(); paintTrkStale(); }
+    const list = trkConnected().filter((t) => trkAdapter(t.key)?.openNotes && trkAdapter(t.key)?.noteKey);
+    if (!list.length) return;
+    await new Promise((r) => setTimeout(r, 300));
+    if (gen !== TRKCHK.gen || S.asset?.id !== aid) return;
+    for (const t of list){
+      const key = t.key, A = trkAdapter(key);
+      if (!A?.openNotes || !A.noteKey) continue;
+      let cur, st, remote, rows;
+      try {
+        cur = await trkApi(key, `link/${encodeURIComponent(aid)}`);
+        if (gen !== TRKCHK.gen) return;
+        if (!cur?.link){ TRKCHK.remote.delete(key); continue; }
+        const c = await trkClient(key);
+        st = c.st;
+        const id = A.linkId(cur.link);
+        const m = await A.openNotes(c.client, [id], { settings: st });
+        remote = m.get(id) ?? m.get(Number(id)) ?? m.get(String(id));
+        rows = remote ? await store.trackers.rows(aid) : null;
+      } catch (e){ console.warn(e); continue; }
+      if (gen !== TRKCHK.gen || S.asset?.id !== aid) return;
+      if (!Array.isArray(remote)){ TRKCHK.remote.delete(key); continue; }   // the tracker could not answer for it
+      const site = A.siteHost(st.site), state = cur.state || {};   // (not `host`: that is the page's host object)
+      const goneKeys = (Array.isArray(rows) ? rows : []).filter((r) => r && r.kind === "note" && r.deleted_at != null)
+        .map((r) => A.noteKey({ id: r.id, open: false, data: r.data || {} }, state, site));
+      const gone = new Set(goneKeys.filter((k) => k != null && k !== false));
+      // a deleted copy of a tracker note another file holds (key false): it stays deleted, so it covers one missing note
+      const goneCopies = goneKeys.filter((k) => k === false).length;
+      TRKCHK.remote.set(key, { list: remote, state, host: site, gone, goneCopies });
+      if (!notesSorted().length && remote.some((n) => !gone.has(n.key)) && !TRK_AUTO.has(aid + "|" + key) && !trkState.busy && !TRK_SYNCING.has(aid)
+          && !S.loading && !S.loadFailed && !locked() && !S.gathering && !host.exportBusy?.()){
+        TRK_AUTO.add(aid + "|" + key);
+        paintTrkStale();
+        trkSync(key);   // (its load() checks again)
+        return;
+      }
+    }
+    paintTrkStale();
+  }
+  // Does this file's review differ from what tracker `key` has? (false: not read / not linked)
+  function trkStale(key){
+    const r = TRKCHK.remote.get(key), A = trkAdapter(key);
+    if (!r || !A || TRKCHK.aid !== S.asset?.id) return false;
+    const rk = new Map(r.list.filter((n) => !r.gone.has(n.key)).map((n) => [n.key, !!n.open])), seen = new Set();
+    let copies = r.goneCopies || 0;
+    for (const n of notesSorted()){
+      const open = (n.data.status || "open") !== "done";
+      const k = A.noteKey({ id: n.id, open, data: n.data }, r.state, r.host);
+      // a copy of a tracker note another linked file holds (Coreline's state.foreign: its source key is not kept, so
+      // the copies only cover as many of the tracker's notes missing here as there are copies)
+      if (k === false){ copies++; continue; }
+      if (k == null || !rk.has(k) || rk.get(k) !== open) return true;
+      seen.add(k);
+    }
+    let missing = 0;
+    for (const k of rk.keys()) if (!seen.has(k)) missing++;
+    return missing > copies;
+  }
+  function paintTrkStale(){
+    const box = S.ui?.querySelector(".an-trks");
+    if (!box) return;
+    for (const b of box.querySelectorAll("[data-tracker]")){
+      const on = trkStale(b.dataset.tracker);
+      if (b.classList.contains("stale") === on) continue;
+      b.classList.toggle("stale", on);
+      if (on){ b.dataset.title0 = b.title; b.title = T("trk.stale") + "\n" + b.title; }
+      else if (b.dataset.title0 != null){ b.title = b.dataset.title0; delete b.dataset.title0; }
+    }
+    const sync = S.ui.querySelector(".an-trk:not([hidden]) [data-trk=sync]");
+    if (sync) sync.classList.toggle("stale", trkStale(trkState.key));
   }
   // Drawings a new note picks up: every drawing not attached to a note yet, on any frame / view and from any
   // time — a note may hold drawings on several frames of a video or views of a 3D model (each keeps its own ctx),
@@ -4057,6 +4178,7 @@ export function createAnnotator(host){
     renderPending();
     renderVersions();
     paintStatus();
+    paintTrkStale();
   }
   // ---- note previews: the clean picture / video frame with the note's drawings over it (vector,
   // nothing burned in) ---------------------------------------------------------------------------
@@ -5131,10 +5253,13 @@ export function createAnnotator(host){
       });
     }
     let html = "";
+    // A mark sits where the playhead stands on its frame (landAt: a quarter into it), not at the frame's start: on a
+    // short clip (10 frames) the start is a tenth of the bar from the next frame's and the mark looked one frame off.
+    const at = (t) => (Math.min(1, Math.max(0, landAt(t) / dur)) * 100).toFixed(3);
     marks().forEach((m) => {
       const n = m.note, t = m.t;
-      html += n ? `<i class="an-mk note${n.data.status === "done" ? " done" : n.data.status === "progress" ? " prog" : ""}" data-t="${t}" data-note="${n.id}" style="left:${(t / dur * 100).toFixed(3)}%" title="${esc(m.num + ". " + (n.data.text || "").slice(0, 80))}"></i>`
-        : `<i class="an-mk" data-t="${t}" style="left:${(t / dur * 100).toFixed(3)}%" title="${TH("mark.drawing", { time: esc(fmtTime(t, S.fps)) })}"></i>`;
+      html += n ? `<i class="an-mk note${n.data.status === "done" ? " done" : n.data.status === "progress" ? " prog" : ""}" data-t="${t}" data-note="${n.id}" style="left:${at(t)}%" title="${esc(m.num + ". " + (n.data.text || "").slice(0, 80))}"></i>`
+        : `<i class="an-mk" data-t="${t}" style="left:${at(t)}%" title="${TH("mark.drawing", { time: esc(fmtTime(t, S.fps)) })}"></i>`;
     });
     box.innerHTML = html;
     host.marksChanged?.(); // a sequence of clips (index.html) shows this clip's marks on its own bar too
@@ -6601,6 +6726,16 @@ function injectStyles(){
 .an-ph .an-user[hidden] + .an-trks, .an-ph .an-user[hidden] + .an-trks:empty + .an-ib { margin-left: auto; }   /* (no person button: the rest stays right) */
 .an-trks { display: inline-flex; align-items: center; gap: 6px; }   /* (a link ▾ per connected tracker: paintTrkBtns) */
 .an-trks:empty { display: none; }
+/* Out of sync with the tracker (trkStale): amber link button, and Sync in its popover. */
+.an-trks .an-ib.stale { color: #ffd60a; box-shadow: inset 0 0 0 1px rgb(255 214 10 / .7); background: rgb(255 214 10 / .1); }
+.an-trk [data-trk=sync].stale:not(:disabled) { color: #ffd60a; }
+/* A tracker sync running (paintSyncing): the panel below the header shut under a cover with a spinner. */
+.an-syncov { position: absolute; left: 0; right: 0; top: 45px; bottom: 0; z-index: 21; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; background: rgb(20 20 23 / .72); color: var(--an-fg, var(--fg)); font-size: 13px; }
+.an-syncov[hidden] { display: none; }
+.an-panel.an-syncing > :not(.an-ph):not(.an-syncov):not(.an-trk) { opacity: .45; }
+.an-spin { width: 30px; height: 30px; box-sizing: border-box; border-radius: 50%; border: 3px solid rgb(255 255 255 / .2); border-top-color: var(--an-accent, var(--accent, #4c9aff)); animation: an-spin .9s linear infinite; }
+@keyframes an-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .an-spin { animation-duration: 3s; } }
 .an-ib.sm { height: 22px; min-width: 22px; padding: 0; }
 .an-ib.sm svg { width: 14px; height: 14px; }
 .an-menu { position: absolute; right: 40px; top: 42px; z-index: 22; display: flex; flex-direction: column; padding: 4px; min-width: 210px; border-radius: 10px; background: rgb(22 22 25 / .97); border: 1px solid var(--an-border, var(--border)); box-shadow: 0 20px 50px rgb(0 0 0 / .5); }
@@ -6724,7 +6859,7 @@ function injectStyles(){
 .an-pend { display: flex; gap: 4px; flex-wrap: wrap; }
 .an-pend[hidden] { display: none; }
 .an-pshot { position: relative; }
-.an-pshot img { height: 46px; border-radius: 5px; border: 1px solid var(--an-border, var(--border)); display: block; cursor: zoom-in; }
+.an-pshot img { width: 46px; height: 46px; object-fit: cover; border-radius: 5px; border: 1px solid var(--an-border, var(--border)); display: block; cursor: zoom-in; }
 .an-pshot button { position: absolute; right: -5px; top: -5px; width: 16px; height: 16px; border-radius: 50%; background: #000; color: #fff; font-size: 11px; line-height: 1; border: 1px solid var(--an-border-strong, var(--border-strong)); }
 .an-input { width: 100%; box-sizing: border-box; resize: none; font: 12px/1.45 var(--an-font, var(--font, system-ui)); color: var(--an-fg, var(--fg)); background: var(--an-surface-2, var(--surface-2)); border: 1px solid var(--an-border, var(--border)); border-radius: 8px; padding: 7px 9px; outline: none; min-height: 40px; }
 .an-input:focus { border-color: var(--an-border-strong, var(--border-strong)); }

@@ -310,6 +310,7 @@ export const LABELS = Object.freeze({
   "trk.linkedTo": "Linked to {name}",
   "trk.lastSync": "Last sync: {date}",
   "trk.syncing": "Syncing…",
+  "trk.stale": "Out of sync with the tracker: notes differ here and there — open and Sync now",
   "trk.sync": "Sync now",
   "trk.relink": "Link to another {media}…",
   "trk.unlink": "Unlink",
@@ -719,6 +720,7 @@ export const LABELS = Object.freeze({
   "compare.help.group.view": "View",
   "compare.help.group.video": "Video",
   "compare.help.group.gen": "General",
+  "compare.help.key.mode": "Mode ▾",
   "compare.help.key.clickChip": "Click a chip",
   "compare.help.key.ctrlClickChip": "Ctrl+click a chip",
   "compare.help.key.middleClickChip": "Middle-click a chip",
@@ -775,6 +777,7 @@ export const LABELS = Object.freeze({
   "compare.help.notes": "Notes of the selected layer",
   "compare.help.eye": "Hide / show the drawings and the guides — the eye button",
   "compare.help.close": "Close the comparison",
+  "compare.help.mode": "The viewer's mode: One file / Sequence (videos back to back) / Compare — the same files",
   "compare.help.palette": "Command palette",
   // @labels
 });

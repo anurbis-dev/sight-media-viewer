@@ -127,7 +127,17 @@ L.run(async (cfg, t) => {
   t.eq("ArrowLeft: back", await L.lightTitle(p), "a_quad.png");
   t.ok("the turn came back with the file", /rotate\(90deg\)/.test(await xform()) && /scale\(-1,\s*-1\)/.test(await xform()), await xform());
   t.ok("mirror buttons repainted for it", await p.evaluate(() => document.querySelector("#mirBtn").classList.contains("on") && document.querySelector("#mirVBtn").classList.contains("on")));
-  for (let i = 0; i < 3; i++) await p.keyboard.press("Shift+KeyR");
+  // F / a double-click on a turned picture take the turn off (mirrors stay) and fit
+  await p.keyboard.press("KeyF");
+  t.eq("F on a turned picture: turn off, mirrors kept", await turnOf(), [0, 1, 1]);
+  t.ok("F: the picture is upright", /rotate\(0deg\)/.test(await xform()), await xform());
+  const fb = await L.mediaBox(p);
+  await p.keyboard.press("Shift+KeyR");
+  t.eq("Shift+R again: turned", await turnOf(), [90, 1, 1]);
+  await p.mouse.dblclick(vc[0], vc[1]);
+  await p.waitForTimeout(150);
+  t.eq("double-click on a turned picture: turn off", await turnOf(), [0, 1, 1]);
+  t.near("double-click on a turned picture: fitted, not 100 %", (await L.mediaBox(p)).s, fb.s, 0.01);
   await p.click("#mirBtn"); await p.keyboard.press("Shift+KeyV");
   t.eq("a full turn and both mirrors off: nothing stored", await turnOf(), null);
   const cols = await p.$$eval(".card[data-id]", (cs) => { const y = cs[0].getBoundingClientRect().top; return cs.filter((c) => Math.abs(c.getBoundingClientRect().top - y) < 2).length; });
@@ -378,6 +388,8 @@ L.run(async (cfg, t) => {
   await p.keyboard.press("Shift+ArrowLeft"); await L.vsettled(p);
   await p.keyboard.press("Shift+Period"); v = await L.vsettled(p);
   t.eq("Shift+.: the next mark (the note's frame)", frame(v), 25);
+  // the mark sits where the playhead stands on its frame (a quarter into it), not at the frame's start (0.170.0)
+  t.near("the playhead on the note's frame stands on its mark", (await L.bar(p)).head, markLeft, 0.05);
   await p.keyboard.press("Shift+Period"); v = await L.vsettled(p);
   t.eq("Shift+. again: the drawing's frame", frame(v), 50);
   await p.keyboard.press("Shift+Comma"); v = await L.vsettled(p);

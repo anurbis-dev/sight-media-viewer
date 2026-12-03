@@ -142,7 +142,7 @@ body.light-split .light { border-left: 1px solid var(--border); }
    top. Under CSS zoom getBoundingClientRect / clientX are screen px but style px and offsetWidth are the zoomed
    element's own: JS that places a zoomed element from screen coordinates divides by uiK() (placeMenu, uiPx). */
 .side, .main > .top, .insp, .light-bar, .cmp-bar, .an-top, .ctx, .color-pop, .theme-pop { zoom: var(--ui-k, 1); }
-.btn.icon, .menu, .light-bar > .btn, .cmp-bar > .btn { zoom: var(--icon-k, 1); }
+.btn.icon, .menu, .light-bar > .btn, .cmp-bar > .btn, .vm-anchor > .vm-btn { zoom: var(--icon-k, 1); }
 /* The library's top bar ends at the divider (the lightbox covers the rest), and shrinks to fit there (fitTop). */
 body.light-split .main > .top { margin-right: calc((100vw - var(--light-l, 100vw)) / var(--ui-k, 1)); } /* (zoomed: vw / px count ×k) */
 body.light-split .touch-selbar { left: calc(var(--light-l, 50vw) / 2); max-width: calc(var(--light-l, 100vw) - 24px); }
@@ -638,21 +638,31 @@ label.field textarea { min-height: 72px; resize: vertical; }
 .v3d-gear[hidden], .v3d-shade[hidden], .v3d-explode[hidden], .v3d-sep[hidden] { display: none; }
 /* The same for the lightbox's .btn icons (mirror, annotate): .btn's display would beat [hidden]. */
 .btn[hidden] { display: none; }
-/* The lightbox's compare button: the count of files dropped on the picture to compare. */
-.cmp-lbtn { position: relative; }
-/* Viewing several files (lightSet): One / Sequence / Compare, the same switch in the lightbox and compare bars. */
-.vmodes { display: inline-flex; flex: none; background: var(--surface-2); border-radius: 7px; padding: 2px; gap: 1px; }
-.vmodes[hidden] { display: none; }
-.vmodes button { height: 26px; padding: 0 10px; border-radius: 5px; color: var(--muted); font-size: 12px; white-space: nowrap; }
-.vmodes button:hover:not(:disabled) { color: var(--fg); }
-.vmodes button.on { background: var(--surface-3); color: var(--accent); }
-.vmodes button:disabled { opacity: .4; }
-@media (pointer: coarse) { .vmodes button { height: 36px; } }
+/* The viewer's mode menu (paintModes): one drop-down — One file / Sequence / Compare — in the lightbox and compare bars. */
+.vm-anchor { position: relative; flex: none; display: inline-flex; }
+.vm-anchor[hidden] { display: none; }
+.vm-btn { gap: 6px; height: 32px; padding: 0 8px 0 9px; font-size: 12px; white-space: nowrap; }
+.vm-btn svg { flex: none; }
+.vm-btn .vm-n { min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--accent); color: #fff; font-size: 10px; line-height: 16px; font-weight: 600; text-align: center; }
+.vm-btn .vm-car { color: var(--muted); font-size: 10px; }
+.vm-pop { left: auto; right: 0; min-width: 260px; max-width: min(340px, calc(100vw - 24px)); }
+.vm-pop button { height: auto; min-height: 34px; padding: 6px 10px; align-items: flex-start; }
+.vm-pop button svg { flex: none; margin-top: 1px; }
+.vm-pop button.on { color: var(--accent); }
+.vm-pop button:disabled { opacity: .45; cursor: default; }
+.vm-pop button:disabled:hover { background: none; }
+.vm-it { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.vm-it b { font-weight: 600; }
+.vm-it small { font-size: 11px; line-height: 1.35; color: var(--subtle); white-space: normal; }
+.vm-pop button.on .vm-it small { color: var(--subtle); }
+@media (pointer: coarse) { .vm-btn { height: 40px; } .vm-pop button { min-height: 44px; } }
+/* A narrow bar (a phone, the library beside the viewer, a large Interface scale) keeps the button's icon, count and ▾
+   and drops the mode's name, so the bar does not wrap; the menu still names every mode. */
+.light-bar, .cmp-bar { container-type: inline-size; }
+@container (max-width: 620px) { .vm-btn .vm-l { display: none; } }
 .light-bar { flex-wrap: wrap; } .light-bar > .light-hint { flex: 2 1 0; min-width: 0; } /* (a narrow viewer wraps its bar — the switch, ✕ — instead of pushing buttons off screen) */
 /* Compare opened from the lightbox beside the library keeps the library visible: it takes the lightbox's place. */
 body.light-split .cmp { left: var(--light-l, 0px); border-left: 1px solid var(--border); }
-.cmp-lbtn:disabled:active { transform: none; }
-.cmp-lbtn[data-n]::after { content: attr(data-n); position: absolute; top: -4px; right: -4px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--accent); color: #fff; font-size: 10px; line-height: 16px; font-weight: 600; }
 #boardNotesBtn { position: relative; }
 .v3d-help { padding: 6px 8px 2px; font-size: 11px; line-height: 1.55; color: var(--subtle); }
 .v3d-toast { position: absolute; left: 50%; top: calc(var(--bar-h, 47px) + 9px); transform: translateX(-50%); z-index: 12; padding: 6px 14px; border-radius: 999px; font-size: 12px; color: var(--fg); background: rgb(10 10 11 / .75); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); border: 1px solid var(--border); pointer-events: none; opacity: 0; transition: opacity 160ms var(--ease); }
@@ -2398,7 +2408,7 @@ const annot = createAnnotator({
     if (light) showInLight(a); else toggleLight(a);
   },
   onModeChange: () => syncLightHint(),
-  // The compare button in the lightbox's top bar: enabled with 2+ versions or files dropped for comparing.
+  // The mode menu's Compare: usable with 2+ versions or files dropped for comparing.
   onVersions: (id, list) => { if (light && light.id === id){ light.cmpVers = list.length; paintCmpBtn(); } },
   // Library files dropped on the picture while not annotating: the comparison stack (not reference images).
   dropForCompare: (ids) => addToCompareStack(ids),
@@ -2581,6 +2591,7 @@ let cacheGen = 0; // bumped when the owner of the RAM windows changes (compare o
 let compareSwap = 0; // openCompare calls still in flight: their close must not hand the windows back
 function bumpCacheGen(){ return ++cacheGen; }
 async function openCompare(ids, focus, session){
+  closeVmPops();
   // Own the windows before the pause: pause fires timeupdate, which would post this clip's focus and
   // leave the whole budget on it. A post already in flight is aborted and, if the server still runs it,
   // carries the old generation.
@@ -2641,11 +2652,18 @@ function addToCompareStack(ids){
   if (!add.length){ flashV3DToast(ids.length ? "Only images and videos can be compared" : "Nothing to compare"); return; }
   st.push(...add.map((x) => x.id));
   paintCmpBtn();
-  flashV3DToast(`${st.length + 1} files to compare — K or the ⧉ button opens them`);
+  flashV3DToast(`${st.length + 1} files to compare — K or Compare in the mode menu opens them`);
 }
-// Viewing several files — the lightbox's set (lightCompareIds) or the compare's layers — offers One / Sequence /
-// Compare in the bar: the same files, viewed one at a time, played back to back (videos), or side by side.
-const VMODES = [["one", "One", "One file at a time (the viewer)"], ["seq", "Sequence", "Play the videos back to back"], ["cmp", "Compare", "Side by side / stacked (K)"]];
+// The viewer's mode — ONE drop-down button, the same in the lightbox bar and the compare bar: One file / Sequence /
+// Compare over the files in the viewer (the lightbox's set, lightCompareIds, or the compare's layers). It is always
+// there and keeps its place; a mode that can't be used now stays in the menu, greyed, with the reason — the bar does
+// not change shape with the state (the owner: buttons that came and went with the state were frustrating).
+const VM_ICON = {
+  one: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="1.5"/></svg>`,
+  seq: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M3 6l8 6-8 6zM13 6l8 6-8 6z"/></svg>`,
+  cmp: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="11" height="14" rx="1.5"/><path d="M14 8h5.5A1.5 1.5 0 0 1 21 9.5v8a1.5 1.5 0 0 1-1.5 1.5H14"/><path d="M14 3v18" stroke-dasharray="2 2"/></svg>`,
+};
+const VM_NAME = { one: "One file", seq: "Sequence", cmp: "Compare" };
 const playableVid = (x) => x?.kind === "video" && x.status !== "missing";
 // The set as files, in its own order. The lightbox keeps the order it was given (light.vset: the selection /
 // sequence / compare order) while it still holds the file on screen and every file of the stack; else it is
@@ -2661,20 +2679,83 @@ function lightSetAssets(){
   const known = new Map([...(v || []), ...(light.seq?.list || []), light.asset].map((x) => [x.id, x]));
   return ids.map((id) => known.get(id) || assetById(id) || canvasCtl?.assetOf?.(id)).filter(Boolean);
 }
-function paintModes(box, files, mode){
-  if (!box) return;
-  const html = files.length < 2 ? "" : VMODES.map(([m, label, title]) => `<button type="button" data-m="${m}" title="${title}" class="${m === mode ? "on" : ""}" ${m === "seq" && files.filter(playableVid).length < 2 ? "disabled" : ""}>${label}</button>`).join("");
-  box.hidden = !html;
-  if (box._html !== html){ box._html = html; box.innerHTML = html; } // (repainted on every selection change)
-  box._files = files;
-  box.onclick = (e) => {
-    const m = e.target.closest("button[data-m]")?.dataset.m;
-    if (m && m !== mode && !e.target.closest("button").disabled) switchViewMode(m, box._files);
-  };
+// The menu's rows for `files` viewed in `mode`. ctx (the lightbox only): { asset, vers } — the file on screen and how
+// many versions it has, for Compare with a single file (its versions) and the reason when there is nothing to compare.
+function vmodeRows(files, mode, ctx = {}){
+  const n = files.length, vids = files.filter(playableVid).length;
+  const one = { m: "one", ok: true, note: n > 1 ? `The ${n} files one at a time (← / →)` : "The file on its own" };
+  const seq = { m: "seq", ok: vids >= 2, note: vids >= 2 ? `The ${vids} videos back to back`
+    : "Needs 2 or more videos here — select them in the library and press Space, or drop them on the picture" };
+  let cmpRow;
+  if (mode === "cmp" || n >= 2) cmpRow = { m: "cmp", ok: true, note: `The ${n} files side by side or stacked (K)` };
+  else if (ctx.asset && !comparable(ctx.asset)) cmpRow = { m: "cmp", ok: false, note: "Only images and videos can be compared" }; // (before the versions: a PDF / a missing file has versions too)
+  else if ((ctx.vers || 0) >= 2) cmpRow = { m: "cmp", ok: true, vers: true, label: "Compare versions", note: `The ${ctx.vers} versions of this file (K)` };
+  else cmpRow = { m: "cmp", ok: false, note: "Drop files from the library on the picture (Tab shows it), or open a file with versions" };
+  return [one, seq, cmpRow];
 }
+// Paint the mode button + its menu into `box` (the lightbox's #lightModes, the compare's .cmp-modes). Repainted on
+// every selection change, so it only rewrites what changed and an open menu stays open.
+function paintModes(box, files, mode, ctx){
+  if (!box) return;
+  if (!box._vm){
+    box.innerHTML = `<button type="button" class="btn ghost vm-btn" aria-haspopup="menu" aria-expanded="false"></button><div class="top-pop vm-pop" role="menu" hidden></div>`;
+    const btn = box.firstElementChild, pop = box.lastElementChild;
+    const close = () => { pop.hidden = true; btn.setAttribute("aria-expanded", "false"); btn.classList.remove("on"); };
+    box._vm = { btn, pop, close, rows: [] };
+    btn.onclick = (e) => {
+      e.stopPropagation();
+      if (!pop.hidden){ close(); if (e.detail) btn.blur(); return; } // (a mouse / tap close leaves no focused button for Space)
+      pop.hidden = false; btn.setAttribute("aria-expanded", "true"); btn.classList.add("on");
+      // Right-aligned under the button; flipped to its left edge when that would run off the window (a wrapped narrow bar).
+      pop.style.left = pop.style.right = "";
+      if (pop.getBoundingClientRect().left < 8){ pop.style.left = "0"; pop.style.right = "auto"; }
+      pop.querySelector("button.on, button:not(:disabled)")?.focus({ preventScroll: true });
+    };
+    pop.onclick = (e) => {
+      const it = e.target.closest("button[data-m]");
+      if (!it || it.disabled) return;
+      close();
+      const r = box._vm.rows.find((x) => x.m === it.dataset.m);
+      if (!r || r.m === box._vm.mode) return;
+      if (r.vers) compareFromContext({ fromLight: true }); // (this file: its versions, or the comparison its notes were written in)
+      else switchViewMode(r.m, box._files);
+    };
+    registerAutoClose(pop, close, btn);
+  }
+  const vm = box._vm, rows = vmodeRows(files, mode, ctx);
+  box.hidden = false;
+  box._files = files;
+  vm.mode = mode; vm.rows = rows;
+  const n = files.length;
+  const bh = `${VM_ICON[mode]}<span class="vm-l">${VM_NAME[mode]}</span>${n > 1 ? `<span class="vm-n">${n}</span>` : ""}<span class="vm-car" aria-hidden="true">▾</span>`;
+  if (vm.bh !== bh){ vm.bh = bh; vm.btn.innerHTML = bh; }
+  const title = `View mode: ${VM_NAME[mode]}${n > 1 ? ` · ${n} files` : ""} — one file, a sequence or a comparison`;
+  if (vm.btn.title !== title){ vm.btn.title = title; vm.btn.setAttribute("aria-label", title); }
+  const ph = rows.map((r) => `<button type="button" role="menuitemradio" data-m="${r.m}" aria-checked="${r.m === mode}" class="${r.m === mode ? "on" : ""}"${r.ok ? "" : " disabled"}><span class="chk">${r.m === mode ? "✓" : ""}</span>${VM_ICON[r.m]}<span class="vm-it"><b>${esc(r.label || VM_NAME[r.m])}</b><small>${esc(r.note)}</small></span></button>`).join("");
+  if (vm.ph !== ph){
+    const fm = vm.pop.contains(document.activeElement) ? document.activeElement.dataset.m : null;
+    vm.ph = ph; vm.pop.innerHTML = ph;
+    if (fm) (vm.pop.querySelector(`[data-m="${fm}"]:not(:disabled)`) || vm.pop.querySelector("button:not(:disabled)"))?.focus({ preventScroll: true });
+  }
+}
+// Close every open mode menu — when something opens over it (the compare, the palette, a ? list), so the next Esc
+// goes to that, not to a menu left open out of sight.
+function closeVmPops(){ for (const pop of document.querySelectorAll(".vm-pop:not([hidden])")) pop.parentElement._vm?.close(); }
+// An open mode menu closes on a press outside it and on Esc (before Esc closes the viewer).
+document.addEventListener("pointerdown", (e) => {
+  for (const pop of document.querySelectorAll(".vm-pop:not([hidden])")) if (!pop.parentElement.contains(e.target)) pop.parentElement._vm?.close();
+}, true);
+window.addEventListener("keydown", (e) => {
+  if (!hotkey(e, "Escape") || paletteOpen || keyHelpOpen() || annot.helpOpen() || cmpAnnot.helpOpen?.()) return;
+  const pop = document.querySelector(cmp.isOpen() ? ".cmp .vm-pop:not([hidden])" : ".light .vm-pop:not([hidden])");
+  if (!pop){ closeVmPops(); return; } // (one left behind an overlay: closed, and Esc goes on to the overlay)
+  e.preventDefault(); e.stopPropagation();
+  pop.parentElement._vm?.close();
+  pop.parentElement.querySelector(".vm-btn")?.focus({ preventScroll: true });
+}, true);
 function paintLightModes(){
   if (!light) return;
-  paintModes(light.el.querySelector("#lightModes"), lightSetAssets(), light.seq ? "seq" : "one");
+  paintModes(light.el.querySelector("#lightModes"), lightSetAssets(), light.seq ? "seq" : "one", { asset: light.asset, vers: light.cmpVers || 0 });
 }
 // files: the set in its order; focus: the file to show / start on (the compare's selected layer, else the lightbox's).
 function switchViewMode(m, files, focus){
@@ -2709,16 +2790,8 @@ function lightShowSet(a, files){
   if (files?.length > 1){ light.vset = files; light.cmpStack = files.map((x) => x.id).filter((id) => id !== a.id); }
   paintCmpBtn();
 }
-function paintCmpBtn(){
-  paintLightModes();
-  const b = light?.el.querySelector("#cmpBtn");
-  if (!b) return;
-  const a = light.asset, ids = lightCompareIds();
-  b.hidden = !a || !comparable(a);
-  b.disabled = !ids && (light.cmpVers || 0) < 2;
-  b.title = ids ? `Compare these ${ids.length} files (K)` : b.disabled ? "Compare — drop files from the library here (Tab shows it), or open a file with versions" : "Compare versions (K)";
-  if (light.cmpStack?.length) b.dataset.n = String(light.cmpStack.length + 1); else delete b.dataset.n;
-}
+// (the name stays: every place that changes the set calls it) — repaints the lightbox's mode menu.
+function paintCmpBtn(){ paintLightModes(); }
 // The selected files Compare can show (images / videos / PSD), and opening them: in name order, as K does.
 function cmpCandidates(ids){ return ids.map((id) => assetById(id)).filter(comparable); }
 function compareIds(ids){
@@ -2727,9 +2800,10 @@ function compareIds(ids){
   sel.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
   openCompare(sel.map((a) => a.id), sel[0].id);
 }
-async function compareFromContext(){
+// opt.fromLight: the viewer's own mode menu — its file, whatever pane the pointer was last over (a tap moves no pointer).
+async function compareFromContext(opt = {}){
   let ids = null, focus = null;
-  if (light && !libPaneActive()){
+  if (light && (opt.fromLight || !libPaneActive())){
     focus = light.id;
     ids = lightCompareIds();
   } else {
@@ -6944,10 +7018,9 @@ function toggleLight(a){
       <button class="btn ghost" id="libBtn" type="button" style="width:40px;padding:0" title="Library beside the player — drag pictures from it onto the frame as references (Tab)" aria-label="Show the library alongside">◧</button>
       <span class="t"></span>
       <span class="light-hint" id="lightHint"></span>
-      <div class="vmodes" id="lightModes" hidden></div>
+      <div class="vm-anchor" id="lightModes"></div>
       <button class="btn ghost an-btn" id="notesBtn" type="button" style="width:40px;padding:0" title="Notes — read them, click a picture to go there (C)" aria-label="Notes" hidden><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5"/></svg><span class="an-badge" hidden></span></button>
       <button class="btn ghost" id="drawEyeBtn" type="button" style="width:40px;padding:0" aria-label="Show / hide drawings" hidden></button>
-      <button class="btn ghost cmp-lbtn" id="cmpBtn" type="button" style="width:40px;padding:0" title="Compare (K)" aria-label="Compare" disabled hidden><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="3" y="5" width="11" height="14" rx="1.5"/><path d="M14 8h5.5A1.5 1.5 0 0 1 21 9.5v8a1.5 1.5 0 0 1-1.5 1.5H14"/><path d="M14 3v18" stroke-dasharray="2 2"/></svg></button>
       <button class="btn ghost an-btn" id="annoBtn" type="button" style="width:40px;padding:0" title="Draw &amp; write notes — the drawing tools (A · Shift+A in 3D). Right-click or long-press: reset every tool's settings" aria-label="Annotate"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20l1-4.5L16 4.5a2.1 2.1 0 0 1 3 3L8 18.5z"/><path d="M14 20h6"/></svg></button>
       <button class="btn ghost" id="mirBtn" type="button" style="width:40px;padding:0" title="Mirror the view (Shift+M)" aria-label="Mirror" hidden><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18"/><path d="M8 7 3 17h5z"/><path d="M16 7l5 10h-5z"/></svg></button>
       <button class="btn ghost" id="mirVBtn" type="button" style="width:40px;padding:0" title="Flip the view upside down (Shift+V)" aria-label="Flip upside down" hidden><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h18"/><path d="M7 8 17 3v5z"/><path d="M7 16l10 5v-5z"/></svg></button>
@@ -7027,7 +7100,6 @@ function toggleLight(a){
   annot.mount(wrap);
   wrap.querySelector("#annoBtn").onclick = () => { ensureLightInLibrary().then((ok) => { if (ok) annot.toggle(); }); };
   bindAnnoReset(wrap.querySelector("#annoBtn"), [annot, boardAnnot, cmpAnnot]);
-  wrap.querySelector("#cmpBtn").onclick = () => compareFromContext();
   wrap.querySelector("#mirBtn").onclick = () => light?.mirror?.();
   wrap.querySelector("#mirVBtn").onclick = () => light?.mirrorV?.();
   wrap.querySelector("#v3dGear").onclick = () => toggleV3DPanel();
@@ -7096,13 +7168,13 @@ function lightGeneralRows(o){
     [["←", "→"], o.seq ? "Previous / next clip" : "Previous / next file in the library"],
     ...(o.seq ? [] : [[["↑", "↓"], "The file a row up / down in the library grid"]]),
     [["Tab", "◧"], "Library beside the viewer (drag pictures from it onto the frame: references, or a comparison)"],
-    [["K"], "Compare: the set in the viewer, else this file's versions (also the compare button)"],
+    [["K"], "Compare: the set in the viewer, else this file's versions (also Compare in the mode menu)"],
     [[o.d3 ? "Shift+A" : "A"], light?.asset?.ephemeral ? "Add this file to the library and draw notes" : "Draw and write notes — the pencil button (its own ? lists the drawing keys)"],
     [["C"], "Read the notes — the speech-bubble button (click a picture to go there)"],
     [["Shift+H"], "Hide / show the drawings and the guides — the eye button"],
     [["I"], "File info overlay — the round i button"],
     [["◱"], "Mask and corner radius of the frame"],
-    [["One · Sequence · Compare"], "With several files in the viewer: one at a time, back to back, side by side"],
+    [["Mode ▾"], "The viewer's mode, top bar: One file / Sequence (videos back to back) / Compare (side by side) — a greyed item says what it needs"],
     [["Ctrl+K"], "Command palette"],
   ];
 }
@@ -7140,8 +7212,8 @@ function lightHelpGroups(){
     groups.push({ group: vid ? "Picture" : "View", rows: [
       [["Wheel", ZD], "Zoom around the cursor (touch: pinch)"],
       [vid ? [PD] : ["Drag", PD], vid ? "Pan (touch: two fingers)" : "Pan (touch: one or two fingers)"],
-      [["Double-click"], "Fit to the frame / 100 %"],
-      [["F"], "Fit to the frame"],
+      [["Double-click"], "Fit to the frame / 100 % (turned: upright + fit)"],
+      [["F"], "Fit to the frame (turned: upright + fit)"],
       [["1–9"], "Zoom to that multiple of the native size (1 = 100 %)"],
       ...(light.turn ? [[["Shift+R"], "Turn 90°"], [["R (held) + drag"], "Turn to any angle (Shift during the drag: 15° steps; while drawing: R + Alt+drag)"]] : []),
       ...(light.mirror ? [[["Shift+M"], "Mirror — the mirror button"], [["Shift+V"], "Flip upside down — the flip button"]] : []),
@@ -7223,6 +7295,7 @@ function browserHelpGroups(){
 // Opens the list for what is on screen. While annotating, the annotator's own list.
 // force: "library" / "lightbox" from that pane's ? button; the ? key follows the cursor (libPaneActive).
 function openModeHelp(force){
+  closeVmPops();
   const lib = force === "library" || (force !== "lightbox" && libPaneActive());
   const splitFoot = lightSplitOn() ? " With the library beside the viewer, shortcuts follow the pane under the cursor." : "";
   if (!lib && cmp.isOpen()){
@@ -9060,6 +9133,7 @@ function applyThumb(id, hasThumb, animated, v, width, height){
 let paletteOpen = false, paletteSel = 0, paletteItems = [], paletteQTimer = 0, paletteReq = 0;
 
 function openPalette(){
+  closeVmPops();
   paletteOpen = true;
   $("palette").hidden = false;
   const input = $("paletteInput");

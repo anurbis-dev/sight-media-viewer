@@ -196,7 +196,7 @@ L.run(async (cfg, t) => {
   // the lightbox, a picture
   await L.openLight(p, pic);
   await L.waitMedia(p, "image");
-  snap["lightbox.bar.picture"] = await texts(".light .light-bar", [".t", "#lightHint", ".vmodes"]);
+  snap["lightbox.bar.picture"] = await texts(".light .light-bar", [".t", "#lightHint", ".vm-anchor"]);
   await p.keyboard.press("Shift+Slash");
   snap["help.lightbox.picture"] = await help();
   await annotateOn(p);
@@ -209,7 +209,7 @@ L.run(async (cfg, t) => {
   // a video
   await L.openLight(p, V1);
   await L.waitMedia(p, "video");
-  snap["lightbox.bar.video"] = await texts(".light .light-bar", [".t", "#lightHint", ".vmodes"]);
+  snap["lightbox.bar.video"] = await texts(".light .light-bar", [".t", "#lightHint", ".vm-anchor"]);
   snap["video.bar"] = await texts(".light .vbar", ["[data-cur]", "[data-dur]", ".vcaches", ".an-mk", ".vpop", "[data-mem]"]);
   await p.keyboard.press("Shift+Slash");
   snap["help.lightbox.video"] = await help();
@@ -229,7 +229,7 @@ L.run(async (cfg, t) => {
   await p.click(`.card[data-id="${pic2}"]`, { modifiers: ["Control"] });
   await p.keyboard.press("KeyK");
   await p.waitForSelector(".cmp .cmp-bar");
-  snap["compare.bar"] = await texts(".cmp .cmp-bar", [".vmodes"]);
+  snap["compare.bar"] = await texts(".cmp .cmp-bar", [".vm-anchor"]);
   await p.keyboard.press("Shift+Slash");
   snap["help.compare"] = await help();
   await p.keyboard.press("Escape");

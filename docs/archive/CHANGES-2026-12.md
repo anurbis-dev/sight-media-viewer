@@ -2,6 +2,74 @@
 
 Older entries moved out of RECENT.md; newest first. Append-only history.
 
+## 0.157.1 — 2026-12-01 — Short video clips get a library thumbnail
+- **What:** a video shorter than 0.8 s (e.g. a 10-frame shot cached from ShotGrid) had no thumbnail in the library
+  sections (only the tracker view, which draws its own filmstrip from the tracker, showed a picture). It now gets
+  its first frame.
+- **Where:** `app/library.py` `Library._thumb_video`: `-ss 0.8` first (skips a black / slate first frame), then no
+  seek as the fallback; a timeout does not retry.
+- **Notes:** ffmpeg with a seek past the end writes nothing, so `has_thumb` stayed 0. Rows that failed before are
+  not marked as failed for good: after a server restart the visible tiles ask again (`/api/visible`) and render.
+- **Review (fresh agent):** no correctness bug (short clip, empty / partial tmp, 1.0 s clip, timeout, held-open
+  orphan checked). Fixed its nit: a dest that PIL cannot read is now deleted, not left to pass as a thumbnail (the old
+  code kept it). Left: a locked tmp skips both passes; a corrupt file runs ffmpeg twice (both fast). Re-review (same
+  agent) confirmed the fix and found nothing new.
+
+## 0.157.0 — 2026-12-01 — Compare: A / B flip (X); bar buttons and store calls follow the host (Coreline R5)
+- **What:** in Sight, the compare gets an **A / B flip**: in Stack with Swipe off, `X` or the new **A / B** bar button
+  shows the layer under the top one alone (selected); again → the next, round the chips (two versions: A, B, A…).
+  Hidden with Swipe on / in Tile, Row, Column (`X` then toasts). For a host (Coreline): ✎ / ? / guides are hidden without
+  `onAnnotButton` / `showHelp` / with `guides: false` (and their "?" rows dropped); `store.convertForPlayback`,
+  `store.video.focus` / `.cache` / `.scrubUrl` are optional; `host.getSetting` (when given) reads the stored look;
+  `host.assetById` may answer a promise, `host.api` is optional.
+- **Where:** `app/static/compare.js` (`flipOn` / `flip` next to `solo`, `[data-a=flip]` in the bar + `paintBar`, `KeyX` in
+  `onKey`, hook-gated buttons in `open()` and rows in `helpGroups()`, guards in `ensureScrubs` / the playback fallback /
+  `pushFocus` / `pollCaches`, prefs via `getSetting`; CSS `.cmp-bar [hidden] { display: none !important }`),
+  `app/static/labels.js` (`compare.flip[.title]`, `compare.msg.flipStack`, `compare.help.flip`), `MANUAL.md` (Stack
+  options), `docs/ARCHITECTURE.md` (Compare host: hooks, optional store calls). Tests: `tests/r5_compare_host_e2e.cjs`
+  (+ host page `?bare=1`, `?vid=`, `?pref=`; a 4 s clip served by Sight), `tests/r0_ui_snapshot.json` regenerated (only
+  the A / B button and its "?" row are new).
+- **Notes:** flip is `solo()` of the chip after the first visible one, so it selects that layer (the annotator follows)
+  and Ctrl+click on a chip brings every layer back. While annotating, the annotator gets `X` first (delete selection),
+  so the button is the way there. Held `X` flips once (`e.repeat` ignored). Without `scrubUrl` or `convertForPlayback`
+  no scrub copies are made and a drag seeks the files themselves.
+- **Review (fresh agent):** no correctness bug (Sight's bar / rows unchanged, the `!important` hidden rule checked
+  against guides.js / annotate.js / paintModes, every bare-store path guarded, flip edge cases). Its test findings fixed:
+  the getSetting read path was untested (now `?pref=`); the "scrubbed" check passed without a scrub — the drag started
+  on the swipe split (now from ¼ width, time compared before / after); three-layer cycle added. Also fixed: a rejecting
+  async `assetById` now falls back to `api`, held X, the "?" row without `showHelp`. Left: a read-only annotator that
+  does not take X lets it flip (harmless). Re-review (same agent) confirmed every fix and found nothing new (its doc nit
+  on the "?" row fixed). Suite: test_r0_views / test_r0e_labels / test_r5_compare_host pass except R0Export's PDF check (known) and, after
+  merging master's 0.154.0 (tracker view, top bar), R0Look's `library.top` / `board.top` snapshot parts — they fail on
+  master alone too and were left to that change's owner (the compare parts match).
+
+## 0.156.0 — 2026-12-01 — Phone tracker tiles get the review chips; inspector rows; the phone app's brand icon
+- **What:** (a) the phone's tracker page (ShotGrid) shows the same chips as Sight's tracker tiles: **N open** (the
+  record's open notes on the tracker merged with the linked review's) and the loose-drawing dot (the review's drawings
+  in no note). (b) Sight's inspector of a selected tracker record lists *Open notes* / *Drawings not in a note*.
+  (c) ShotGrid `noteKey` checks the site: a local note bound to another site's Note counts as not sent here.
+  (d) The phone app's icons (home screen / install: `mobile/icons/*.png`) are the Sight mark (ring + blue focus dot,
+  `favicon.svg`) instead of the old plain black ring.
+- **Where:** `app/static/trackers-core.js` `openCount(a, remote, notes, host)` / `reviewTally(rows, state)` — the one
+  merge rule for both apps (tracker-source.js `chips` now calls it; `noteKey` gets the host as a third argument);
+  `mobile/js/trackers.js` `paintChips` / `paintChip` (one `openNotes` read per page loaded, the linked review's rows
+  through the new `ctx.reviewRows` in `mobile/js/app.js`), `.sgb-tile .chips` CSS in `mobile/index.html`;
+  `index.html` `trkInspChips` + `renderTrkInsp`, `trkRvRepaint` re-renders the inspector when its chips changed;
+  `tools/make_app_icons.py` `build_phone_icons` (any icons = rounded tile on transparent corners; maskable and
+  apple-touch = square, opaque, the mark in the middle 80%). Tests: `tests/sg_unit.cjs` (openCount / reviewTally /
+  site), `tests/sg_chips_e2e.cjs` (inspector rows), `tests/pwa_sg_browser.cjs` (phone chips).
+- **Notes:** the phone's home screen is rebuilt on every return, so its chips are read afresh then (no reset logic as
+  in Sight). `make_app_icons.py` also rewrites `app/sight.ico` / `.icns`; they come out byte-different though the same
+  picture — they were put back as they were (re-encoding churn only). Unrelated failures on Windows in
+  `test_pwa` (console encoding of non-ASCII test strings: test_bundle / test_model_tools / test_round_trip;
+  test_model3d's overlay counts) — none touch the tracker page.
+- **Review (fresh agent):** no medium / high bugs. Found: the inspector rebuilt on every stroke (now its chip rows are a
+  `dl.trk-chips` patched in place); the phone counting only the first review linked to a record (`linkedReviews`, all
+  of them merged); the phone's local half waiting for the tracker (painted first now); an unused `my` argument; an
+  uncaught `paintChips` rejection; the inspector never asking for unread chips (`renderTrkInsp` → `trkRvQueue`); a test
+  gap (the inspector following a rescan while selected). All fixed; the same reviewer confirmed each fix. Left: a note
+  bound to another Version on the same site counts as not sent (as in 0.155.0, the documented rule).
+
 ## 0.155.0 — 2026-12-01 — Tracker tiles: review chips synced with the tracker
 - **What:** a tracker record's tile (ShotGrid / Coreline Version) shows the library tile's chips: **N open** and the red
   loose-drawing dot. Open = the record's open notes *on the tracker* + the linked local copy's open notes not on the

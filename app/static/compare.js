@@ -160,7 +160,7 @@ export function createCompare(host){
         <div class="cmp-seg" data-g="blend"><button type="button" data-v="over" title="${ea("compare.blend.over.title")}">${ea("compare.blend.over")}</button><button type="button" data-v="difference" title="${ea("compare.blend.difference.title")}">${ea("compare.blend.difference")}</button></div>
         <span class="cmp-hint"></span>
         <button class="btn ghost cmp-helpb" data-a="help" type="button" style="width:40px;padding:0" title="${ea("compare.helpBtn.title")}" aria-label="${ea("compare.helpBtn.aria")}">?</button>
-        <div class="vmodes cmp-modes" hidden></div>
+        <div class="vm-anchor cmp-modes" hidden></div>
         <button class="btn ghost an-btn cmp-notesb" type="button" style="width:40px;padding:0" title="${ea("compare.notes.title")}" aria-label="${ea("compare.notes.aria")}" hidden><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5"/></svg><span class="an-badge" hidden></span></button>
         <button class="btn ghost cmp-eyeb" type="button" style="width:40px;padding:0" aria-label="${ea("compare.eye.aria")}" hidden></button>
         <button class="btn ghost cmp-lbtn on" data-a="close" type="button" style="width:40px;padding:0" title="${ea("compare.leave.title")}" aria-label="${ea("compare.leave.aria")}" aria-pressed="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="3" y="5" width="11" height="14" rx="1.5"/><path d="M14 8h5.5A1.5 1.5 0 0 1 21 9.5v8a1.5 1.5 0 0 1-1.5 1.5H14"/><path d="M14 3v18" stroke-dasharray="2 2"/></svg></button>
@@ -196,6 +196,9 @@ export function createCompare(host){
     el.querySelector(".cmp-annb").hidden = !host.onAnnotButton;
     el.querySelector(".cmp-helpb").hidden = !host.showHelp;
     el.querySelector(".gd-anchor").hidden = host.guides === false;
+    // A host with the mode menu (paintModes: One file / Sequence / Compare) leaves the comparison from there; the ⧉ button
+    // is only for a host without one.
+    el.querySelector(".cmp-lbtn").hidden = !!host.paintModes;
     mount.appendChild(el);
     window.sightTrackBarH?.(el, el.querySelector(".cmp-bar")); // (--bar-h: the annotate toolbar sits under the zoomed bar)
     C = {
@@ -520,7 +523,7 @@ export function createCompare(host){
     st.className = "cmp-stage lay-" + P.layout + curs.map((c) => " " + c).join(""); // (cursors.js keeps its classes)
     setCursor(st, "base", vids().length ? null : "grab"); // pictures only: a left drag pans
     C.el.querySelector(".cmp-hint").textContent = host.showHelp ? T("compare.hint") : ""; // (it points at "?": no hook, no button, no hint; the span stays as the bar's spacer)
-    host.paintModes?.(C.el.querySelector(".cmp-modes"), C.layers.map((l) => l.a)); // (One / Sequence / Compare)
+    host.paintModes?.(C.el.querySelector(".cmp-modes"), C.layers.map((l) => l.a)); // (the mode menu: One file / Sequence / Compare)
     setCursor(st, "hover", null); // (the splits are rebuilt: the next pointer move finds one again)
     const name = (l) => `<i style="background:${l.color}"></i>${esc(l.a.name)}`;
     if (stacked()){
@@ -1635,6 +1638,7 @@ export function createCompare(host){
   function bindUi(){
     const el = C.el;
     el.querySelector(".cmp-bar").addEventListener("click", (e) => {
+      if (!C) return; // (the host's mode menu in the bar may have closed the comparison on this very click)
       if (C.scrub){ C.dropScrubListeners?.(); scrubEnd(); }
       const b = e.target.closest("button");
       if (!b) return;
@@ -2233,6 +2237,7 @@ export function createCompare(host){
         ...(host.showHelp ? [[["?"], h("toggle")]] : []),
         ...(host.onAnnotButton ? [[["A"], h("annotate")], [["C"], h("notes")], [["Shift+H"], h("eye")]] : []),
         [["Esc", "K"], h("close")],
+        ...(host.paintModes ? [[[k("mode")], h("mode")]] : []),
         [["Ctrl+K"], h("palette")],
       ] },
     ];

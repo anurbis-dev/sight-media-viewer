@@ -46,7 +46,8 @@
 - **Details preview** — the details panel shows only the file's thumbnail plus its info, for every
   type. Playback, waveforms, font/text previews and the 3D viewer are in the lightbox (Space /
   double-click).
-- **Fit and find** — in the lightbox `F` fits the picture / video to the frame (as a double-click does); over the
+- **Fit and find** — in the lightbox `F` fits the picture / video to the frame (as a double-click does); on a turned
+  picture / video `F` or a double-click first takes the turn off (mirrors stay) and fits it; over the
   thumbnail grid `F` scrolls it to the selected files. The cursor shows what a held R / Alt / Shift does on a picture or video (turn, scrub).
 - **Guides** — in the lightbox or version compare of a picture, a PSD or a video, the guides button in the top bar opens **Grid** or
   **Perspective** with 1, 2 or 3 vanishing points (the count beside it; choose an item again, or **Off**, to hide it). **Grid** puts rulers just
@@ -311,7 +312,7 @@
   - **Versions** — files in the same folder whose names differ only in a version token
     (`shot_v001`, `shot_v002`, `shot.v3`, `shot_rev4`, `shot_r5`; a name without one counts as the
     first) are versions of each other. The panel shows *Version 2 of 3* with ‹ › to step through them;
-    the compare button in the viewer's top bar (or `K`) compares them. When the previous version still has open notes, *Copy here* brings them over
+    *Compare versions* in the viewer's mode menu (or `K`) compares them. When the previous version still has open notes, *Copy here* brings them over
     with their drawings (scaled if the size changed; the note says where it came from).
   - **Video** — drawings belong to the frame they were made on. A note has a marker on each frame
     its drawings (or a text of one of its pictures) are on — not on the frame where it was typed; a
@@ -448,7 +449,10 @@
   drawings burned in, attached pictures — and their replies. Later edits travel on the next sync (the later edit
   wins). Deleting a note does not delete it on the other side. The phone app has the same: the + of Sources → *Add Tracker* → ShotGrid
   (later *ShotGrid settings…*) and *Export and more → ShotGrid…*; if the site does not answer the phone app, put a proxy's address in
-  the connection (`tools/sg-proxy-worker.js`, a Cloudflare Worker). Details: `docs/SHOTGRID.md`.
+  the connection (`tools/sg-proxy-worker.js`, a Cloudflare Worker). In Sight (not yet the phone app), when a linked file opens its tracker's notes are read: a
+  file with no notes of its own is synced at once; otherwise, while the notes here and there differ (a note on one side
+  only, or resolved on one side and open on the other), its **SG ▾** (or **CL ▾**) button turns amber — open it and
+  *Sync now*. While a sync runs, the review panel is shut under a *Syncing…* cover. Details: `docs/SHOTGRID.md`.
 - **Coreline** — review a Coreline Version's media in Sight and sync its notes both ways. Connect it once in
   the + of Sources → *Add Tracker* → Coreline: the server's address and an API key (made in Coreline under
   your account → API keys; Sight's server keeps it and never shows it again, and Sight acts with that user's
@@ -747,14 +751,15 @@
   `.srev` goes back to Sight with every view in place. PDF / web page: each view as a picture, "View N".
 - **Compare versions** — `K`: in the grid with two or more images / videos selected, compares
   those; with one selected or under the cursor (or in the lightbox), compares the versions of that
-  file (see *Versions* above). Also the palette and the compare button in the viewer's top bar. With two or
+  file (see *Versions* above). Also the palette and *Compare* in the viewer's mode menu. With two or
   more images / videos selected, *Compare* appears in the top bar next to *▶▶ Sequence* (and in the touch
   selection bar), and the right-click menu has *Compare (N)* beside *Play in sequence*.
   - **Any files from the viewer**: with the library beside the viewer (`Tab`), drag images / videos from the
-    grid onto the picture — they join a comparison with the open file (the compare button shows how many
-    files; it is greyed out while there is nothing to compare). The button or `K` opens it. Moving the viewer
+    grid onto the picture — they join a comparison with the open file (the mode button shows how many
+    files; *Compare* in its menu is greyed out, with the reason, while there is nothing to compare). *Compare*
+    in the menu or `K` opens it. Moving the viewer
     to a file outside that set starts a new one. On a touch screen:
-    select the files in the library beside the viewer (long-press a tile) and tap the compare button. A picture
+    select the files in the library beside the viewer (long-press a tile), tap the mode button and *Compare*. A picture
     dropped while annotating is still added as a reference image instead; a drop no longer turns annotating on.
   - Layouts (`1`–`4`): **Stack** — all layers in one view, on top of each other. **Tile**, **Row** (horizontal
     strip), **Column** (vertical strip) — one cell per layer.
@@ -808,7 +813,7 @@
     the cache fills, from the playhead, and a gap stays a gap). 🔈 picks whose sound plays.
   - The right end of the top bar is the viewer's: the notes button (`C`, reads the selected layer's notes),
     the eye (`Shift+H`, drawings stay on show while watching, on every file in the stack that has them on
-    this frame; Swipe cuts them with that layer's video), the compare button (closes the comparison),
+    this frame; Swipe cuts them with that layer's video), the mode menu (*One file* / *Sequence* leave the comparison),
     annotate, mirror / flip of the selected layer, guides and ✕.
   - **Annotate** (✎ in the top bar, or `A`): the notes panel and drawing tools of the viewer, on the
     **selected layer** — notes and drawings go to that file, at its own frame (a video layer's local
@@ -821,12 +826,15 @@
     markers) win over the compare's; leave annotating (`A` / Esc) to shift layers by key. The screenshot (`S` / the camera, or an area with `Shift+S`) is the comparison as shown — every
     layer in its split, stack or tile, Difference, the split lines and names — with the drawings on top. Adding the note stores that same picture (not only the file the note belongs to).
   - Wheel zooms around the cursor (`Shift` slower), double-click (double-tap) or `F` fits (there is no Fit button), `0` shows the first visible layer at 100 %. `Esc` / `K` closes.
-- **Viewing several files: One / Sequence / Compare** — when the viewer holds more than one file (`Space` over
-  one of 2+ selected images / videos, files dropped onto the picture from the library beside it, a sequence, or a
-  comparison), its top bar shows **One · Sequence · Compare**: the same files one at a time (the viewer, `←` / `→`
-  as usual), played back to back (*Sequence*, videos only; greyed out with fewer than two), or side by side
-  (*Compare*, also `K`). The compare's top bar has the same switch, so you go back and forth without losing the
-  set; ⤢ on a compare chip also keeps it. Beside the library (`Tab`) the comparison opens in the viewer's place
+- **The viewer's mode: One file / Sequence / Compare** — one drop-down button in the viewer's top bar (and in the
+  same place in the compare's bar) shows the current mode, with the number of files when there are several
+  (`Space` over one of 2+ selected images / videos, files dropped onto the picture from the library beside it, a
+  sequence, or a comparison). Its menu: *One file* — the files one at a time (the viewer, `←` / `→` as usual);
+  *Sequence* — the videos played back to back; *Compare* — side by side or stacked (also `K`; with a single file,
+  *Compare versions*). The button is always there; a mode that can't be used right now stays in the menu, greyed,
+  with what it needs (two videos, files to compare). Switching keeps the set, so you go back and forth without
+  losing it; ⤢ on a compare chip also keeps it. On a narrow bar the button shows only the mode's icon. `Esc` closes
+  the open menu. Beside the library (`Tab`) the comparison opens in the viewer's place
   and the library stays visible. Mouse, keyboard or touch alike.
 - **Play in sequence** — select two or more videos (Ctrl-click them in the order you want: that order
   is kept; a Shift-range or a marquee adds them in grid order) and press Space over one of them, or

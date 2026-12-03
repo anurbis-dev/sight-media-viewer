@@ -14,6 +14,77 @@ Entry format (heading must be exactly `## <version> — <YYYY-MM-DD> — <title>
 
 Add new entries directly below this line.
 
+## 0.170.0 — 2026-12-03 — Notes panel vs the tracker: sync on opening, amber when out of sync; timeline marks on their frames
+- **What:** a file linked to a tracker reads the tracker's notes when it opens. If it has no notes here and the tracker
+  has some, it syncs at once. Otherwise, while the two differ (a note on one side only, or open on one and done on the
+  other), its link button (SG ▾ / CL ▾) turns amber (its title says why) and Sync in the popover is marked. While a sync
+  runs, the panel below the header is shut (inert, dimmed) under a spinner and "Syncing…"; close stays live. Video
+  timeline marks now sit where the paused playhead stands on their frame (a quarter into it), not at the frame's start:
+  on a 10-frame clip the dot looked a frame off. Pending screenshots in the composer are 46 px squares (cover).
+- **Where:** `app/static/annotate.js` (module-level `TRK_SYNCING` / `TRK_AUTO`; `TRKCHK`, `trkCheck`, `trkStale`,
+  `paintTrkStale`, `paintSyncing`, `syncingHere`, `trkState.busyAid`, `S.loadFailed`; hooks in `load`, `setLock`,
+  `syncPanel`, `paintLock`, `renderPanel`, `paintBoardPanel`, `trkPaint`, `trkSync`, the `sight-trackers` event;
+  `renderMarks` uses `landAt`; `.an-syncov` / `.an-spin` / `.stale` / `.an-pshot` CSS), `labels.js` (`trk.stale`), new
+  `tests/test_sg_stale_ui.py` + `sg_stale_e2e.cjs` (fake ShotGrid, desktop + touch), `cl_view_e2e.cjs` (the empty
+  Coreline copy now syncs on opening), `r0_lightbox_e2e.cjs` (playhead on its mark), MANUAL, ARCHITECTURE.
+- **Notes:** the remote read is `adapter.openNotes` + `noteKey`, the same as the tiles' openCount. Local tombstones are
+  not "missing" (the sync keeps them deleted). Coreline's foreign copies (noteKey false) carry no source key, so they
+  only cover as many missing tracker notes as there are copies, deleted copies included. There is no auto-sync while the
+  file is locked (`openTrkItem`'s check / replace of a tracker copy, a record gone from the tracker): `setLock` checks
+  again when the lock goes. There is also none after a failed load, during an export, or when another annotator (compare)
+  is already syncing that file. It happens once per file and tracker in a session (no loop through `load()`). The read
+  waits 300 ms, so flipping through files reads only the one you stop on. The cover follows the file being synced, not
+  the annotator. Note-card previews were already square with cover-crop (checked at 1800×200 / 200×1800); only the
+  composer's pending screenshots were not. Not done: the phone app / HTML page (no indicator there), the sequence and
+  compare bars' marks (still at the frame start). `test_r0_annotate.test_geometry_golden` (0.01 px drift) and
+  `test_coreline.ConfigTest.test_store` (POSIX 0o600 on Windows) fail on HEAD too; they are unrelated.
+  Review (fresh agent) found: foreign Coreline copies amber forever; auto-sync ignoring the lock; the cover shutting
+  another file's panel; two annotators syncing one file; a sync clearing another file's amber; a blocked auto-sync
+  never retried; a busy export using up the one attempt; auto-sync after a failed load; reads on every flip; a panel
+  rebuilt mid-sync with no cover. Then, in round two: a local `host` shadowing the host object (the export guard was
+  dead), and deleted foreign copies. All are fixed, and the same reviewer confirmed each fix.
+
+## 0.168.0 — 2026-12-03 — One mode drop-down in the viewer and compare
+- **What:** the viewer's mode is now ONE drop-down button (icon + mode name + file count + ▾) with *One file /
+  Sequence / Compare*, always in the same place in the lightbox bar and in the compare bar. It replaces the
+  "One · Sequence · Compare" segment (shown only with 2+ files), the lightbox's ⧉ compare button (hidden / grey /
+  counting by state) and the compare's ⧉ "close the comparison" button. A mode that can't be used stays in the menu,
+  greyed, with what it needs; with one file Compare becomes *Compare versions*. Owner: controls that came and went
+  with the state were frustrating.
+- **Where:** `app/static/index.html` (`VM_ICON`, `vmodeRows`, `paintModes`, `closeVmPops`, Esc / outside-press
+  capture listeners, `paintLightModes`; `paintCmpBtn` now only repaints the menu; `#cmpBtn` removed;
+  `compareFromContext(opt)` with `fromLight`; `.vm-*` CSS, container query on `.light-bar` / `.cmp-bar`; help rows),
+  `app/static/compare.js` (`.cmp-modes` is `.vm-anchor`; `.cmp-lbtn` hidden when the host has `paintModes`; bar
+  click listener returns when `C` is null; help row `mode`), `labels.js`, tests `r0_compare_e2e.cjs` (the menu:
+  greyed rows, Esc, count, compare ↔ one ↔ sequence, touch), `r0_ui_e2e.cjs` + `r0_ui_snapshot.json`, MANUAL,
+  ARCHITECTURE.
+- **Notes:** K and the library's *▶▶ Sequence* / *Compare* buttons are unchanged (those act on the library
+  selection, not the viewer's mode). The Coreline compare host has no `paintModes` and keeps its ⧉ button. Under
+  620 px of bar width the button drops its label (icon + count + ▾) so the bar does not wrap — the 1.75× scale
+  test needs that. The snapshot was regenerated; it also picks up the review panel's existing "Syncing…" text
+  (the snapshot had been stale). 3D / audio / documents still show the button: Sequence / Compare greyed with the
+  reason (kept for a stable bar).
+  Review (fresh agent): no serious bugs. Fixed what it found: a menu left open behind the compare / palette / ?
+  list ate the next Esc (now closed when those open, and Esc only handles the top bar's menu), *Compare versions*
+  offered for a PDF / missing file with versions, a repaint dropping keyboard focus from the open menu, the menu
+  running off the left edge on a wrapped narrow bar, *Compare versions* on a touch tap with the library beside
+  the viewer comparing the library's file. The same reviewer confirmed all five; its last note (annotator's own
+  ? list) was fixed as well.
+
+## 0.169.0 — 2026-12-02 — F / double-click take the turn off
+- **What:** in the lightbox, on a turned picture or video (Shift+R or an R-drag), `F` and a double-click
+  set the turn back to 0° (mirror / flip stay) and fit; the ? help says so. Unturned, they behave as before (F fits, double-click
+  toggles fit ⇄ 100 %).
+- **Where:** `app/static/viewers/view2d.js` (`unturnFit`, used by `lt.fit` and the `dblclick` handler),
+  `tests/r0_lightbox_e2e.cjs` (F and double-click on a turned picture), the help rows in `index.html`, MANUAL.
+- **Notes:** the returned `viewer.fit` (used by other callers) still only fits — only the user's F / double-click
+  unturn. Compare shows the stored turn but only edits mirrors; its F / double-click do not unturn. Version 0.168.0 was taken by a parallel session.
+  Touch: a phone cannot turn the view (Shift+R / R-drag need a keyboard), so there is nothing to reset there; a
+  double-tap is not promised (`touch-action: none` on `.view` may swallow the browser's dblclick).
+  Review (fresh agent): no correctness bugs. Fixed its notes: the ? help still said plain "Fit", MANUAL promised a
+  double-tap. Left as is: R held + double-click now unturns (was fit ⇄ 100 %); F during an R-drag is overwritten
+  by the drag. The same reviewer confirmed the fixes.
+
 ## 0.167.0 — 2026-12-02 — Notes on audio files
 - **What:** an audio file in the lightbox gets the notes panel (speech-bubble button / `C`) with its composer: a
   note is pinned to the player's time, shows as a numbered mark above the waveform (state colours), and a click /
@@ -281,71 +352,3 @@ Add new entries directly below this line.
 - **Review (fresh agent):** no bug in the button routing, board menu / cancel, capture ordering or pitch. Fixed its
   findings: compare's "?" and the annotator's board help still named the fixed buttons; the light drag tilted on
   vertical wobble (now axis-locked). Re-review (same agent) confirmed every fix and found nothing new.
-
-## 0.157.1 — 2026-12-01 — Short video clips get a library thumbnail
-- **What:** a video shorter than 0.8 s (e.g. a 10-frame shot cached from ShotGrid) had no thumbnail in the library
-  sections (only the tracker view, which draws its own filmstrip from the tracker, showed a picture). It now gets
-  its first frame.
-- **Where:** `app/library.py` `Library._thumb_video`: `-ss 0.8` first (skips a black / slate first frame), then no
-  seek as the fallback; a timeout does not retry.
-- **Notes:** ffmpeg with a seek past the end writes nothing, so `has_thumb` stayed 0. Rows that failed before are
-  not marked as failed for good: after a server restart the visible tiles ask again (`/api/visible`) and render.
-- **Review (fresh agent):** no correctness bug (short clip, empty / partial tmp, 1.0 s clip, timeout, held-open
-  orphan checked). Fixed its nit: a dest that PIL cannot read is now deleted, not left to pass as a thumbnail (the old
-  code kept it). Left: a locked tmp skips both passes; a corrupt file runs ffmpeg twice (both fast). Re-review (same
-  agent) confirmed the fix and found nothing new.
-
-## 0.157.0 — 2026-12-01 — Compare: A / B flip (X); bar buttons and store calls follow the host (Coreline R5)
-- **What:** in Sight, the compare gets an **A / B flip**: in Stack with Swipe off, `X` or the new **A / B** bar button
-  shows the layer under the top one alone (selected); again → the next, round the chips (two versions: A, B, A…).
-  Hidden with Swipe on / in Tile, Row, Column (`X` then toasts). For a host (Coreline): ✎ / ? / guides are hidden without
-  `onAnnotButton` / `showHelp` / with `guides: false` (and their "?" rows dropped); `store.convertForPlayback`,
-  `store.video.focus` / `.cache` / `.scrubUrl` are optional; `host.getSetting` (when given) reads the stored look;
-  `host.assetById` may answer a promise, `host.api` is optional.
-- **Where:** `app/static/compare.js` (`flipOn` / `flip` next to `solo`, `[data-a=flip]` in the bar + `paintBar`, `KeyX` in
-  `onKey`, hook-gated buttons in `open()` and rows in `helpGroups()`, guards in `ensureScrubs` / the playback fallback /
-  `pushFocus` / `pollCaches`, prefs via `getSetting`; CSS `.cmp-bar [hidden] { display: none !important }`),
-  `app/static/labels.js` (`compare.flip[.title]`, `compare.msg.flipStack`, `compare.help.flip`), `MANUAL.md` (Stack
-  options), `docs/ARCHITECTURE.md` (Compare host: hooks, optional store calls). Tests: `tests/r5_compare_host_e2e.cjs`
-  (+ host page `?bare=1`, `?vid=`, `?pref=`; a 4 s clip served by Sight), `tests/r0_ui_snapshot.json` regenerated (only
-  the A / B button and its "?" row are new).
-- **Notes:** flip is `solo()` of the chip after the first visible one, so it selects that layer (the annotator follows)
-  and Ctrl+click on a chip brings every layer back. While annotating, the annotator gets `X` first (delete selection),
-  so the button is the way there. Held `X` flips once (`e.repeat` ignored). Without `scrubUrl` or `convertForPlayback`
-  no scrub copies are made and a drag seeks the files themselves.
-- **Review (fresh agent):** no correctness bug (Sight's bar / rows unchanged, the `!important` hidden rule checked
-  against guides.js / annotate.js / paintModes, every bare-store path guarded, flip edge cases). Its test findings fixed:
-  the getSetting read path was untested (now `?pref=`); the "scrubbed" check passed without a scrub — the drag started
-  on the swipe split (now from ¼ width, time compared before / after); three-layer cycle added. Also fixed: a rejecting
-  async `assetById` now falls back to `api`, held X, the "?" row without `showHelp`. Left: a read-only annotator that
-  does not take X lets it flip (harmless). Re-review (same agent) confirmed every fix and found nothing new (its doc nit
-  on the "?" row fixed). Suite: test_r0_views / test_r0e_labels / test_r5_compare_host pass except R0Export's PDF check (known) and, after
-  merging master's 0.154.0 (tracker view, top bar), R0Look's `library.top` / `board.top` snapshot parts — they fail on
-  master alone too and were left to that change's owner (the compare parts match).
-
-## 0.156.0 — 2026-12-01 — Phone tracker tiles get the review chips; inspector rows; the phone app's brand icon
-- **What:** (a) the phone's tracker page (ShotGrid) shows the same chips as Sight's tracker tiles: **N open** (the
-  record's open notes on the tracker merged with the linked review's) and the loose-drawing dot (the review's drawings
-  in no note). (b) Sight's inspector of a selected tracker record lists *Open notes* / *Drawings not in a note*.
-  (c) ShotGrid `noteKey` checks the site: a local note bound to another site's Note counts as not sent here.
-  (d) The phone app's icons (home screen / install: `mobile/icons/*.png`) are the Sight mark (ring + blue focus dot,
-  `favicon.svg`) instead of the old plain black ring.
-- **Where:** `app/static/trackers-core.js` `openCount(a, remote, notes, host)` / `reviewTally(rows, state)` — the one
-  merge rule for both apps (tracker-source.js `chips` now calls it; `noteKey` gets the host as a third argument);
-  `mobile/js/trackers.js` `paintChips` / `paintChip` (one `openNotes` read per page loaded, the linked review's rows
-  through the new `ctx.reviewRows` in `mobile/js/app.js`), `.sgb-tile .chips` CSS in `mobile/index.html`;
-  `index.html` `trkInspChips` + `renderTrkInsp`, `trkRvRepaint` re-renders the inspector when its chips changed;
-  `tools/make_app_icons.py` `build_phone_icons` (any icons = rounded tile on transparent corners; maskable and
-  apple-touch = square, opaque, the mark in the middle 80%). Tests: `tests/sg_unit.cjs` (openCount / reviewTally /
-  site), `tests/sg_chips_e2e.cjs` (inspector rows), `tests/pwa_sg_browser.cjs` (phone chips).
-- **Notes:** the phone's home screen is rebuilt on every return, so its chips are read afresh then (no reset logic as
-  in Sight). `make_app_icons.py` also rewrites `app/sight.ico` / `.icns`; they come out byte-different though the same
-  picture — they were put back as they were (re-encoding churn only). Unrelated failures on Windows in
-  `test_pwa` (console encoding of non-ASCII test strings: test_bundle / test_model_tools / test_round_trip;
-  test_model3d's overlay counts) — none touch the tracker page.
-- **Review (fresh agent):** no medium / high bugs. Found: the inspector rebuilt on every stroke (now its chip rows are a
-  `dl.trk-chips` patched in place); the phone counting only the first review linked to a record (`linkedReviews`, all
-  of them merged); the phone's local half waiting for the tracker (painted first now); an unused `my` argument; an
-  uncaught `paintChips` rejection; the inspector never asking for unread chips (`renderTrkInsp` → `trkRvQueue`); a test
-  gap (the inspector following a rescan while selected). All fixed; the same reviewer confirmed each fix. Left: a note
-  bound to another Version on the same site counts as not sent (as in 0.155.0, the documented rule).

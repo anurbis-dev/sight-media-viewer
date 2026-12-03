@@ -169,7 +169,22 @@ L.run(async (cfg, t) => {
   if ((await L.lightTitle(p)) !== "c_c.png"){ await p.keyboard.press("Escape"); await L.lightGone(p); await L.openLight(p, C3); }
   await L.waitMedia(p, "image");
   t.eq("the lightbox shows c_c.png", await L.lightTitle(p), "c_c.png");
-  t.ok("…its ⧉ button is there but has nothing to compare yet", await p.$eval("#cmpBtn", (b) => !b.hidden && (b.disabled || !b.dataset.n)));
+  // The mode menu (one drop-down: One file / Sequence / Compare) is always in the bar; what can't be used is greyed.
+  const vm = (scope = ".light #lightModes") => p.evaluate((sc) => {
+    const box = document.querySelector(sc);
+    if (!box) return null;
+    const b = box.querySelector(".vm-btn"), pop = box.querySelector(".vm-pop");
+    return { shown: !box.hidden && !!b && b.getClientRects().length > 0, label: b?.querySelector(".vm-l")?.textContent, n: b?.querySelector(".vm-n")?.textContent || null,
+      open: !!pop && !pop.hidden, items: [...(pop?.querySelectorAll("button[data-m]") || [])].map((x) => ({ m: x.dataset.m, on: x.classList.contains("on"), ok: !x.disabled, note: x.querySelector("small")?.textContent })) };
+  }, scope);
+  const pickMode = async (m, scope = ".light #lightModes") => { await p.click(`${scope} .vm-btn`); await p.click(`${scope} .vm-pop [data-m="${m}"]`); };
+  let v = await vm();
+  t.ok("the mode menu is in the bar: One file, nothing to compare yet", v?.shown && v.label === "One file" && !v.n, v);
+  await p.click(".light #lightModes .vm-btn");
+  v = await vm();
+  t.ok("…it opens: One file on, Sequence / Compare greyed with a reason", v.open && v.items.map((x) => x.m).join() === "one,seq,cmp" && v.items[0].on && !v.items[1].ok && !v.items[2].ok && /library/.test(v.items[2].note), v);
+  await p.keyboard.press("Escape");
+  t.ok("…Esc closes the menu, not the viewer", !(await vm()).open && await p.isVisible(".light.on"));
   await p.keyboard.press("Tab");
   const libShown = (aid) => p.evaluate((sel) => { const c = document.querySelector(sel); if (!c) return false; c.scrollIntoView({ block: "nearest" }); const r = c.getBoundingClientRect(); return r.width > 0 && !!document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest(sel); }, `.card[data-id="${aid}"]`);
   t.ok("Tab: the library beside the lightbox", await until(() => libShown(B)));
@@ -183,11 +198,21 @@ L.run(async (cfg, t) => {
   m = await mb();
   await p.mouse.move(m.left + m.width / 2 + 2, m.top + m.height / 2, { steps: 2 });
   await p.mouse.up();
-  t.eq("a card dropped on the picture joins the set (the ⧉ button counts 2)", await until(() => p.$eval("#cmpBtn", (b) => b.dataset.n || null)), "2");
+  t.eq("a card dropped on the picture joins the set (the mode button counts 2)", await until(async () => (await vm()).n), "2");
   t.eq("…no drawing is made of it", (await rowsOf(C3)).length, 0);
-  await p.click("#cmpBtn");
-  t.ok("the ⧉ button opens the comparison", await until(() => cmpOpen()));
+  await p.click(".light #lightModes .vm-btn");
+  v = await vm();
+  t.ok("…Compare is usable now; Sequence still greyed (pictures)", v.items[2].ok && !v.items[1].ok, v);
+  await p.click('.light #lightModes .vm-pop [data-m="cmp"]');
+  t.ok("the menu's Compare opens the comparison", await until(() => cmpOpen()));
   t.eq("…of the open file and the dropped one", (await chips()).map((c) => c.id).sort(), [B, C3].sort());
+  v = await vm(".cmp .cmp-modes");
+  t.ok("…the compare bar has the same menu, on Compare (no separate ⧉ button)", v?.shown && v.label === "Compare" && v.n === "2"
+    && await p.$eval(".cmp .cmp-lbtn", (b) => b.hidden), v);
+  await pickMode("one", ".cmp .cmp-modes");
+  t.ok("…One file there goes back to the viewer, the set kept", await until(async () => !(await cmpOpen()) && (await vm()).label === "One file" && (await vm()).n === "2"));
+  await pickMode("cmp");
+  t.ok("…and Compare again", await until(() => cmpOpen()));
   await p.keyboard.press("Escape");
   await until(async () => !(await cmpOpen()));
   await p.keyboard.press("Escape"); await p.keyboard.press("Escape");
@@ -209,6 +234,14 @@ L.run(async (cfg, t) => {
   let s = await seq();
   t.eq("the sequence bar: a segment per clip", s.segs, ["v_1.mp4", "v_2.mp4"]);
   t.eq("…the title names the clip", s.title, "Clip 1/2 · v_1.mp4");
+  v = await vm();
+  t.ok("…the mode menu says Sequence, 2 files; all three modes usable", v.label === "Sequence" && v.n === "2" && v.items.every((x) => x.ok), v);
+  await pickMode("one");
+  t.ok("…One file ends the sequence (the bar goes), the set stays", await until(async () => await p.$eval(".light .seqbar", (b) => b.hidden) && (await vm()).label === "One file" && (await vm()).n === "2"));
+  await pickMode("seq");
+  t.ok("…Sequence plays them again", await until(async () => !(await p.$eval(".light .seqbar", (b) => b.hidden)) && (await vm()).label === "Sequence"));
+  await p.keyboard.press("Home");
+  await until(async () => /^Clip 1\/2/.test((await seq()).title));
   await p.mouse.move(700, 300);
   await p.keyboard.press("ArrowRight");
   t.ok("→: the next clip", await until(async () => /^Clip 2\/2 · v_2\.mp4$/.test((await seq()).title)), (await seq()).title);
@@ -256,5 +289,12 @@ L.run(async (cfg, t) => {
   t.ok("touch: the sequence opens", !!(await p.waitForSelector(".light.on .seqbar:not([hidden])", { timeout: 10000 }).catch(() => null)));
   await p.tap('.light .seqbar [data-seq="next"]');
   t.ok("touch: ⏭ by tap", await until(async () => /^Clip 2\/2/.test(await L.lightTitle(p))), await L.lightTitle(p));
+  await p.tap(".light #lightModes .vm-btn");
+  t.ok("touch: a tap opens the mode menu", await until(() => p.isVisible(".light #lightModes .vm-pop")));
+  await p.tap('.light #lightModes .vm-pop [data-m="cmp"]');
+  t.ok("touch: its Compare opens the two clips side by side", await until(() => cmpOpen()));
+  await p.tap(".cmp .cmp-modes .vm-btn");
+  await p.tap('.cmp .cmp-modes .vm-pop [data-m="seq"]');
+  t.ok("touch: Sequence from the compare's menu plays them back to back", !!(await p.waitForSelector(".light.on .seqbar:not([hidden])", { timeout: 10000 }).catch(() => null)) && !(await cmpOpen()));
   await p.context().close();
 });
