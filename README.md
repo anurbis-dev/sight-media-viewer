@@ -51,24 +51,24 @@ window stops it automatically; there's no console/terminal window to close.
 
 ### Release builds on GitHub (all platforms at once)
 
-`.github/workflows/release.yml` builds Windows x64, macOS Apple Silicon, macOS Intel and Linux x64
-on GitHub's runners with the same two scripts, starts each packaged app headless as a smoke test
+`.github/workflows/release.yml` builds Windows x64, macOS Apple Silicon and macOS Intel (Linux x64 only when a manual run ticks
+*Also build Linux x64*) on GitHub's runners with the same two scripts, starts each packaged app headless as a smoke test
 (it must answer `/api/state` with the right version), and zips it.
 
 - **Publish a release:** bump `APP_VERSION` in `app/version.py` and push, then on GitHub:
   Actions → *Release builds* → *Run workflow* → tick *Publish a GitHub Release* → Run. The tag
-  `v<APP_VERSION>` and the Release (four archives, generated notes) are created on that commit.
+  `v<APP_VERSION>` and the Release (three archives, four with Linux; generated notes) are created on that commit.
   Pushing a tag yourself works too (`git tag v0.16.1 && git push origin v0.16.1`); the tag has
   to match `APP_VERSION`, else the run fails.
-- **Just build:** the same *Run workflow* without the tick (artifacts only, kept 14 days).
-  A push that changes the workflow or the build scripts runs it too.
+- **Just build:** the same *Run workflow* without the tick (artifacts only, kept 3 days).
+  Branch pushes run nothing (Actions minutes); run it by hand to check a pipeline change.
 
 ## Phone app (Sight Review)
 
 `mobile/` is a small web app for reviewing pictures and videos on a phone or tablet, offline —
 notes, replies, states, drawings, PDF / HTML reports, and `.srev` files that merge in Sight (see
 [MANUAL.md](MANUAL.md) → *Phone app*). It is published to GitHub Pages by
-`.github/workflows/phone-app.yml` on every push to `master` that touches it (one-time setup: repository
+`.github/workflows/phone-app.yml`, run by hand (Actions → *Phone app (Sight Review)* → Run on `master`; one-time setup: repository
 Settings → Pages → Source: *GitHub Actions*); clients open the link and *Add to Home Screen*.
 
 - Build / try locally: `python tools/build_pwa.py --serve 8800` → http://127.0.0.1:8800/

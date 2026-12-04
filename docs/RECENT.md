@@ -14,6 +14,21 @@ Entry format (heading must be exactly `## <version> — <YYYY-MM-DD> — <title>
 
 Add new entries directly below this line.
 
+## 0.175.1 — 2026-12-04 — CI: fewer Actions minutes (no automatic phone / Linux / branch builds)
+- **What:** GitHub warned the account's Actions quota is spent. The phone app workflow is now manual only (no push
+  trigger; a manual run on master still deploys Pages). Release builds no longer run on branch pushes (the `changes`
+  job that ran on every push is gone): only a `v*` tag or a manual run. Linux x64 is built only when a manual run ticks
+  *Also build Linux x64* (tag runs skip it). Build artifacts are kept 3 days instead of 14.
+- **Where:** `.github/workflows/phone-app.yml`, `.github/workflows/release.yml` (matrix via `fromJSON(inputs.linux && …)`),
+  README, ARCHITECTURE.
+- **Notes:** this repo is public, so its standard-runner minutes are free; the quota is most likely spent by private
+  repos — `notify-coreline.yml` makes Coreline (private) run its sync + CI on every master push that touches
+  `app/static/**/*.js`. That workflow was left as is (Coreline track); throttle it there if needed. After a push of
+  mobile files, deploy the phone app by hand. Check a release.yml change with a manual run.
+  Review (fresh agent): no logic bugs; flagged a stale ARCHITECTURE line, the Release body's Linux line and the README
+  archive count — all fixed; the same reviewer confirmed
+  the fixes.
+
 ## 0.175.0 — 2026-12-04 — Compare: X cycles the layer order; one Over / Difference button; bars without the hint line, icons in fixed places; library click / Space shows the file in Single
 - **What:** Compare's X (and its new two-pictures-round-arrows button) turns the layer order round instead of soloing
   the next layer: the first visible chip goes to the end, nothing is hidden; Shift+X / Shift+click / right-click /
@@ -356,31 +371,3 @@ Add new entries directly below this line.
   being made dropped the mark early; `want()` now puts it back (`marking`), like the strip. Left as is: on a very
   narrow tile long top-left badges can cover the mark; a request that never settles keeps the mark up (no timeout,
   as before). The reviewer confirmed the fix.
-
-## 0.165.0 — 2026-12-02 — Filmstrips on video tiles (hover / finger scrub), Settings → Video
-- **What:** a library video's tile plays through its frames under the pointer (mouse / pen hover; a finger or pressed
-  pen dragged sideways), like the tracker tiles. The strip (one JPEG, frames side by side) is made on the first hover
-  (after 150 ms of rest) or touch, never during a scan, and kept in `thumbs/vstrip/` under a cap. Settings → Video:
-  *Filmstrips on tiles* (on by default), *Filmstrip frames* (empty = Auto: one per 3 s, 5…50; or 2…50), *Filmstrip
-  cache (MB)* (empty = 500; LRU), a usage line and *Clear*.
-- **Where:** `app/library.py` (section "video filmstrips": `strip_frames`, `video_strip`, `_make_strip`,
-  `_prune_strips`, `strip_stats`, `clear_strips`; `STRIP_DIR` in the delete / rename / changed-file cleanups),
-  `app/server.py` (`GET /api/vstrip/{id}`, `GET /api/vstrips?cap=`, `POST /api/vstrips/clear`, `strip_pool`),
-  new `app/static/filmstrip.js` (`bindFilmstrip`, `stripCss`, `localStripLoader`, `forgetStrips`),
-  `app/static/tracker-source.js` (its `bindFilmstrip` delegates to it), `index.html` (theme keys `vstrip` /
-  `vstripFrames` / `vstripCap`, card binding, `.card.vstrip .thumb { touch-action: pan-y }`, `bindStripFields`,
-  `refreshStripStats`), tests `test_video_strip.py`, `test_vstrip_ui.py` + `vstrip_e2e.cjs`, MANUAL, ARCHITECTURE.
-- **Notes:** size economy is the point: frames fit a 240 px box (`STRIP_BOX`, ≤ THUMB_SIZE, never upscaled), JPEG q70 —
-  about 5–10 KB a frame, so 25–50 KB for a short shot and ≤ ~0.5 MB at 50 frames. Accurate seek per frame (one ffmpeg
-  each, 3 at once, one strip at a time) — a keyframe-only seek was rejected: long-GOP files would repeat one frame. The
-  strip endpoint has its own 2-thread executor: on `asyncio.to_thread` a sweep of queued builds starved every other
-  endpoint. A failed build is not retried for 10 min per (file stamp, count) (`_strip_failed`; Clear forgets it). The
-  page reads `X-Strip-Frames` with one fetch and then shows the same URL (browser cache) — Clear bumps `e=` in the URL.
-  Without `touch-action: pan-y` on the tile the browser takes a sideways finger as a pan and sends pointercancel.
-  The mouse scrub ignores moves with a button held (marquee, tile drag). The SAR is ignored like the card thumbnail.
-  Review (fresh agent): found pool starvation, Clear not getting past the browser cache, no retry after a failed
-  fetch on the same tile, failures rebuilt on every hover, a pressed pen no longer scrubbing (tracker tiles too), a
-  lowered cap applied only after the next build — all fixed (hover dwell, own executor, `e=`, key reset, failure cache,
-  pen like touch, `?cap=` prune). Its second pass found a request loop on a failed tile while the pointer moved (now a
-  `failed` flag, cleared by pointerenter / pointerdown) and "no ffmpeg" / a save error cached as a file failure (now
-  `_make_strip` returns False only for no length / no frame; None is not cached). The same reviewer confirmed every fix.
