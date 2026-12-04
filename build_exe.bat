@@ -37,9 +37,10 @@ uv pip install --python "%PY%" ^
   --quiet
 if errorlevel 1 goto :fail
 
-rem A running dist\Sight\Sight.exe locks its files and PyInstaller can't clear the folder.
+rem A running dist\Sight\Sight.exe locks its files and PyInstaller can't clear the folder. Its app window is
+rem closed too, or it would stay open on a dead page (see tools\stop_dist_sight.ps1).
 echo Sight - build : stopping any running Sight from dist
-powershell -NoProfile -Command "Get-Process Sight -ErrorAction SilentlyContinue | Where-Object { $_.Path -like '%~dp0dist\Sight\*' } | Stop-Process -Force; Start-Sleep -Seconds 1"
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\stop_dist_sight.ps1" -Dist "%~dp0dist\Sight"
 
 echo Sight - build : compiling Sight (this can take a minute)
 rem --exclude-module: tkinter is unused; of the USD runtime, app/usdz_convert.py loads only Ar Gf Kind Pcp Plug

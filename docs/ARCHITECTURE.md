@@ -673,9 +673,9 @@ host's overlay title; key combos like `Shift+M` stay as they are), Sight passing
   source), `putSetting(key, string)` (`sight.compare`, the look), and `assetById(id)` (or `api(path)` for
   `/api/assets/<id>`); optional: `versionsOf(id)` (the "+ Add" menu), `t`, `container`, and the hooks listed in
   compare.js's header (`onOpen` / `onView` / `onPlaced` / `onTime` / `onClose`, `onAnnotButton`, `showHelp`,
-  `openInLight`, `paintModes`, `loadTurn` / `saveTurn`, the cache and snap hooks), `getSetting(key)` → string | null (the
+  `openInLight`, `paintModes`, `toggleLib` / `libOn` (the ◧ button, Sight's library split), `loadTurn` / `saveTurn`, the cache and snap hooks), `getSetting(key)` → string | null (the
   look, `sight.compare`; without it localStorage, Sight's). `assetById` may answer a promise.
-- bar buttons follow the hooks: no `onAnnotButton` → no ✎ (`.cmp-annb`) and no A / C / Shift+H rows in `helpGroups()`;
+- bar buttons follow the hooks: no `toggleLib` → no ◧ (`.cmp-libb`); no `onAnnotButton` → no ✎ (`.cmp-annb`) and no A / C / Shift+H rows in `helpGroups()`;
   no `showHelp` → no `?` button, no "Hit ?" hint (`.cmp-hint` stays, empty, as the bar's spacer) nor its "?" row; `guides: false` → no guides button (`.gd-anchor`) nor its "?" row (Sight binds
   guides.js to `#guidesBtn` in `onOpen`). `.cmp-bar [hidden]` is `display: none !important`, so a host's own `.btn`
   rules cannot show them.
@@ -767,7 +767,10 @@ the HTML page, the phone's `refShots` which makes object URLs ahead since the co
 `#libBtn`) — reuses the board split: `applyViewDom()` shows the grid at its ratio, `#splitHandle`, and behind the
 lightbox either the board (still open) or the empty `#lightSlot`; `placeLightSplit()` sets the fixed lightbox's
 `left` to the divider's right edge (ResizeObserver on the grid); `body.light-split` hides the inspector. Only while a
-lightbox is open (`lightSplitOn`); closing it restores the layout. The divider's double-click (stacked) is ignored
+viewer is open (`lightSplitOn`: the lightbox, or a comparison opened from the library with no lightbox under it — the
+`.cmp` overlay follows `--light-l`; compare's `onOpen` / `onClose` re-run `applyViewDom` then, the close in a microtask
+because `cmp.isOpen()` is still true inside `onClose`); closing it restores the layout. In the compare the ◧ is
+`.cmp-libb` (host `toggleLib`), and Tab works there too. The divider's double-click (stacked) is ignored
 there. Tab also toggles the board split (`toggleCanvasSplit`); `#splitBtn` sits at the left of the top bar.
 
 **Notes panel vs drawing** — two modes: `S.on` (drawing: tools + the panel per `S.panelOn`) and reading
@@ -1415,6 +1418,18 @@ shown; rows that can't be used are disabled with a reason (`vmodeRows`). A pick 
 without (the Coreline host) keeps it. The compare bar's click listener returns when `C` is null: a menu pick inside
 the bar can close the comparison before the click bubbles there. Esc / an outside press close the menu (window /
 document capture listeners). The bars are `container-type: inline-size`; under 620 px the button drops its label.
+Library files dropped on the viewer (0.171): `bindViewerDrop(el)` on the `.light` wrap and the compare overlay
+(`host.onOpen`) takes any `application/x-sight-ids` drop over the whole viewer → `viewerDropIds(ids)`: compare open →
+`cmp.add(ids)` (new layers), a sequence → `seqAppend` (videos appended to `light.seq.list` / `durs` / `marks`, pictures
+to `light.cmpStack`), else `addToCompareStack` (the set). The annotators' `onRefDrop` runs first on the surface: while
+annotating it makes reference images; otherwise it calls `host.dropForCompare` → `viewerDropIds` and stops propagation.
+Compare's size limit: `compare.js` `CMP_LIMIT` / `cmpFit(list, have)` (8 video "decoders", >2.5 MP counts 2; 400 MP of
+stills; 16 layers; one file always fits an empty compare), applied in `open()` (focus first, rest cut + toast), `add()`
+and the "+ Add" menu; `vmodeRows` warns in the Compare row. Sequence has no cap: one clip is decoded (+ one preload);
+its clip mark reads go through `seqQueueMarks` (4 at a time) and `seqProbe` resumes on appended clips (`s.probed`).
+`cmp.open(ids, focus, session, { layout })` opens in a layout without saving it as the preference (`C.pBase`), as a
+note session does — the library's one `#viewSelBtn` / `#tsView` (`selViewMode`, `viewSelection`: 2+ videos → Sequence,
+else 2+ stills → Compare as Tiles) uses it.
 `host.passThrough(e)` (→ `cmp.wantsPress`: Stack with Swipe on, Alt+left or a touch / pen press within 24 px of a split) makes
 the annotator's capture `onDown` leave the press to compare (whose Alt+left pans only when not annotating).
 `host.captureView(dpr)` (→ `cmp.captureView`) paints the screenshot: the Stack box or whole stage from the media

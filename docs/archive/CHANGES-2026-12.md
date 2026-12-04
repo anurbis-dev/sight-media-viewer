@@ -2,6 +2,72 @@
 
 Older entries moved out of RECENT.md; newest first. Append-only history.
 
+## 0.161.1 — 2026-12-01 — 3D light drag turns and raises at once
+- **What:** Shift+right-drag in the 3D viewer changes both at the same time: across turns the lights (`lightYaw`),
+  up / down raises / lowers them (`lightPitch`); a diagonal drag does both. Supersedes 0.158.0's axis lock.
+- **Where:** `viewers/model3d.js` light-drag pointermove (axis lock removed), `index.html` `lightHelpGroups` text, MANUAL.
+- **Notes:** owner's call — the lock (added after 0.158.0's review for vertical wobble while turning) is deliberately
+  gone; wobble now tilts the lights slightly. Rates unchanged (0.5°/px both axes).
+- **Review (fresh agent):** no correctness bug (event order vs OrbitControls / Ctrl explode, yaw wrap, pitch clamp,
+  env map turns only, old views without `lightPitch`, help / MANUAL text). Noted: no dead zone, so a jittery press
+  nudges both by ~0.5° — accepted.
+
+## 0.161.0 — 2026-12-01 — Colored sidebar icons (option); hide / solo a source
+- **What:** (a) Sidebar icons are colored: folders yellow, each type / section / review state its own color; Settings →
+  View → *Colored icons* (default on) turns it off. (b) A click / tap on a source's folder icon hides its files from every
+  library list (row greyed + struck); Ctrl(⌘)+click on the source, or a hold on its icon (touch), solos it; the right-click
+  menu has *Hide its files* / *Solo* / *Show every source*.
+- **Where:** `index.html` (`ICON_TINT`, `iconTint`, `iconSpan`, `row(..., tint)`, `REVIEW_ROWS` 4th field, section / Settings
+  header icons, `state.colorIcons` in the layout; `srcOff`, `srcOffIds`, `toggleSrcOff`, `soloSource`, `srcHeldAt`,
+  `renderSources`, `showSourceCtx`, `params()` / `filterParams()` / purge body `off`, `isFilterEmpty`, `.src-off` CSS),
+  `server.py` (GET `/api/assets?off=`, purge `off`), `library.py` (`_clause` / `list_assets` / `count_filtered` /
+  `purge_missing` `off_sources`), `tests/test_filter.py` (`test_off_sources`); MANUAL, ARCHITECTURE.
+- **Notes:** off is in memory only (a reload shows all) — deliberate, "temporary". Off = the source's own rows
+  (`source_id NOT IN`), not its folder scope: a nested source is its own sidebar row and is switched apart; solo keeps the
+  nested ones on. The source the filter is on is never sent as off (clicking a hidden source's name shows it). Sidebar
+  counts (Types, All, the source's badge) stay library totals — only the list and its total follow. Tracker source rows
+  have no switch, and a tracker's media cache source (no row) is never switched by solo. A user-picked collection / tag /
+  board color always wins over the tint. The hold is finger / pen only (`pointerType`); while it is held the row's
+  dragstart is cancelled and Android's long-press `contextmenu` solos instead of opening the menu. Hiding a source the
+  filter is on (`srcInFilter`: its source, or the source holding its folder) resets the filter to All.
+- **Review (fresh agent):** backend / SQL / mono mode clean. Fixed its findings: a subfolder row of a hidden source
+  showed an empty list; the hold raced Android's context menu and the row drag, and fired for a slow mouse click;
+  hiding / soloing while the filter was on a source did nothing visible; solo switched the hidden tracker-cache source
+  and broke "solo again = all"; "Show every source" counted removed ids. Re-review (same agent) confirmed every fix
+  and found one new: the cancelled dragstart still reached `bindRowDrag` (row stuck `.dragging`) — now
+  `stopImmediatePropagation`; confirmed by the same agent.
+>>>>>>> 9e9c55e (Sight 0.164.0: No file counter in Sources; Details panel middle-drag scroll; one toggle-button highlight)
+
+## 0.160.0 — 2026-12-01 — "Zoom button"; a separate speed divider for tile / notes-picture zoom
+- **What:** Settings → Zoom: *Drag button* is renamed **Zoom button** (UI, help text, MANUAL). New slider **Tile divider**
+  (1–8, default 2): the library grid's tile-size drag and the notes list's picture-size drag run at *Speed* ÷ divider,
+  so thumbnail sizing is tuned apart from the preview / compare / 3D / board zoom (which keep plain *Speed*).
+- **Where:** `index.html` (`DEFAULT_THEME.tileZoomDiv`, `tileZoomSettings()` next to `setTile`, grid `onPtrMove`,
+  `annotBase.zoomSettings`, settings row), `defaults.json`, label text in `labels.js` / comments in `annotate.js`,
+  `compare.js`, `viewers/model3d.js`; MANUAL, ARCHITECTURE.
+- **Notes:** the divider only scales `zoomSpeed` in a copy of the theme; button choice and Invert are shared. A bad /
+  zero stored value falls back to the default. The theme key stays `zoomButton` (only the label changed).
+- **Review (fresh agent):** no correctness bug (hoisting, math, slider binding, preset / old-theme merge, scope to
+  grid + notes only, no leftover "Drag button" all checked).
+
+## 0.159.0 — 2026-12-01 — Grid tile size and notes thumbnails follow the zoom drag
+- **What:** the library grid's tile-size drag and the notes list's picture-size drag use the common zoom drag: the
+  *Drag button* (right, or middle — then the other button scrolls), any direction, *Speed*, *Invert*, Shift slower.
+  A right click in the grid still opens the card / grid menu whichever drag the right button has.
+- **Where:** `index.html` grid `pointerdown` / `onPtrMove` / `onPtrUp` (`panDrag.menu`, `tileDrag` as a factor on the
+  size at the press), the browser "?" row, `annotBase.zoomSettings`; `annotate.js` `bindThumbZoom` (capture-phase
+  pointerdown, sets `e._panScroll` so `attachPanScroll` skips a middle press it takes; right button scrolls the list
+  in "middle" mode; `THUMB_PER_PX` gone); `tests/r0_ui_snapshot.json` ("Right-drag ↕" → "Right-drag"); MANUAL,
+  ARCHITECTURE.
+- **Notes:** the annotator host's `zoomSettings()` is optional (no host value: right-button zoom). Both drags rebase
+  when the size hits its limit, so there is no dead zone to drag back through. The size now changes by a factor
+  (doubling in ~58 px at speed 1) instead of px per px — faster than the old grid drag (0.9 px/px). Touch unchanged
+  (fingers send button 0). Not added: ending the notes drag on `lostpointercapture` (a Windows overlay drops capture
+  mid-drag; the buttons-bit check ends a drag released outside).
+- **Review (fresh agent):** no correctness bug. Polish taken: the dead zone past the size limit (rebase on clamp).
+  Re-review (same agent) confirmed both fixes and found nothing new (left: the zoom cursor may flicker on a shaky
+  pointer held against the size limit — cosmetic).
+
 ## 0.158.0 — 2026-12-01 — Zoom drag in any direction, zoom on the middle or right button; 3D lights raise / lower
 - **What:** (a) Settings → Zoom: *Drag axis* is gone — a zoom drag counts any direction (right / up = in, left / down =
   out; *Invert* flips). New *Drag button*: **Right** (default, middle pans — as before) or **Middle** (right pans). Applies
