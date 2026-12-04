@@ -45,6 +45,8 @@ echo Sight - build : compiling Sight (this can take a minute)
 rem --exclude-module: tkinter is unused; of the USD runtime, app/usdz_convert.py loads only Ar Gf Kind Pcp Plug
 rem Sdf Sdr Tf Trace Ts Usd UsdGeom UsdShade UsdUI Vt Work (UsdShade pulls UsdUI) - the rest are left out (fewer
 rem DLLs for the virus scanner on a fresh build's first start). Keep the lists in both build scripts equal.
+rem Size trims (also in build_app_macos.sh): tools\pyinstaller_hooks drops PyMuPDF's unused layout models
+rem (~49 MB); zstandard keeps only its C backend. No --strip here: Windows has no strip tool.
 ".buildenv\Scripts\pyinstaller.exe" Sight.py ^
   --name Sight ^
   --onedir ^
@@ -57,7 +59,11 @@ rem DLLs for the virus scanner on a fresh build's first start). Keep the lists i
   --icon "%~dp0app\sight.ico" ^
   --add-data "%~dp0app\initial_filtering.ini;app" ^
   --collect-all pxr ^
+  --additional-hooks-dir "%~dp0tools\pyinstaller_hooks" ^
   --exclude-module tkinter ^
+  --exclude-module pymupdf.layout ^
+  --exclude-module zstandard.backend_cffi ^
+  --exclude-module zstandard._cffi ^
   --exclude-module pxr.UsdPhysics ^
   --exclude-module pxr.UsdVol ^
   --exclude-module pxr.UsdLod ^

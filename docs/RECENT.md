@@ -14,6 +14,23 @@ Entry format (heading must be exactly `## <version> — <YYYY-MM-DD> — <title>
 
 Add new entries directly below this line.
 
+## 0.170.1 — 2026-12-04 — Smaller release builds: no PyMuPDF layout models, one zstandard backend, stripped binaries
+- **What:** the packaged app is about a quarter smaller (Linux build 590 → 426 MB; macOS/Windows shrink by the same
+  parts, Windows less because it is not stripped). No feature changes.
+- **Where:** `build_app_macos.sh`, `build_exe.bat`, new `tools/pyinstaller_hooks/hook-pymupdf.py`, `release.yml` (a
+  branch push that changes `tools/pyinstaller_hooks/` now runs the build too).
+- **Notes:** what the bundle weighs (Linux, before): ffmpeg 165 MB, USD (pxr + usd_core.libs) 180 MB, PyMuPDF 105 MB
+  (49 MB of it `pymupdf/layout` ONNX models), numpy 37 MB, zstandard 23 MB (C and cffi backends), Sight itself ~9 MB.
+  Trims: (1) the hook overrides pyinstaller-hooks-contrib's `hook-pymupdf.py` (`--additional-hooks-dir` wins) and
+  collects PyMuPDF's data minus `layout/` and `mupdf-devel/` (headers + static lib); `--exclude-module pymupdf.layout` too, so `find_spec` in the frozen app says
+  layout is absent (Sight never uses it: only page rendering and `Story`). (2) `--exclude-module zstandard.backend_cffi`
+  / `zstandard._cffi`: the default import policy loads `backend_c`. (3) `--strip` on macOS/Linux only (the USD
+  libraries ship unstripped); Windows has no strip. Checked on a Linux build: PDF thumbnail, PDF report export, zstd
+  `.blend` thumbnail, USDZ → GLB all work. Not done (bigger, riskier): USD as an on-demand download, a slimmer ffmpeg.
+  Keep the new flags equal in both build scripts. Review (fresh agent): no bugs; checked hook priority (additional
+  hooks dir 1000 > contrib -1000), pymupdf 2.2 without layout (`_optional_import`), zstandard default policy, macOS
+  `strip -S` + re-sign. Its suggestions (CI path filter, drop `mupdf-devel`) are applied; it confirmed both fixes.
+
 ## 0.170.0 — 2026-12-03 — Notes panel vs the tracker: sync on opening, amber when out of sync; timeline marks on their frames
 - **What:** a file linked to a tracker reads the tracker's notes when it opens. If it has no notes here and the tracker
   has some, it syncs at once. Otherwise, while the two differ (a note on one side only, or open on one and done on the
@@ -328,27 +345,3 @@ Add new entries directly below this line.
 - **Review (fresh agent):** no correctness bug. Polish taken: the dead zone past the size limit (rebase on clamp).
   Re-review (same agent) confirmed both fixes and found nothing new (left: the zoom cursor may flicker on a shaky
   pointer held against the size limit — cosmetic).
-
-## 0.158.0 — 2026-12-01 — Zoom drag in any direction, zoom on the middle or right button; 3D lights raise / lower
-- **What:** (a) Settings → Zoom: *Drag axis* is gone — a zoom drag counts any direction (right / up = in, left / down =
-  out; *Invert* flips). New *Drag button*: **Right** (default, middle pans — as before) or **Middle** (right pans). Applies
-  to the preview, compare, 3D, boards and the text viewer; the "?" lists show the chosen buttons. (b) 3D: Shift+right-drag
-  up / down raises / lowers all lights (new v3d `lightPitch`, added to every light's elevation, clamped ±90°; slider
-  *Raise all* in the 3D settings panel — the touch way); across still turns them (`lightYaw`). The drag locks to the
-  axis it starts along (past 6 px).
-- **Where:** `app/static/viewer-input.js` (`dragButtons(t)` new, `zoomFactorDrag` raw = dx − dy, `attachViewerInput`
-  buttons), `canvas.js` (board pan / zoomdrag by `dragButtons`; a right-button pan starts past 4 px so a right click
-  still opens the item menu; `pointercancel` drops an unmoved pan), `index.html` (text viewer buttons, settings select
-  `zoomButtonSel`, `DEFAULT_THEME.zoomButton`, `DEFAULT_V3D.lightPitch`, *Raise all* slider, `lightHelpGroups`),
-  `viewers/model3d.js` (`bind3dZoom(el, controls, THREE)` sets OrbitControls `mouseButtons` from the theme on every
-  non-touch press in the capture phase; light drag; `syncRig` pitch), `compare.js` help rows, `labels.js`
-  `help.altBoard`, `defaults.json`, MANUAL, ARCHITECTURE.
-- **Notes:** OrbitControls binds its pointerdown at construction, before `bind3dZoom`, hence the capture-phase sync;
-  with enableZoom off its DOLLY button is ignored by it and handled by `bind3dZoom`. Shift+right (lights), Ctrl+right
-  (explode, annotator size) stay on the right button in both modes. The library grid's right-drag tile size and the
-  notes list's thumb drag stay on the right (not zooms of a picture). A diagonal right-down drag does not zoom (dx − dy
-  cancels) — by design. Theme presets reset `zoomButton` like the other zoom keys. Old saved themes keep a stray
-  `zoomAxis` (ignored). Not done: Shift-fine for the 3D pan (OrbitControls: Shift+PAN button = rotate, as before).
-- **Review (fresh agent):** no bug in the button routing, board menu / cancel, capture ordering or pitch. Fixed its
-  findings: compare's "?" and the annotator's board help still named the fixed buttons; the light drag tilted on
-  vertical wobble (now axis-locked). Re-review (same agent) confirmed every fix and found nothing new.

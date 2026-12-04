@@ -2,6 +2,30 @@
 
 Older entries moved out of RECENT.md; newest first. Append-only history.
 
+## 0.158.0 — 2026-12-01 — Zoom drag in any direction, zoom on the middle or right button; 3D lights raise / lower
+- **What:** (a) Settings → Zoom: *Drag axis* is gone — a zoom drag counts any direction (right / up = in, left / down =
+  out; *Invert* flips). New *Drag button*: **Right** (default, middle pans — as before) or **Middle** (right pans). Applies
+  to the preview, compare, 3D, boards and the text viewer; the "?" lists show the chosen buttons. (b) 3D: Shift+right-drag
+  up / down raises / lowers all lights (new v3d `lightPitch`, added to every light's elevation, clamped ±90°; slider
+  *Raise all* in the 3D settings panel — the touch way); across still turns them (`lightYaw`). The drag locks to the
+  axis it starts along (past 6 px).
+- **Where:** `app/static/viewer-input.js` (`dragButtons(t)` new, `zoomFactorDrag` raw = dx − dy, `attachViewerInput`
+  buttons), `canvas.js` (board pan / zoomdrag by `dragButtons`; a right-button pan starts past 4 px so a right click
+  still opens the item menu; `pointercancel` drops an unmoved pan), `index.html` (text viewer buttons, settings select
+  `zoomButtonSel`, `DEFAULT_THEME.zoomButton`, `DEFAULT_V3D.lightPitch`, *Raise all* slider, `lightHelpGroups`),
+  `viewers/model3d.js` (`bind3dZoom(el, controls, THREE)` sets OrbitControls `mouseButtons` from the theme on every
+  non-touch press in the capture phase; light drag; `syncRig` pitch), `compare.js` help rows, `labels.js`
+  `help.altBoard`, `defaults.json`, MANUAL, ARCHITECTURE.
+- **Notes:** OrbitControls binds its pointerdown at construction, before `bind3dZoom`, hence the capture-phase sync;
+  with enableZoom off its DOLLY button is ignored by it and handled by `bind3dZoom`. Shift+right (lights), Ctrl+right
+  (explode, annotator size) stay on the right button in both modes. The library grid's right-drag tile size and the
+  notes list's thumb drag stay on the right (not zooms of a picture). A diagonal right-down drag does not zoom (dx − dy
+  cancels) — by design. Theme presets reset `zoomButton` like the other zoom keys. Old saved themes keep a stray
+  `zoomAxis` (ignored). Not done: Shift-fine for the 3D pan (OrbitControls: Shift+PAN button = rotate, as before).
+- **Review (fresh agent):** no bug in the button routing, board menu / cancel, capture ordering or pitch. Fixed its
+  findings: compare's "?" and the annotator's board help still named the fixed buttons; the light drag tilted on
+  vertical wobble (now axis-locked). Re-review (same agent) confirmed every fix and found nothing new.
+
 ## 0.157.1 — 2026-12-01 — Short video clips get a library thumbnail
 - **What:** a video shorter than 0.8 s (e.g. a 10-frame shot cached from ShotGrid) had no thumbnail in the library
   sections (only the tracker view, which draws its own filmstrip from the tracker, showed a picture). It now gets

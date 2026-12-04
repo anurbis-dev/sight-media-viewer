@@ -47,6 +47,9 @@ if [ "$(uname)" = "Darwin" ]; then ICON_ARGS=(--icon "$DIR/app/sight.icns"); fi
 # --exclude-module: tkinter is unused; of the USD runtime, app/usdz_convert.py loads only Ar Gf Kind Pcp Plug
 # Sdf Sdr Tf Trace Ts Usd UsdGeom UsdShade UsdUI Vt Work (UsdShade pulls UsdUI) - the rest are left out (fewer
 # DLLs for the virus scanner on a fresh build's first start). Keep the lists in both build scripts equal.
+# Size trims (also in build_exe.bat): tools/pyinstaller_hooks drops PyMuPDF's unused layout models (~49 MB);
+# zstandard keeps only its C backend (the cffi one is a second ~12 MB copy). --strip removes debug symbols
+# (the USD libraries ship unstripped); Windows has no strip, so build_exe.bat leaves it out.
 ".buildenv/bin/pyinstaller" Sight.py \
   --name Sight \
   --onedir \
@@ -57,7 +60,12 @@ if [ "$(uname)" = "Darwin" ]; then ICON_ARGS=(--icon "$DIR/app/sight.icns"); fi
   --add-data "$DIR/app/initial_filtering.ini:app" \
   "${ICON_ARGS[@]}" \
   --collect-all pxr \
+  --additional-hooks-dir "$DIR/tools/pyinstaller_hooks" \
+  --strip \
   --exclude-module tkinter \
+  --exclude-module pymupdf.layout \
+  --exclude-module zstandard.backend_cffi \
+  --exclude-module zstandard._cffi \
   --exclude-module pxr.UsdPhysics \
   --exclude-module pxr.UsdVol \
   --exclude-module pxr.UsdLod \
