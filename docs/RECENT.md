@@ -14,6 +14,74 @@ Entry format (heading must be exactly `## <version> — <YYYY-MM-DD> — <title>
 
 Add new entries directly below this line.
 
+## 0.175.0 — 2026-12-04 — Compare: X cycles the layer order; one Over / Difference button; bars without the hint line, icons in fixed places; library click / Space shows the file in Single
+- **What:** Compare's X (and its new two-pictures-round-arrows button) turns the layer order round instead of soloing
+  the next layer: the first visible chip goes to the end, nothing is hidden; Shift+X / Shift+click / right-click /
+  long-press the other way; works in every layout. Over / Difference is one button showing the blend in use (click or
+  D toggles). The "Hit ? …" hint line is gone from the compare and lightbox bars. The compare bar's right end now
+  mirrors the lightbox's (mode ▾, notes, eye, ✎, mirror, flip, guides, ◱, ?, ✕; same gap / padding), so a mode switch
+  moves no icon. With the library beside the viewer (Tab), a click or Space on a file shows it in the viewer in
+  *Single*: an open compare closes, a sequence ends, the file already shown stays (Space no longer closes it).
+- **Where:** `app/static/compare.js` (`ICON.cycle`, `flip(back)` / `flipOn`, `[data-a=blend]` painted in `paintBar`,
+  `.cmp-maskb` place-holder, `.cmp-helpb` moved, `.cmp-seg` CSS removed, `.cmp-bar` gap 12 / padding 16, X rows in
+  `helpGroups`), `app/static/labels.js`, `app/static/index.html` (`showFromLibrary`, grid click, the Space branch;
+  `syncLightHint` removed), `app/static/key-help.js` (`HELP_HINT` removed), tests `r0_compare_e2e.cjs`,
+  `r5_compare_host_e2e.cjs`, `r0_ui_snapshot.json` (rewritten), MANUAL, ARCHITECTURE.
+- **Notes:** `flip` turns only the visible layers (hidden ones keep their slots; all of them when fewer than two are
+  visible) and leaves the selection; it changes `structureKey`, so each press is a skeleton rebuild like a chip drag
+  (media nodes are moved in the same task, videos do not pause). ◱ in the compare is a disabled place-holder (hidden for
+  a host without `paintModes`, e.g. Coreline). The bars still differ when the compare bar wraps (narrow, library beside
+  it) — its left tools do not fit; not solved. iOS Safari fires no `contextmenu`, so there touch cycles forward only
+  (enough to reach every order). Space in the split over one of 2+ selected videos now shows Single (it used to start
+  their Sequence) — on purpose. The e2e needs ffmpeg on PATH (copy the runtime's `imageio_ffmpeg` binary as `ffmpeg.exe`).
+  Review (fresh agent) found: a click on the viewer's own file removed in the compare landed on another layer (onClose's
+  microtask), and a click on another kept layer brought the removed file back into the set. Both fixed in
+  `showFromLibrary` (the picked file leaves `gone` / `cmpGone`; the set is filtered after `showInLight`), with an e2e
+  check that fails without the fix. The same reviewer confirmed both fixes (a re-picked removed file, the lightbox's own or
+  another, and a kept layer) and found nothing new.
+
+## 0.174.1 — 2026-12-04 — Sequence bar: clips' real lengths from the start
+- **What:** the sequence bar's segments are as long as the clips as soon as the sequence opens; they no longer
+  change size when the playhead reaches a new clip.
+- **Where:** `app/static/index.html` (`seqQueueDurs` / `seqProbeDur`, called from `openSequence` and `seqAppend`),
+  `tests/r0_compare_e2e.cjs` (a 2 s / 3 s / 4 s sequence, paused on clip 1: segments 22 / 33 / 44 %),
+  `tests/test_r0_views.py` (new fixture `v_3.mp4`, 4 s).
+- **Notes:** root cause: `assets.duration` is never filled for videos (always NULL), so every clip but the one on
+  screen and the preloaded next one borrowed the average (`seqDurs`), and the real length arrived only when the clip
+  loaded — re-splitting the bar at each cut. Now each clip's metadata is read up front by a hidden `<video
+  preload=metadata>`, 4 at a time (like `seqQueueMarks`), separate from `seqProbe` (that one is one-at-a-time and
+  about playability / conversions). A file the browser cannot read still borrows the average until its converted copy
+  plays or preloads. Deliberately not done: writing the duration into the DB (the scanner does not probe videos).
+  Review (fresh agent): no bugs in the fix; it found the first test (two clips) passing on the old code too, since the
+  second clip is preloaded. Now three clips, paused on the first (played on, later clips' players give their lengths):
+  the old code fails it (26.7 / 40 / 33.3 %), checked by disabling the call.
+  The same reviewer confirmed the test change (no autoplay race after the pause, the `v_3.mp4` fixture disturbs no other
+  R0 step).
+
+## 0.174.0 — 2026-12-04 — A drop on a single file switches the mode; a layer removed in Compare stays removed
+- **What:** library files dropped on the viewer in *Single* (or the touch *Add the N selected* row there) switch the
+  mode at once: videos dropped on a video → *Sequence* (the next mode after Single), anything else (pictures, a mix,
+  files on a picture) → *Compare*. A layer removed in the compare (middle-click on its chip, × on touch) is forgotten:
+  Esc / ✕ / a mode switch do not bring it back into the viewer's set, nor does the library-selection fallback (library
+  beside the viewer). When removals leave one layer, that file goes on alone in *Single* (it used to close the compare
+  only at the very last layer).
+- **Where:** `app/static/index.html` (`viewerDropIds` Single branch → `switchViewMode`; `addToCompareStack(ids, quiet)`
+  returns the added files; compare host `onRemove` / `openInLight` / `onClose`; `cmpGone`; `light.gone` read in
+  `lightCompareIds`, cleared in `showInLight` for a file outside the set, cleared per id by a re-drop; `lightShowSet`
+  resets the set for a one-file list), `app/static/compare.js` (`remove()`: `host.onRemove`, ≤2 layers → close +
+  `host.openInLight(rest.a, [rest.a])`; host contract comment), `tests/r0_compare_e2e.cjs`, MANUAL.
+- **Notes:** a host without `onRemove` / `openInLight` (Coreline) just closes at ≤2 layers. Removing the lightbox's own
+  file: the `onClose` microtask moves the lightbox to the first remaining layer on a plain close (a mode switch moves it
+  itself first). Removing a clip of a sequence under the compare ends that sequence; its clips go to `cmpStack` first
+  (a sequence opened from the selection keeps them in `seq.list` only). Deliberately: the last-layer path drops the
+  files the compare limit cut (`vcut`) — "the last one alone"; `light.gone` is not cleared on a new compare; two quick
+  drops in Single may open two compares in a row (the second wins, one flash). Pre-existing limit kept: layers added
+  in an open compare (`cmp.add`) are not given to the lightbox's set on a plain close.
+  Review (fresh agent) found: the lightbox's own removed file came back on Esc; a removed sequence clip stayed in
+  `seq.list`; `gone` never cleared; a file dropped back into the compare stayed in `gone`; the test step did not
+  exercise `onRemove`; the Single *Add* note was stale. All fixed; second round found the sequence fix losing clips of
+  a selection-opened sequence and `gone` being cleared on a step inside the set — fixed. The same reviewer confirmed every fix (the `onClose` save / restore of `gone` is needed when the set was the removed file alone).
+
 ## 0.173.1 — 2026-12-04 — Smaller release builds: no PyMuPDF layout models, one zstandard backend, stripped binaries
 - **What:** the packaged app is about a quarter smaller (Linux build 590 → 426 MB; macOS/Windows shrink by the same
   parts, Windows less because it is not stripped). No feature changes.
@@ -316,86 +384,3 @@ Add new entries directly below this line.
   pen like touch, `?cap=` prune). Its second pass found a request loop on a failed tile while the pointer moved (now a
   `failed` flag, cleared by pointerenter / pointerdown) and "no ffmpeg" / a save error cached as a file failure (now
   `_make_strip` returns False only for no length / no frame; None is not cached). The same reviewer confirmed every fix.
-
-## 0.164.0 — 2026-12-02 — No file counter in Sources; Details panel middle-drag scroll; one toggle-button highlight
-- **What:** (a) The Sources header no longer shows the file counter ("N files" / "scanning · N") — the scanning hint
-  went with it. (b) The Details panel (`#insp`) scrolls with a middle-button drag like every other panel. (c) Every
-  switched-on toggle button (`.btn.ghost.on`) looks the same: accent glyph + accent border — the Details toggle
-  (`#infoBtn`) now lights fully like the lightbox's library button. (d) Fix: the lightbox's *i* button gets its own
-  `.on`; before, `renderLightInfo` lit the top bar's Details toggle (two elements share `id="infoBtn"`).
-- **Where:** `index.html` (removed `#srcCount`, `.sec-count`, `.shimmer` / `@keyframes sh`, `statusHtml()`,
-  `renderStatus()` and its calls; `attachPanScroll(insp)`; `attachPanScroll` skips presses in a text field; `.btn.ghost.on` replaces `.light-bar .btn.on`, `#frameBtn.on`, `#boardAnnoBtn.on` / `#boardNotesBtn.on`
-  and the `.on` half of `.top-tools .btn.on/.active`; `renderLightInfo` → `light.el.querySelector("#infoBtn")`),
-  e2e tests hover the Sources `.navsec` instead of `#srcCount`, MANUAL, ARCHITECTURE.
-- **Notes:** a button gets its own `.on` rule only for a different kind of highlight (`#filterBtn` fills its glyph,
-  `.trk-kinds` tabs have a background — its selector includes `.btn.ghost.on` to win). `.top-tools .btn.active` (menu
-  open) is border-only. The duplicate `id="infoBtn"` is still there: inside the lightbox always query via `light.el`.
-  Review (fresh agent): no bug in the block; it found the duplicate-id `infoBtn` bug (fixed, d) and that the panel's
-  middle-drag swallowed the note textarea's middle button (fixed:
-  `attachPanScroll` skips text fields — not checkboxes / colour swatches / ranges). The same reviewer confirmed both fixes.
-
-## 0.163.0 — 2026-12-01 — Add Source dialog (+ of Sources), tracker Settings… window, Disconnect = pause, state dots
-- **What:** (a) *+ Folder* is gone from the sidebar header: Sources has a blue square **+** (shown while the pointer is
-  over the section; always with no hover / a coarse pointer) → **Add Source** dialog, tabs *Add Folder* (the folder
-  browser) / *Add Tracker* (connect fields, moved out of Settings — Settings → Trackers no longer exists). The + of
-  Collections / Canvas use the same style. (b) A connected tracker's settings open from its row's menu → **Settings…**
-  (also the You panel): a window with the block (fields, cache, Test / Save, **Disconnect / Connect**, **Remove**).
-  (c) **Disconnect is now a pause** (key and settings kept, row stays grey, Connect brings it back); the old Disconnect
-  (key deleted) is **Remove**. (d) A state dot left of the tracker name (row, You panel, its window): green connected,
-  blinking green connecting / reading records, blinking orange error answer (log in again…), red no answer, grey paused.
-  The text shimmer is gone.
-- **Where:** `app/trackers.py` (`_paused_keys` / `_save_paused` / `is_paused` / `set_paused` / `paused`, `connected()`
-  without paused, `get()` prefers a non-paused site, `configure` moves / drops the flag; file `<home>/trackers-paused.json`),
-  `app/server.py` (`GET /api/trackers` `paused`, status `paused`, `POST /api/trackers/{ref}/pause`, 409 from fetch / open /
-  local of a paused site), `index.html` (`trkPaused`, `pausedByKey`, `srcTrackers`, `trkHandOver`, `dropTrkBlock`,
-  `openTrackerSettings` / `closeTrkSettings`, `setTrkPaused`, `makeTrackerBlock(kind, key, slot, host)`, `trkDotState` /
-  `paintTrkDot` / `trkDotHtml` / `paintTrkDots`, `trkBusy`, `renderPausedTracker`, `showSourceCtx(…, trk)`, `fbShowTab` /
-  `fbTab`, `.navsec`, `.sec-add`, `#fbTrkPane`, `#trkSetOverlay`), tests (`test_trackers.RoutesTest.test_pause`,
-  `trackers_e2e.cjs`, `trackers_multi_e2e.cjs`, `cl_view_e2e.cjs`; `#add` ready-marker → `#userBtn` in three e2e files).
-  MANUAL, ARCHITECTURE, SHOTGRID.
-- **Notes:** A paused site is *not connected* for every client (not in `trackers`: no review link, no filter fields, the
-  phone ignores it) but still counts as connected for `spare` / `configure` (slot never reused, site never taken twice).
-  Stale paused keys are pruned only in `set_paused` (a deliberate write), never in a GET. The blink uses a shared clock
-  (`animation-delay` = −now mod 1100 ms, set only when the dot's state changes — re-timing a running animation jumps).
-  Add Tracker's block leaves (dialog closes) when its key turns connected — except while its Test runs (`testing`) or
-  after a failed Test (`held`, cleared by Save / a Test that works). "Orange" = any error answer that is not a network
-  failure (`!trkDown(e)`); there is no separate "log in again" signal from the adapters yet. Starlette's test client
-  needs httpx, absent in the local runtime: `test_pause` is skipped here (the routes were checked via the e2e tests).
-- **Review (fresh agent):** 3 confirmed bugs, all fixed: (1) repainting a dot re-timed its running blink (jumped on every
-  records read); (2) a block closed / cancelled during a Save came back into `trkOpen` as a detached ghost; (3) Test in
-  Add Tracker handed the block over before the projects answered (result never seen, bad key closed the dialog). Also
-  done from its concerns: no kinds / cache requests on each dot change, the + shown on hybrid touch laptops, open / local
-  refused for a paused site, stale paused keys pruned. A 4th finding (page_e2e `#add`) was a false positive (the review
-  page has its own `#add`). Second round found that a failed Test was still handed over by the next focus re-check
-  (fixed with `held`) and that pruning inside a GET could un-pause on a transient read (moved into `set_paused`); the
-  reviewer confirmed every fix.
-
-## 0.162.0 — 2026-12-01 — Tracker rows hide / solo like folders; Sources rows reorder, trackers among folders
-- **What:** A tracker's row in Sources (*ShotGrid · site*) has the folder rows' switch: a click on its icon hides its
-  opened media (its media cache source's files) from the library lists and closes its project if one is open;
-  Ctrl(⌘)+click / a hold on the icon (touch) solos it; the right-click menu has Hide / Solo / Show every source. Every
-  source row — folder or tracker — drags up / down to reorder (before, dragging a tracker row dragged the whole section).
-- **Where:** `index.html`: `srcOff` keys are folder ids or `t:<tracker key>`; `srcOffKeys` / `srcOffIds` (a tracker off
-  sends its `trkStat[key].cacheSource`, unless a site still on shares it) / `srcOnScreen` / `srcOffChanged(keys)` /
-  `toggleSrcOff` / `soloSource`; shared row helpers `srcToggleIcon`, `srcClickTaken`, `bindSrcHold`, `srcHoldQuiet`,
-  `bindSrcDrag`; `srcEntries` + `state.srcMix` (layout) order the rows; `renderTrackerSource` gets them;
-  `bindRowDrag` redraws on a drag released off a row (`rowDragDropped`); `showSourceCtx(x, y, sid, key)`;
-  `refreshTrackers` re-reads the list when a tracker off gets its cache id. MANUAL, ARCHITECTURE.
-- **Notes:** Folders keep their order on the server (`/api/sources/reorder`, folder ids only — before, the drop sent
-  nulls for tracker rows); where each tracker sits is client layout (`srcMix`: the tracker goes after the folder it was
-  last dragged below; never placed → at the end). Tracker rows keep `bindRowLongPress` (iOS fires no touch contextmenu)
-  with `skip` for the icon (its hold solos), and a `dragstart` closes the menu a touch hold-then-drag popped. An entry
-  off but on screen (its filter / project opened anyway) looks on; its switch then hides it for real. Solo also
-  switches off row-less sources (`srcNoRow`: caches of trackers not connected now) — never a connected tracker's known
-  cache (its `t:` key governs it); turning any row on brings those back. **Unverified on iOS:** if Safari starts a drag
-  of the draggable row on a still hold, `dragstart` closes the 500 ms menu at once and Force rescan has no touch path
-  there (folder rows share that constraint).
-- **Review (fresh agent):** 6 findings, all fixed: (1) the no-repeat window after a soloing hold counted from the solo,
-  so a long Windows touch hold also opened the menu at the lift (shared with 0.161.0's folder rows) — now `srcHoldQuiet`
-  counts from the lift; (2) hiding any source closed an open project of an already-hidden tracker / dropped a filter on
-  an already-hidden folder — `srcOffChanged` acts only on the keys just switched; (3) solo left unlisted cache sources
-  shown; (4) a tracker hidden before its cache source existed hid nothing until the next refresh; (5) the tracker row's
-  long-press timer popped the menu during a touch drag; (6) a drag released off a row left the sidebar in an unsaved
-  order. The same reviewer then found that fix (3) hid connected trackers' caches as bare ids (turning the tracker on
-  did not bring its files back) and that dropping the long press (first try at 5) left iOS with no menu; both reworked,
-  and the reviewer confirmed every fix.

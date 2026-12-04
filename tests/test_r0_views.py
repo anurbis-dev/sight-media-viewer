@@ -39,6 +39,7 @@ def media(folder: Path) -> None:
     (folder / "c_c.png").write_bytes(png(640, 480, (40, 200, 60)))
     make_video(folder / "v_1.mp4", 320, 240, 25, 2)
     make_video(folder / "v_2.mp4", 320, 240, 25, 3)
+    make_video(folder / "v_3.mp4", 320, 240, 25, 4)
     (folder / "e_pic.png").write_bytes(png_quadrants(900, 600))
     (folder / "sh010.png").write_bytes(png(400, 300, (90, 90, 90)))
 

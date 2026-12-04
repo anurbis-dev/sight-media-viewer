@@ -11,8 +11,9 @@
 //     and the eye stay on show, inside that layer so Swipe clips them); a stroke on the other file keeps both
 //     overlays; reopening
 //     the comparison from the file (K in the lightbox) brings that session back (its layout);
-//   - dropped to compare: in the lightbox with the library beside it (Tab), a card dragged onto the picture joins the
-//     lightbox's set (the ⧉ button counts 2), the button opens the comparison of both;
+//   - dropped to compare: in the lightbox with the library beside it (Tab), a card dragged onto the picture opens the
+//     comparison of both (a video on a video: the sequence); a middle-click on a chip removes that layer and the set
+//     forgets it; the last layer left goes on alone in Single;
 //   - the sequence: two videos selected, the top bar's Sequence button opens the lightbox with the sequence bar (a
 //     segment per clip, the title "Clip 1/2 · …"), → / ← and the bar's buttons move between clips, Shift+L and the
 //     loop button toggle the loop, a click on the bar's track lands in the clip under it;
@@ -22,7 +23,7 @@
 const L = require("./r0_lib.cjs");
 
 L.run(async (cfg, t) => {
-  const id = cfg.ids, A = id["c_a.png"], B = id["c_b.png"], C3 = id["c_c.png"], V1 = id["v_1.mp4"], V2 = id["v_2.mp4"];
+  const id = cfg.ids, A = id["c_a.png"], B = id["c_b.png"], C3 = id["c_c.png"], V1 = id["v_1.mp4"], V2 = id["v_2.mp4"], V3 = id["v_3.mp4"];
   let p = await L.newPage(t, cfg);
   async function until(fn, ms = 6000, pg = p){
     const end = Date.now() + ms;
@@ -34,7 +35,7 @@ L.run(async (cfg, t) => {
   const cmpOpen = (pg = p) => pg.evaluate(() => !!document.querySelector(".cmp .cmp-stage"));
   const chips = (pg = p) => pg.$$eval(".cmp .cmp-chip", (x) => x.map((c) => ({ id: c.dataset.id, sel: c.classList.contains("sel"), off: c.classList.contains("off") })));
   const layout = (pg = p) => pg.$eval(".cmp .cmp-stage", (s) => (/\blay-(\w+)/.exec(s.className) || [])[1] || null);
-  const segOn = (g, pg = p) => pg.evaluate((g) => [...document.querySelectorAll(`.cmp .cmp-seg[data-g="${g}"] button`)].filter((b) => b.classList.contains("on")).map((b) => b.dataset.v), g);
+  const blendOf = (pg = p) => pg.$eval(".cmp .cmp-bar [data-a=blend]", (b) => b.dataset.v);
   const btnOn = (a, pg = p) => pg.$eval(`.cmp .cmp-bar [data-a="${a}"]`, (b) => b.classList.contains("on"));
   // The bar's drop-downs (layout, swipe): an icon button + a menu; ddOn = the checked row, pickDd opens it and picks.
   const ddOn = (name, pg = p) => pg.$eval(`.cmp .cmp-dd[data-dd="${name}"] .cmp-ddpop`, (x) => x.querySelector("button.on")?.dataset.v || null);
@@ -124,13 +125,14 @@ L.run(async (cfg, t) => {
   await p.keyboard.press("KeyS");
   await p.waitForTimeout(150);
   t.eq("S on Row: still Row (Swipe is a Stack option)", await layout(), "row");
-  t.eq("…Row: Swipe, See-through, Over / Difference, A / B disabled, not hidden", await p.evaluate(() => ["[data-a=swipe]", "[data-a=thru]", "[data-v=over]", "[data-v=difference]", "[data-a=flip]"]
-    .map((q) => { const b = document.querySelector(".cmp .cmp-bar " + q); return !!b && b.disabled && b.getClientRects().length > 0; })), [true, true, true, true, true]);
+  t.eq("…Row: Swipe, See-through, Over / Difference disabled, not hidden; Cycle works", await p.evaluate(() => ["[data-a=swipe]", "[data-a=thru]", "[data-a=blend]", "[data-a=flip]"]
+    .map((q) => { const b = document.querySelector(".cmp .cmp-bar " + q); return !!b && b.disabled && b.getClientRects().length > 0; })), [true, true, true, false]);
   await p.keyboard.press("Digit1");
-  t.eq("…Stack: Swipe, See-through, Over / Difference enabled", await p.evaluate(() => ["[data-a=swipe]", "[data-a=thru]", "[data-v=over]", "[data-v=difference]"]
-    .map((q) => document.querySelector(".cmp .cmp-bar " + q).disabled)), [false, false, false, false]);
-  t.eq("See-through / Over / Difference are icons", await p.evaluate(() => ["[data-a=thru]", "[data-v=over]", "[data-v=difference]"]
-    .map((q) => { const b = document.querySelector(".cmp .cmp-bar " + q); return !!b.querySelector("svg") && !b.textContent.trim(); })), [true, true, true]);
+  t.eq("…Stack: Swipe, See-through, Over / Difference enabled", await p.evaluate(() => ["[data-a=swipe]", "[data-a=thru]", "[data-a=blend]"]
+    .map((q) => document.querySelector(".cmp .cmp-bar " + q).disabled)), [false, false, false]);
+  t.eq("See-through / Over-Difference / Cycle are icons; Over / Difference is one button", await p.evaluate(() => [...["[data-a=thru]", "[data-a=blend]", "[data-a=flip]"]
+    .map((q) => { const b = document.querySelector(".cmp .cmp-bar " + q); return !!b.querySelector("svg") && !b.textContent.trim(); }), document.querySelectorAll(".cmp .cmp-bar [data-v=over], .cmp .cmp-bar [data-v=difference]").length]), [true, true, true, 1]);
+  t.eq("no hint line in the bar", await p.$eval(".cmp .cmp-hint", (x) => x.textContent), "");
   const sw0 = await btnOn("swipe");
   await p.keyboard.press("KeyS");
   t.ok("S toggles Swipe", await until(async () => (await btnOn("swipe")) !== sw0), [sw0]);
@@ -160,9 +162,23 @@ L.run(async (cfg, t) => {
   await p.keyboard.press("Digit1");
   await p.mouse.move(700, 400);
   await p.keyboard.press("KeyD");
-  t.eq("D: Difference", await until(async () => { const v = await segOn("blend"); return v[0] === "difference" && v; }), ["difference"]);
-  await p.click('.cmp .cmp-seg[data-g="blend"] [data-v="over"]');
-  t.eq("…the Over button", await segOn("blend"), ["over"]);
+  t.eq("D: Difference (the button shows it)", await until(async () => { const v = await blendOf(); return v === "difference" && v; }), "difference");
+  await p.click(".cmp .cmp-bar [data-a=blend]");
+  t.eq("…a click on it: Over", await blendOf(), "over");
+  await p.click(".cmp .cmp-bar [data-a=blend]");
+  t.eq("…again: Difference", await blendOf(), "difference");
+  await p.keyboard.press("KeyD");
+  await until(async () => (await blendOf()) === "over");
+  // Cycle (X): the order turns round, nothing hidden; Shift+X / Shift+click the other way
+  const ord = async () => (await chips()).map((c) => c.id);
+  const o0 = await ord();
+  await p.keyboard.press("KeyX");
+  t.eq("X: the layer order turns (the first goes to the end), every layer still shown", [await until(async () => { const o = await ord(); return o[0] !== o0[0] && o; }), (await chips()).some((c) => c.off)], [[...o0.slice(1), o0[0]], false]);
+  await p.keyboard.press("Shift+KeyX");
+  t.eq("…Shift+X: back", await until(async () => { const o = await ord(); return o[0] === o0[0] && o; }), o0);
+  await p.click(".cmp .cmp-bar [data-a=flip]");
+  await p.click(".cmp .cmp-bar [data-a=flip]", { modifiers: ["Shift"] });
+  t.eq("…the button, then Shift+click: back again", await ord(), o0);
   // layers
   await p.keyboard.press("ArrowDown");
   t.eq("↓ selects the next layer", (await chips()).map((c) => c.sel), [false, true]);
@@ -280,23 +296,62 @@ L.run(async (cfg, t) => {
   m = await mb();
   await p.mouse.move(m.left + m.width / 2 + 2, m.top + m.height / 2, { steps: 2 });
   await p.mouse.up();
-  t.eq("a card dropped on the picture joins the set (the mode button counts 2)", await until(async () => (await vm()).n), "2");
+  t.ok("a card dropped on the picture (Single) opens Compare at once", await until(() => cmpOpen()));
   t.eq("…no drawing is made of it", (await rowsOf(C3)).length, 0);
-  await p.click(".light #lightModes .vm-btn");
-  v = await vm();
-  t.ok("…Compare is usable now; Sequence still greyed (pictures)", v.items[2].ok && !v.items[1].ok, v);
-  await p.click('.light #lightModes .vm-pop [data-m="cmp"]');
-  t.ok("the menu's Compare opens the comparison", await until(() => cmpOpen()));
   t.eq("…of the open file and the dropped one", (await chips()).map((c) => c.id).sort(), [B, C3].sort());
   v = await vm(".cmp .cmp-modes");
   t.ok("…the compare bar has the same menu, on Compare (no separate ⧉ button)", v?.shown && v.label === "Compare" && v.n === "2"
     && await p.$eval(".cmp .cmp-lbtn", (b) => b.hidden), v);
+  const rightEnd = () => p.evaluate(() => {
+    // (from the bar's right edge: the notes panel may narrow one of the bars)
+    const x = (q) => { const e = document.querySelector(q); return e && e.getClientRects().length ? Math.round(e.closest(".light-bar, .cmp-bar").getBoundingClientRect().right - e.getBoundingClientRect().left) : null; };
+    return {
+      light: [".light #lightModes .vm-btn", ".light #annoBtn", ".light #mirBtn", ".light #mirVBtn", ".light #guidesBtn", ".light #frameBtn", ".light #lightHelpBtn", ".light #lightClose"].map(x),
+      cmp: [".cmp .cmp-modes .vm-btn", ".cmp .cmp-annb", ".cmp #mirBtn", ".cmp #mirVBtn", ".cmp #guidesBtn", ".cmp .cmp-maskb", ".cmp .cmp-helpb", ".cmp .cmp-bar > button[data-a=close]:not(.cmp-lbtn)"].map(x),
+    };
+  });
+  const libSplit = () => p.evaluate(() => document.body.classList.contains("light-split"));
+  const wasSplit = await libSplit();
+  if (wasSplit){ await p.click(".cmp .cmp-libb"); await until(async () => !(await libSplit())); } // (full width: a narrow compare wraps its bar)
+  const re = (await until(async () => { const v = await rightEnd(); return v.cmp.join() === v.light.join() && v; })) || await rightEnd(); // (the split's slide-out settles)
+  t.eq("…the bar's right end (mode, ✎, mirror, flip, guides, ◱, ?, ✕) sits where the viewer's does", re.cmp, re.light);
+  t.ok("…(all of them on screen)", re.light.every((v) => v != null), re);
+  if (wasSplit){ await p.click(".cmp .cmp-libb"); await until(libSplit); }
   await pickMode("one", ".cmp .cmp-modes");
   t.ok("…Single there goes back to the viewer, the set kept", await until(async () => !(await cmpOpen()) && (await vm()).label === "Single" && (await vm()).n === "2"));
-  await pickMode("cmp");
-  t.ok("…and Compare again", await until(() => cmpOpen()));
+  await p.click(".light #lightModes .vm-btn");
+  v = await vm();
+  t.ok("…Compare is usable there; Sequence greyed (pictures)", v.items[2].ok && !v.items[1].ok, v);
+  await p.click('.light #lightModes .vm-pop [data-m="cmp"]');
+  t.ok("the menu's Compare opens the comparison again", await until(() => cmpOpen()));
+  await pickMode("one", ".cmp .cmp-modes");
+  await until(async () => !(await cmpOpen()));
+  await dropOn(".light .light-bar", [A]);
+  t.ok("a drop in Single with a set opens Compare with the whole set", await until(async () => (await cmpOpen()) && (await chips()).length === 3));
+  await p.click(`.cmp .cmp-chip[data-id="${A}"]`, { button: "middle" });
+  t.eq("a middle-click on a chip removes that layer", (await until(async () => { const c = await chips(); return c.length === 2 && c; })).map((c) => c.id).sort(), [B, C3].sort());
   await p.keyboard.press("Escape");
   await until(async () => !(await cmpOpen()));
+  t.eq("…and the viewer's set forgets it (Esc: 2 files, not 3)", (await vm()).n, "2");
+  await pickMode("cmp");
+  await until(() => cmpOpen());
+  await p.click(`.cmp .cmp-chip[data-id="${B}"]`, { button: "middle" });
+  t.ok("removing all but one: the last file goes on alone, in Single", await until(async () => { const x = await vm(); return !(await cmpOpen()) && x.label === "Single" && !x.n && (await L.lightTitle(p)) === "c_c.png"; }), await vm());
+  await dropOn(".light .light-bar", [B, A]);
+  await until(async () => (await cmpOpen()) && (await chips()).length === 3);
+  await p.click(`.cmp .cmp-chip[data-id="${C3}"]`, { button: "middle" });
+  await until(async () => (await chips()).length === 2);
+  await p.keyboard.press("Escape");
+  await until(async () => !(await cmpOpen()));
+  t.ok("the viewer's own file removed in the compare: Esc lands on a file still in the set, 2 files", await until(async () => (await L.lightTitle(p)) !== "c_c.png" && (await vm()).n === "2"), [await L.lightTitle(p), await vm()]);
+  await p.keyboard.press("Escape"); await p.keyboard.press("Escape");
+  await L.lightGone(p);
+  // a video dropped on a video (Single): Sequence, the next mode after Single
+  await L.openLight(p, V1);
+  await L.waitMedia(p, "video");
+  await dropOn(".light .light-bar", [V2]);
+  t.ok("a video dropped on a video (Single) plays both as a Sequence", await until(async () => !(await p.$eval(".light .seqbar", (b) => b.hidden)) && (await vm()).label === "Sequence"));
+  t.ok("…not a comparison", !(await cmpOpen()));
   await p.keyboard.press("Escape"); await p.keyboard.press("Escape");
   await L.lightGone(p);
 
@@ -345,6 +400,49 @@ L.run(async (cfg, t) => {
   const tr = await p.locator(".light .seqbar .seq-track").boundingBox();
   await p.mouse.click(tr.x + tr.width * 0.8, tr.y + tr.height / 2);   // (2 s + 3 s: 80 % is 4 s, in clip 2)
   t.ok("a click on the track lands in the clip under it", await until(async () => /^Clip 2\/2/.test((await seq()).title)), (await seq()).title);
+  await p.keyboard.press("Escape"); await p.keyboard.press("Escape");
+  await L.lightGone(p);
+  // Every clip's real length splits the bar from the start (the library row has none): with 2 s / 3 s / 4 s clips the
+  // third one — neither on screen nor preloaded — is 4/9 of the bar while the first plays.
+  await clearSel();
+  await select([V1, V2, V3]);
+  await p.click("#viewSelBtn");
+  await p.waitForSelector(".light.on .seqbar:not([hidden])", { timeout: 10000 });
+  // (paused on the first clip: played on, the later clips' players would give their lengths anyway)
+  await L.waitMedia(p, "video");
+  await p.evaluate(() => document.querySelector(".light video.view-media")?.pause());
+  const segW = () => p.evaluate(() => [...document.querySelectorAll(".light .seqbar .seq-seg")].map((e) => parseFloat(e.style.width)));
+  t.ok("…the segments are as long as the clips (2 : 3 : 4) on the first clip", await until(async () => {
+    const w = await segW();
+    return w.length === 3 && Math.abs(w[0] - 22.2) < 1.5 && Math.abs(w[1] - 33.3) < 1.5 && Math.abs(w[2] - 44.4) < 1.5;
+  }), await segW());
+  t.ok("…still on the first clip", /^Clip 1\/3/.test((await seq()).title), (await seq()).title);
+  // The library beside the viewer: a click / Space on a file shows it in Single (a sequence ends, a compare closes).
+  const libOn = () => p.evaluate(() => document.body.classList.contains("light-split"));
+  const libWas = await libOn();
+  if (!libWas){ await p.click(".light #libBtn"); await until(libOn); }
+  const seqShown = () => p.$eval(".light .seqbar", (b) => !b.hidden);
+  await p.click(`.card[data-id="${A}"]`);
+  t.ok("library beside a sequence: a click on a picture ends the sequence and shows it (Single)", await until(async () => !(await seqShown()) && (await L.lightTitle(p)) === "c_a.png" && (await vm()).label === "Single"), [await L.lightTitle(p), await vm()]);
+  await p.hover(`.card[data-id="${B}"]`);
+  await p.keyboard.press("Space");
+  t.ok("…Space over another file shows that one", await until(async () => (await L.lightTitle(p)) === "c_b.png"), await L.lightTitle(p));
+  await p.keyboard.press("Space");
+  await p.waitForTimeout(200);
+  t.ok("…Space again over the file on screen keeps the viewer (no toggle)", !!(await p.$(".light.on")) && (await L.lightTitle(p)) === "c_b.png");
+  // the viewer's own file removed in the compare, then clicked in the library: that file, not a layer left
+  await dropOn(".light .light-bar", [C3, A]);
+  await until(async () => (await cmpOpen()) && (await chips()).length === 3);
+  await p.click(`.cmp .cmp-chip[data-id="${B}"]`, { button: "middle" });
+  await until(async () => (await chips()).length === 2);
+  await p.click(`.card[data-id="${B}"]`);
+  await p.waitForTimeout(200);
+  t.ok("…a click on the file removed in the compare shows that file (wanted again)", await until(async () => !(await cmpOpen()) && (await L.lightTitle(p)) === "c_b.png"), [await cmpOpen(), await L.lightTitle(p)]);
+  await dropOn(".light .light-bar", [C3]);
+  await until(() => cmpOpen());
+  await p.click(`.card[data-id="${A}"]`);
+  t.ok("…a click beside an open compare closes it and shows the file in Single", await until(async () => !(await cmpOpen()) && (await L.lightTitle(p)) === "c_a.png" && (await vm()).label === "Single"), [await cmpOpen(), await L.lightTitle(p)]);
+  if (!libWas){ await p.click(".light #libBtn"); await until(async () => !(await libOn())); } // (as it was: the touch part counts on it)
   await p.keyboard.press("Escape"); await p.keyboard.press("Escape");
   await L.lightGone(p);
   await p.context().close();

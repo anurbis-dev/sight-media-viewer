@@ -47,7 +47,8 @@
 // .scrubUrl — the calls viewers/video.js and video-cache.js make). The multi-clip clock, one element per layer and
 // the shared pan / zoom stay compare's own: a mounted viewer per clip would bring its own zoom, claim and decoders.
 // createCompare(host) — host: { api, store, mediaSrc, putSetting, openInLight(asset, layerFiles) (⤢), paintModes(box, layerFiles), versionsOf(id),
-// toggleLib() / libOn() (the ◧ button: a library beside the viewer; no button without toggleLib), and for annotating:
+// toggleLib() / libOn() (the ◧ button: a library beside the viewer; no button without toggleLib), onRemove(id) (a layer
+// removed: forget it; the last one left then goes to openInLight(asset, [asset]) — Single), and for annotating:
 // onView(view) — the selected layer's viewer when its surface or its file changes (view: {asset, wrap, media,
 // isVid, geom, unturn, layerHost} or null; layerHost = that `.cmp-ly`). Hiding a layer, or Over / Difference, keeps that element, so onView is not
 // called again. onPlaced() — pan / zoom / splits moved, onTime() — the playhead moved, onClose(), onAnnotButton() }.
@@ -66,7 +67,7 @@ const RC = globalThis.SightReviewCore;
 const COLORS = ["#4c9aff", "#ff9f0a", "#34c759", "#ff453a", "#af52de", "#32ade6", "#ffd60a", "#ff6482"];
 // [layout, its label key (compare.layout.<k>: the name, .title: the button's tooltip), its key]
 const LAYOUTS = [["stack", "compare.layout.stack", "Digit1"], ["grid", "compare.layout.grid", "Digit2"], ["row", "compare.layout.row", "Digit3"], ["col", "compare.layout.col", "Digit4"]];
-// The bar's icons (the layout and swipe drop-downs, See-through, Over / Difference): the names are in the menus and tooltips.
+// The bar's icons (the layout and swipe drop-downs, Cycle, See-through, Over / Difference): the names are in the menus and tooltips.
 const svg = (body) => `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
 const ICON = {
   stack: svg(`<rect x="8" y="3" width="13" height="11" rx="1.5"/><path d="M16 17v1.5a1.5 1.5 0 0 1-1.5 1.5h-10A1.5 1.5 0 0 1 3 18.5v-8A1.5 1.5 0 0 1 4.5 9H5"/>`),
@@ -79,6 +80,8 @@ const ICON = {
   thru: svg(`<rect x="4" y="4" width="16" height="16" rx="1.5"/><path d="M4 4h8v8H4zM12 12h8v8h-8z" fill="currentColor" fill-opacity=".45" stroke="none"/>`),
   over: svg(`<rect x="3" y="3" width="12" height="12" rx="1.5"/><rect x="9" y="9" width="12" height="12" rx="1.5" fill="currentColor" fill-opacity=".45"/>`),
   difference: svg(`<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 0 0 17z" fill="currentColor" stroke="none"/>`),
+  // Cycle (X): two pictures, round arrows between them — the layer order turns round.
+  cycle: svg(`<rect x="2.5" y="2.5" width="9" height="7.5" rx="1.3"/><rect x="12.5" y="14" width="9" height="7.5" rx="1.3"/><path d="M14.5 5.5h2.5a3 3 0 0 1 3 3v2.5"/><path d="M18 9.5l2 2 2-2"/><path d="M9.5 18.5H7a3 3 0 0 1-3-3V13"/><path d="M2 14.5l2-2 2 2"/>`),
 };
 const SWIPES = [["off", "compare.swipe.off", "swipeOff"], ["x", "compare.dir.x", "swipeX"], ["y", "compare.dir.y", "swipeY"]];
 // A layout as stored (prefs, a note) → {layout, swipe}: "swipe" (before 0.112, and what a note writes for
@@ -93,7 +96,7 @@ const PREF_KEY = "sight.compare";
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const isVideo = (a) => a.kind === "video";
-// The top bar shows one line (compare.hint, key-help.js's HELP_HINT); the controls themselves are listed by helpGroups() in the "?" overlay.
+// The controls are listed by helpGroups() in the "?" overlay (the bar carries no hint line since 0.175).
 export const comparable = (a) => !!a && a.status !== "missing" && (a.kind === "image" || a.kind === "video" || a.ext === ".psd");
 
 // How much one comparison may hold: every layer is a live <video> decoder or a full-size picture, all on screen at
@@ -187,18 +190,19 @@ export function createCompare(host){
     if (C) close();
     const el = document.createElement("div");
     el.className = "cmp";
-    // The right end of the bar is the lightbox's (notes, eye, compare, annotate, mirror, guides, close), so every viewer looks alike.
+    // The right end of the bar is the lightbox's, in the same order and spacing (mode ▾, notes, eye, annotate, mirror, flip,
+    // guides, ◱, ?, ✕), so switching Single / Sequence / Compare leaves every icon where it was. ◱ (the lightbox's mask)
+    // has no meaning here: it stays as a disabled place-holder (hidden with a host that has no mode menu, like ⧉ is shown).
     el.innerHTML = `
       <div class="cmp-bar">
         <button class="btn ghost cmp-libb" data-a="lib" type="button" style="width:40px;padding:0" title="${ea("compare.lib.title")}" aria-label="${ea("compare.lib.aria")}" hidden>◧</button>
         <b>${ea("compare.title")}</b>
         <div class="cmp-dd" data-dd="layout"><button type="button" class="cmp-b cmp-ddb" aria-haspopup="menu" aria-expanded="false"></button><div class="cmp-ddpop" role="menu" hidden></div></div>
         <div class="cmp-dd" data-dd="swipe"><button type="button" class="cmp-b cmp-ddb" data-a="swipe" aria-haspopup="menu" aria-expanded="false" title="${ea("compare.swipe.title")}" aria-label="${ea("compare.swipe")}"></button><div class="cmp-ddpop" role="menu" hidden></div></div>
-        <button type="button" class="cmp-b" data-a="flip" title="${ea("compare.flip.title")}">${ea("compare.flip")}</button>
+        <button type="button" class="cmp-b cmp-ib" data-a="flip" title="${ea("compare.flip.title")}" aria-label="${ea("compare.flip")}">${ICON.cycle}</button>
         <button type="button" class="cmp-b cmp-ib" data-a="thru" title="${ea("compare.thru.title")}" aria-label="${ea("compare.thru")}">${ICON.thru}</button>
-        <div class="cmp-seg" data-g="blend"><button type="button" class="cmp-ib" data-v="over" title="${ea("compare.blend.over.title")}" aria-label="${ea("compare.blend.over")}">${ICON.over}</button><button type="button" class="cmp-ib" data-v="difference" title="${ea("compare.blend.difference.title")}" aria-label="${ea("compare.blend.difference")}">${ICON.difference}</button></div>
+        <button type="button" class="cmp-b cmp-ib" data-a="blend"></button>
         <span class="cmp-hint"></span>
-        <button class="btn ghost cmp-helpb" data-a="help" type="button" style="width:40px;padding:0" title="${ea("compare.helpBtn.title")}" aria-label="${ea("compare.helpBtn.aria")}">?</button>
         <div class="vm-anchor cmp-modes" hidden></div>
         <button class="btn ghost an-btn cmp-notesb" type="button" style="width:40px;padding:0" title="${ea("compare.notes.title")}" aria-label="${ea("compare.notes.aria")}" hidden><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5"/></svg><span class="an-badge" hidden></span></button>
         <button class="btn ghost cmp-eyeb" type="button" style="width:40px;padding:0" aria-label="${ea("compare.eye.aria")}" hidden></button>
@@ -210,6 +214,8 @@ export function createCompare(host){
           <button class="btn ghost" id="guidesBtn" type="button" style="width:40px;padding:0" title="${ea("compare.guides.title")}" aria-label="${ea("compare.guides.aria")}" aria-haspopup="menu" aria-expanded="false" aria-controls="guidesPop"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 3v18M3 4h18"/><path d="M4 8h2.2M4 12h2.2M4 16h2.2M8 4v2.2M12 4v2.2M16 4v2.2M20 4v2.2"/><path d="M12 8v12M8 14h12" stroke-dasharray="1.6 2.2"/></svg></button>
           <div class="top-pop gd-pop" id="guidesPop" hidden role="menu"></div>
         </span>
+        <button class="btn ghost cmp-maskb" type="button" style="width:40px;padding:0" disabled tabindex="-1" aria-hidden="true" title="${ea("compare.mask.title")}">◱</button>
+        <button class="btn ghost cmp-helpb" data-a="help" type="button" style="width:40px;padding:0" title="${ea("compare.helpBtn.title")}" aria-label="${ea("compare.helpBtn.aria")}">?</button>
         <button class="btn ghost" data-a="close" type="button" style="width:40px;padding:0" title="${ea("compare.close.title")}" aria-label="${ea("compare.close.aria")}">✕</button>
       </div>
       <div class="cmp-stage"></div>
@@ -240,6 +246,7 @@ export function createCompare(host){
     // A host with the mode menu (paintModes: Single / Sequence / Compare) leaves the comparison from there; the ⧉ button
     // is only for a host without one.
     el.querySelector(".cmp-lbtn").hidden = !!host.paintModes;
+    el.querySelector(".cmp-maskb").hidden = !host.paintModes;
     mount.appendChild(el);
     window.sightTrackBarH?.(el, el.querySelector(".cmp-bar")); // (--bar-h: the annotate toolbar sits under the zoomed bar)
     C = {
@@ -592,7 +599,6 @@ export function createCompare(host){
     // (prefixed: a bare "row" is the sidebar's menu-row class, whose fixed height flattened the Row layout to nothing)
     st.className = "cmp-stage lay-" + P.layout + curs.map((c) => " " + c).join(""); // (cursors.js keeps its classes)
     setCursor(st, "base", vids().length ? null : "grab"); // pictures only: a left drag pans
-    C.el.querySelector(".cmp-hint").textContent = host.showHelp ? T("compare.hint") : ""; // (it points at "?": no hook, no button, no hint; the span stays as the bar's spacer)
     host.paintModes?.(C.el.querySelector(".cmp-modes"), C.layers.map((l) => l.a)); // (the mode menu: Single / Sequence / Compare)
     setCursor(st, "hover", null); // (the splits are rebuilt: the next pointer move finds one again)
     const name = (l) => `<i style="background:${l.color}"></i>${esc(l.a.name)}`;
@@ -1203,13 +1209,17 @@ export function createCompare(host){
     const sv = P.swipe ? P.dir : "off";
     paintDd("swipe", ICON[SWIPES.find((x) => x[0] === sv)[2]], !!P.swipe, T("compare.swipe.title"),
       SWIPES.map(([k, n, ic]) => ({ v: k, icon: ICON[ic], label: T(n), key: k === "off" ? "S" : "V", on: k === sv })), !stacked());
-    el.querySelectorAll(".cmp-seg[data-g=blend] button").forEach((b) => {
-      const on = b.dataset.v === P.blend;
-      b.classList.toggle("on", on);
-      b.setAttribute("aria-pressed", on ? "true" : "false");
-      b.disabled = !stacked();
-    });
-    el.querySelector(".cmp-seg[data-g=blend]").classList.toggle("dis", !stacked());
+    // Over / Difference: one button showing the blend in use; a click toggles it (D).
+    const bl = el.querySelector("[data-a=blend]");
+    if (bl.dataset.v !== P.blend){
+      bl.dataset.v = P.blend;
+      bl.innerHTML = ICON[P.blend] || ICON.over;
+      bl.title = T(`compare.blend.${P.blend}.title`);
+      bl.setAttribute("aria-label", T("compare.blend", { name: T(`compare.blend.${P.blend}`) }));
+    }
+    bl.classList.toggle("on", P.blend === "difference");
+    bl.setAttribute("aria-pressed", P.blend === "difference" ? "true" : "false");
+    bl.disabled = !stacked();
     const fl = el.querySelector("[data-a=flip]");
     fl.disabled = !flipOn();
     const th = el.querySelector("[data-a=thru]");
@@ -1506,13 +1516,19 @@ export function createCompare(host){
     C.focusDirty = true;
     retune();
   }
-  // A / B flip (X, the bar's A / B): in Stack with Swipe off, the layer after the one on top is shown alone (selected);
-  // again: the next one, round the chips. Two layers: A, B, A… A stack with every layer on starts with the second.
-  const flipOn = () => stacked() && !P.swipe && C.layers.length > 1;
-  function flip(){
-    if (!flipOn()){ if (C.layers.length > 1) toast(T("compare.msg.flipStack")); return; }
-    const i = C.layers.indexOf(frameLayer());
-    solo(C.layers[(i + 1) % C.layers.length].id);
+  // Cycle (X, the bar's round-arrows button): the layer order turns round — the first visible chip goes to the end and
+  // the next one comes first (on top in Stack, the first region / tile otherwise); Shift (Shift+X, Shift+click, right-click
+  // or long-press on the button) the other way. Nothing is hidden or shown: hidden layers keep their places and only
+  // the visible ones turn (all of them when fewer than two are visible). The selection stays (as a chip drag).
+  const flipOn = () => C.layers.length > 1;
+  function flip(back){
+    if (!flipOn()) return;
+    const vis = visible(), pool = vis.length > 1 ? vis : [...C.layers];
+    const slots = pool.map((l) => C.layers.indexOf(l));
+    const turned = back ? [pool[pool.length - 1], ...pool.slice(0, -1)] : [...pool.slice(1), pool[0]];
+    slots.forEach((s, i) => { C.layers[s] = turned[i]; });
+    C.focusDirty = true;
+    retune();
   }
   // Ctrl+click: this layer alone, or every layer when it already is. The clicked layer ends up selected.
   function solo(id){
@@ -1529,9 +1545,18 @@ export function createCompare(host){
     C.focusDirty = true;
     retune();
   }
+  // A removed layer (middle-click / its ×) is forgotten by the host too (host.onRemove: the viewer's set); the
+  // last file left goes on alone in the host's single viewer (host.openInLight), else the comparison closes.
   function remove(id){
-    if (C.layers.length <= 1){ close(); return; }
     const gone = layer(id);
+    if (!gone) return;
+    host.onRemove?.(id);
+    if (C.layers.length <= 2){
+      const rest = C.layers.find((l) => l.id !== id);
+      close();
+      if (rest) host.openInLight?.(rest.a, [rest.a]);
+      return;
+    }
     dropScrub(gone);
     for (const m of gone?.media || []) releaseMedia(m);
     C.layers = C.layers.filter((l) => l.id !== id);
@@ -1787,16 +1812,17 @@ export function createCompare(host){
         else if (b.dataset.v) pickDd(dd.dataset.dd, b.dataset.v);
         return;
       }
-      const g = b.closest(".cmp-seg")?.dataset.g;
-      if (g){ setPref(g, b.dataset.v); return; }
       const a = b.dataset.a;
       if (a === "close") close();
       else if (a === "annot") host.onAnnotButton?.();
       else if (a === "lib") host.toggleLib?.();
       else if (a === "help") host.showHelp?.();
       else if (a === "thru") setPref("thru", !P.thru);
-      else if (a === "flip") flip();
+      else if (a === "flip") flip(e.shiftKey);
+      else if (a === "blend") setPref("blend", P.blend === "difference" ? "over" : "difference");
     });
+    // Cycle the other way without a keyboard: right-click, or a long-press on touch (contextmenu).
+    el.querySelector("[data-a=flip]").addEventListener("contextmenu", (e) => { e.preventDefault(); if (!e.target.closest("button").disabled) flip(true); });
     el.querySelector("#mirBtn").onclick = () => toggleMir("x");
     el.querySelector("#mirVBtn").onclick = () => toggleMir("y");
     el.querySelector(".cmp-tl").addEventListener("click", (e) => {
@@ -2218,7 +2244,7 @@ export function createCompare(host){
       ["KeyS", () => { if (stacked()) setPref("swipe", !P.swipe); else toast(T("compare.msg.swipeStack")); }],
       ["KeyT", () => { if (stacked()) setPref("thru", !P.thru); else toast(T("compare.msg.thruStack")); }],
       ["KeyV", () => { if (swiping()) setPref("dir", P.dir === "x" ? "y" : "x"); }],
-      ["KeyX", () => { if (!e.repeat) flip(); }], // (held: one flip, not a strobe)
+      ["KeyX", () => { if (!e.repeat) flip(false); }], ["Shift+KeyX", () => { if (!e.repeat) flip(true); }], // (held: one turn, not a strobe)
       ["KeyF", () => fit()], ["Digit0", () => actual()],
       ["KeyH", () => toggleVis(C.sel)],
       ["Shift+KeyM", () => toggleMir("x")], ["Shift+KeyV", () => toggleMir("y")],
@@ -2372,7 +2398,7 @@ export function createCompare(host){
       { group: h("group.layers"), rows: [
         [["↑", "↓"], h("selStep")],
         [["H"], h("hideSel")],
-        [["X"], h("flip")],
+        [["X", "Shift+X"], h("flip")],
         [[k("clickChip")], h("clickChip")],
         [[k("ctrlClickChip")], h("solo")],
         [[k("middleClickChip"), "×"], h("remove")],
@@ -2430,25 +2456,19 @@ function injectStyles(){
 .cmp.on { opacity: 1; }
 /* host.container: the compare fills the host's element (its top bar stays the host's) */
 .cmp.cmp-in { position: absolute; inset: 0; }
-.cmp-bar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--border); background: var(--surface, #1b1c20); flex: none; flex-wrap: wrap; }
+.cmp-bar { display: flex; align-items: center; gap: 12px; padding: 8px 16px; border-bottom: 1px solid var(--border); background: var(--surface, #1b1c20); flex: none; flex-wrap: wrap; }
 /* (a narrow compare — beside the library — wraps its bar instead of squeezing the buttons' labels; --bar-h follows) */
 .cmp-bar > * { flex-shrink: 0; }
 .cmp-bar > .cmp-hint { flex-shrink: 1; }
 .cmp-bar > b { font-size: 13px; margin-right: 4px; }
 .cmp-hint { flex: 1; min-width: 0; color: var(--subtle); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: right; }
-.cmp-seg { display: inline-flex; background: var(--surface-2); border-radius: 7px; padding: 2px; gap: 1px; }
-.cmp-seg button { height: 24px; padding: 0 10px; border-radius: 5px; color: var(--muted); font-size: 12px; }
-.cmp-seg button:hover { color: var(--fg); }
-.cmp-seg button.on { background: var(--surface-3, #2a2b31); color: var(--accent); }
 .cmp-b { height: 28px; min-width: 28px; padding: 0 9px; border-radius: 7px; color: var(--muted); background: var(--surface-2); font-size: 12px; white-space: nowrap; }
 .cmp-b:hover { color: var(--fg); }
 .cmp-b.on { color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
-.cmp-b[hidden], .cmp-seg[hidden] { display: none; }
-.cmp-b:disabled, .cmp-seg button:disabled { opacity: .4; cursor: default; color: var(--muted); }
+.cmp-b[hidden] { display: none; }
+.cmp-b:disabled { opacity: .4; cursor: default; color: var(--muted); }
 .cmp-b:disabled.on { box-shadow: none; }
-.cmp-seg.dis button.on { background: none; }
 .cmp-ib { display: inline-flex; align-items: center; justify-content: center; }
-.cmp-seg button.cmp-ib { padding: 0 7px; }
 .cmp-b.cmp-ib { padding: 0 5px; }
 /* Bar drop-downs (layout, swipe): an icon + ▾; the menu names the options. */
 .cmp-dd { position: relative; display: inline-flex; flex: none; }

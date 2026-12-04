@@ -8,10 +8,10 @@
 //   - labels: with ?t=mark the bar, the buttons' tooltips / aria labels, the chips, "+ Add", the hint, the toasts and
 //     every helpGroups() group / row come from host.t; without it the English of labels.js (Sight's);
 //   - hooks: ✎ / ? / guides in the bar (and their "?" rows) only with onAnnotButton / showHelp / guides !== false, the
-//     "Hit ?" hint only with showHelp; the timeline track keeps a usable width on the phone (its own row); a store
+//     no "Hit ?" hint line (0.175); the timeline track keeps a usable width on the phone (its own row); a store
 //     with no video / convertForPlayback plays and scrubs a video layer without errors; a full one gets the RAM calls;
-//   - A / B flip: X or the bar's A / B (tap) in Stack with Swipe off shows the next layer alone, again the other one;
-//     hidden with Swipe on and in Tile (X then toasts); listed in the "?" list. Settings go through host.getSetting / putSetting.
+//   - Cycle: X or the bar's round-arrows button (tap) turns the layer order round (the first goes to the end), nothing
+//     hidden; Shift+X / Shift+click / right-click the other way; hidden layers keep their places; in every layout; listed in "?". Settings go through host.getSetting / putSetting.
 "use strict";
 const fs = require("fs");
 const path = require("path");
@@ -59,7 +59,7 @@ L.run(async (cfg, t) => {
       document.querySelector(".cmp-bar > b").textContent, document.querySelector(".cmp-hint").textContent,
       document.querySelector('.cmp-dd[data-dd=layout] [data-v=grid] .nm').textContent, document.querySelector(".cmp-addb")?.textContent,
       window.cmp.helpGroups().map((g) => g.group).join(","),
-    ]), ["Compare", "Hit ? for detailed controls description and full hotkeys mapping list", "Tile", "+ Add", "Layout,Layers,View,General"]);
+    ]), ["Compare", "", "Tile", "+ Add", "Layout,Layers,View,General"]);
     // a picture fitted in the stage: the media box stays inside the frame
     const fitIn = async () => p.evaluate(() => {
       const f = document.querySelector("#frame").getBoundingClientRect(), m = document.querySelector(".cmp-m").getBoundingClientRect();
@@ -99,7 +99,7 @@ L.run(async (cfg, t) => {
       const el = document.querySelector(".cmp"), out = [];
       el.querySelectorAll(".cmp-bar [title], .cmp-tl [title], .cmp-layers [title]").forEach((x) => out.push(["title", x.title]));
       el.querySelectorAll("[aria-label]").forEach((x) => out.push(["aria", x.getAttribute("aria-label")]));
-      el.querySelectorAll(".cmp-bar > b, .cmp-ddpop .nm, .cmp-bar [data-a=flip], .cmp-hint, .cmp-addb").forEach((x) => out.push(["text", x.textContent]));
+      el.querySelectorAll(".cmp-bar > b, .cmp-ddpop .nm, .cmp-addb").forEach((x) => out.push(["text", x.textContent]));
       return out;
     });
     t.eq(`${tag}: t=mark: every title / aria label / bar text from host.t`, texts.filter(([, s]) => !/^«compare\.[\w.]+»$/.test(s)), []);
@@ -136,7 +136,6 @@ L.run(async (cfg, t) => {
     const vid = cfg.base + "/api/file/" + cfg.ids["r5_clip.mp4"];
     await open("bare=1&vid=" + encodeURIComponent(vid), ["v1", "a1"]);
     t.eq(`${tag}: bare host: no ✎, no ?, no guides, no ◧ (no toggleLib)`, [await shown(".cmp-annb"), await shown(".cmp-helpb"), await shown(".cmp-bar .gd-anchor"), await shown(".cmp-libb")], [false, false, false, false]);
-    t.eq(`${tag}: …no "Hit ?" hint either (no showHelp)`, await p.$eval(".cmp-hint", (x) => x.textContent), "");
     const bareKeys = await helpKeys();
     t.ok(`${tag}: …nor their "?" rows`, !["A", "C", "Shift+H", "Guides", "?"].some((k) => bareKeys.includes(k)), bareKeys);
     t.ok(`${tag}: …a video layer plays from a store with no video / convertForPlayback`, !!await p.waitForFunction(() => {
@@ -161,36 +160,44 @@ L.run(async (cfg, t) => {
     await p.waitForTimeout(800);
     t.ok(`${tag}: a full store: its RAM window calls are made`, await p.evaluate(() => window.__log.some((x) => x.m === "focus") && window.__log.some((x) => x.m === "cache")));
 
-    // ---- A / B flip -------------------------------------------------------------------------------------------
+    // ---- Cycle (X) ----------------------------------------------------------------------------------------------
     await open("");
     const chips = () => p.$$eval(".cmp-chip", (x) => x.map((c) => c.dataset.id + (c.classList.contains("off") ? "-" : "+") + (c.classList.contains("sel") ? "*" : "")));
     const flipOn = () => p.$eval("[data-a=flip]", (b) => b.getClientRects().length > 0 && !b.disabled);
-    t.eq(`${tag}: Stack with Swipe on: the A / B button disabled`, await flipOn(), false);
-    if (!touch){
-      await p.keyboard.press("KeyX"); await p.waitForTimeout(60);
-      t.eq(`${tag}: …X says it is a Stack-with-Swipe-off option`, await p.$eval(".cmp > .cmp-toast", (x) => x.textContent), "A / B flip is a Stack option with Swipe off (1, S)");
-    }
-    await pickDd("swipe", "off");
-    t.eq(`${tag}: Swipe off: the A / B button works`, await flipOn(), true);
-    const flip = async () => { if (touch) await p.tap("[data-a=flip]"); else await p.keyboard.press("KeyX"); await p.waitForTimeout(80); };
+    const flip = async (back) => {
+      if (touch) await p.tap("[data-a=flip]");
+      else await p.keyboard.press(back ? "Shift+KeyX" : "KeyX");
+      await p.waitForTimeout(80);
+    };
+    t.eq(`${tag}: the cycle button is an icon, usable with Swipe on`, [await flipOn(), await p.$eval("[data-a=flip]", (b) => !!b.querySelector("svg") && !b.textContent.trim())], [true, true]);
+    const sel0 = await chips();
     await flip();
-    t.eq(`${tag}: ${touch ? "A / B tapped" : "X"}: B alone, selected`, await chips(), ["a1-", "a2+*"]);
-    t.ok(`${tag}: …B is the visible layer of the stack`, await p.evaluate(() => [...document.querySelectorAll(".cmp-ly")].filter((x) => !x.classList.contains("off")).map((x) => x.dataset.id).join() === "a2"));
-    await flip();
-    t.eq(`${tag}: …again: A alone`, await chips(), ["a1+*", "a2-"]);
-    if (!touch) { await p.click("[data-a=flip]"); await p.waitForTimeout(80); t.eq(`${tag}: …the button does the same`, await chips(), ["a1-", "a2+*"]); }
+    t.eq(`${tag}: ${touch ? "tapped" : "X"}: the order turns, both stay visible, the selection stays`, await chips(), [sel0[1], sel0[0]]);
+    await flip(true);
+    t.eq(`${tag}: …${touch ? "tapped again" : "Shift+X"}: back`, await chips(), sel0);
     await pickDd("layout", "grid");
-    t.eq(`${tag}: Tile: the A / B button disabled`, await flipOn(), false);
+    t.eq(`${tag}: Tile: the cycle button works too`, await flipOn(), true);
     t.ok(`${tag}: X is in the "?" list`, (await helpKeys()).includes("X"));
     // the stored look read through host.getSetting: Stack with Swipe off, three layers cycle
     await open("pref=" + encodeURIComponent(JSON.stringify({ layout: "stack", swipe: false })), ["a1", "a2", "a3"]);
-    t.eq(`${tag}: host.getSetting's look: Swipe off, the A / B button at once`, [await p.$eval("[data-a=swipe]", (x) => x.classList.contains("on")), await flipOn()], [false, true]);
+    t.eq(`${tag}: host.getSetting's look: Swipe off`, await p.$eval("[data-a=swipe]", (x) => x.classList.contains("on")), false);
+    const ids = async () => (await chips()).map((c) => c.slice(0, 2));
+    const vis = async () => (await chips()).every((c) => c.includes("+"));
     await flip();
-    t.eq(`${tag}: three layers: B alone`, await chips(), ["a1-", "a2+*", "a3-"]);
-    await flip();
-    t.eq(`${tag}: …then C`, await chips(), ["a1-", "a2-", "a3+*"]);
-    await flip();
-    t.eq(`${tag}: …then A again`, await chips(), ["a1+*", "a2-", "a3-"]);
+    t.eq(`${tag}: three layers: B, C, A — all visible`, [await ids(), await vis()], [["a2", "a3", "a1"], true]);
+    t.ok(`${tag}: …B is on top of the stack (the last child of .cmp-stack is the first chip)`, await p.evaluate(() => [...document.querySelectorAll(".cmp-stack > .cmp-ly")].pop()?.dataset.id === "a2"));
+    if (!touch){
+      await p.click("[data-a=flip]"); await p.waitForTimeout(80);
+      t.eq(`${tag}: …the button: C, A, B`, await ids(), ["a3", "a1", "a2"]);
+      await p.click("[data-a=flip]", { modifiers: ["Shift"] }); await p.waitForTimeout(80);
+      t.eq(`${tag}: …Shift+click: back to B, C, A`, await ids(), ["a2", "a3", "a1"]);
+      await p.click("[data-a=flip]", { button: "right" }); await p.waitForTimeout(80);
+      t.eq(`${tag}: …right-click: back to A, B, C`, await ids(), ["a1", "a2", "a3"]);
+      // a hidden layer keeps its place; only the visible ones turn
+      await p.click('.cmp-chip[data-id="a2"]'); await p.waitForTimeout(80);
+      await flip();
+      t.eq(`${tag}: B hidden: X swaps A and C round it`, await chips().then((c) => c.map((x) => x.slice(0, 3))), ["a3+", "a2-", "a1+"]);
+    }
     t.eq(`${tag}: the look is kept through host.putSetting (Swipe off), not localStorage`, await p.evaluate(() => localStorage.getItem("sight.compare")), null);
     await ctx.close();
   }

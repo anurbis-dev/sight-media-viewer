@@ -676,7 +676,7 @@ host's overlay title; key combos like `Shift+M` stay as they are), Sight passing
   `openInLight`, `paintModes`, `toggleLib` / `libOn` (the ◧ button, Sight's library split), `loadTurn` / `saveTurn`, the cache and snap hooks), `getSetting(key)` → string | null (the
   look, `sight.compare`; without it localStorage, Sight's). `assetById` may answer a promise.
 - bar buttons follow the hooks: no `toggleLib` → no ◧ (`.cmp-libb`); no `onAnnotButton` → no ✎ (`.cmp-annb`) and no A / C / Shift+H rows in `helpGroups()`;
-  no `showHelp` → no `?` button, no "Hit ?" hint (`.cmp-hint` stays, empty, as the bar's spacer) nor its "?" row; `guides: false` → no guides button (`.gd-anchor`) nor its "?" row (Sight binds
+  no `showHelp` → no `?` button nor its "?" row (`.cmp-hint` is always empty since 0.175: the bar's spacer); no `paintModes` → no ◱ place-holder (`.cmp-maskb`); `guides: false` → no guides button (`.gd-anchor`) nor its "?" row (Sight binds
   guides.js to `#guidesBtn` in `onOpen`). `.cmp-bar [hidden]` is `display: none !important`, so a host's own `.btn`
   rules cannot show them.
 - optional store calls: `convertForPlayback` (missing: no playback copy when the browser cannot decode a file, and no
@@ -1113,7 +1113,9 @@ swallows pointer, wheel and touch events. The other modes' "?" lists (lightbox p
 3D, compare — `cmp.helpGroups()`, library and board) are written by hand in index.html (`lightHelpGroups`,
 `browserHelpGroups`, `openModeHelp`) and shown with `showKeyHelp` (one `.kh-fixed` overlay on `<body>`, modal via
 `keyHelpOpen()` / `onKeyHelpKey` at the top of the keydown handler): a new or changed lightbox / compare / library
-shortcut must be added to those rows too. The top bars show only `HELP_HINT`. `.light.an-panel-on` sets `--an-right: 320px`; bars centred on the lightbox width
+shortcut must be added to those rows too. The top bars carry no hint line (0.175; `#lightHint` / `.cmp-hint` stay empty as spacers). The compare bar's right end
+(mode ▾, notes, eye, ✎, mirror, flip, guides, ◱, ?, ✕) mirrors the lightbox's in order, gap and padding, so a mode switch
+moves no icon — keep both in step (r0_compare_e2e measures them from each bar's right edge). `.light.an-panel-on` sets `--an-right: 320px`; bars centred on the lightbox width
 (`#v3dShade`, `#v3dAnim`) subtract it so they centre on the visible strip (left of the notes panel).
 
 **Host hooks** — `createAnnotator(host)` gets `api, putSetting, registerAutoClose, toast, getV3D,

@@ -1,6 +1,6 @@
 """Coreline R5 (docs/PLAN-coreline.md, "version compare"): compare.js hostable by a page that is not Sight —
 relative imports (served under /vendor/sight/ with /static/ blocked), host.container, the labels hook (compare.*
-keys in labels.js), bar buttons only with their hooks, optional store calls, the A / B flip (X). tests/r5_compare_host_e2e.cjs (its header lists the checks) drives the fake host page
+keys in labels.js), bar buttons only with their hooks, optional store calls, the layer cycle (X / Shift+X). tests/r5_compare_host_e2e.cjs (its header lists the checks) drives the fake host page
 tests/r5_compare_host.html, desktop and a phone. Sight's own compare is pinned by tests.test_r0_views (unchanged).
 
     python -m unittest tests.test_r5_compare_host

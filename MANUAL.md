@@ -106,7 +106,9 @@
   list; click a layer to view it alone, "Composite" to return to the full image.
 - **Library beside the player** — `Tab` (or ◧ at the left end of the lightbox's top bar) shows the sidebar
   and the library grid on the left and the lightbox / video player on the right, with a divider to drag
-  (the width is remembered; the sidebar's Canvas section is hidden there). Click a thumbnail to show it in the player (Ctrl / Shift-click only selects), drag pictures from the grid onto the frame
+  (the width is remembered; the sidebar's Canvas section is hidden there). Click a thumbnail — or press `Space` over it — to show it in the player in *Single*: an open comparison
+  closes, a sequence ends, and the file already on screen stays (Ctrl / Shift-click only selects; drag files onto the
+  viewer to add them instead), drag pictures from the grid onto the frame
   as reference images while annotating. `Tab` again (or ◧) gives the lightbox the whole window; it opens the
   way you left it. In a comparison (also one opened straight from the library) `Tab` and the ◧ at the left of its
   bar do the same: the library on the left, the comparison on the right. On a board `Tab` shows / hides the library beside it in the same way (◧ now sits at the
@@ -783,11 +785,13 @@
       see below), `V` (or the swipe menu) switches between side-by-side and top / bottom splits.
       Off — no split lines: every layer lies whole, the first chip on top; a press on the picture selects that
       top layer. Hide a layer (`H`) or drag the chips to see the ones under it.
-    - **A / B flip** (`X`, or the **A / B** button, usable in Stack with Swipe off): the layer under the one on top
-      is shown alone (and selected); press again for the next one — with two versions it flips A, B, A… Ctrl+click
-      a chip (solo it again) or click the hidden chips to show them again. While annotating, `X` deletes the
-      selected drawings, so use the button there. With Difference on, a layer alone is shown as it is.
-    - **Over** (the overlapping-squares icon) shows the layers as they are; **Difference** (the half-filled circle, `D`) — identical pixels turn black, so any
+    - **Cycle** (`X`, or the button with two pictures and round arrows; works in every layout): the layer order turns
+      round — the first chip goes to the end and the next one comes on top (in Swipe / Tile: into the first region /
+      cell); with two versions it flips A, B, A… Nothing is hidden or shown: hidden layers keep their places and
+      only the visible ones turn. The other way: `Shift+X`, Shift+click, right-click or long-press the button. While
+      annotating, `X` deletes the selected drawings, so use the button there.
+    - **Over / Difference** — one button showing the blend in use (overlapping squares = Over, half-filled circle =
+      Difference); a click or `D` toggles it. Over shows the layers as they are; Difference — identical pixels turn black, so any
       change stands out. Each layer is compared with all the layers below it, so the picture is the
       difference of the whole visible stack (with 5 files, of all 5); hide a layer (`H`) to take it out. With
       Swipe, a region holds its layer and every layer below it, so each region shows the difference of what
@@ -803,7 +807,8 @@
     offset — and can be pressed or let go mid-drag without a jump.
   - Layers bar at the bottom: **click a chip** shows / hides that layer (`H`; one brought back becomes the
     selected layer, `↑` / `↓` select). **Ctrl+click** (Cmd+click) solos it — that layer alone, or every layer
-    if it already is the only one. **Middle-click** removes it (or ×), drag a
+    if it already is the only one. **Middle-click** removes it (or ×) — for good: closing the comparison or
+    switching mode does not bring it back; when only one file is left, it goes on alone in *Single*. Drag a
     chip to reorder (touch: hold it, then drag; the whole chip follows) — the order is the order of the splits, the stack (first on top) and the tiles and is kept
     with a note written in the comparison. The first visible chip's picture sets the frame every layer is fitted
     to. A new comparison puts the file it was opened from first.
@@ -826,7 +831,9 @@
   - The right end of the top bar is the viewer's: the notes button (`C`, reads the selected layer's notes),
     the eye (`Shift+H`, drawings stay on show while watching, on every file in the stack that has them on
     this frame; Swipe cuts them with that layer's video), the mode menu (*Single* / *Sequence* leave the comparison),
-    annotate, mirror / flip of the selected layer, guides and ✕.
+    annotate, mirror / flip of the selected layer, guides, ◱ (greyed: the mask is the single viewer's), `?` and ✕ —
+    in the same places as in *Single* and *Sequence*, so switching modes moves no icon. The top bars carry no hint
+    line any more: `?` lists every control.
   - **Annotate** (✎ in the top bar, or `A`): the notes panel and drawing tools of the viewer, on the
     **selected layer** — notes and drawings go to that file, at its own frame (a video layer's local
     time). While annotating, a click on a layer chip picks that layer (showing it if hidden) instead of hiding it — that is how you annotate another file. Ctrl+click still solos. A note written here remembers the
@@ -849,6 +856,9 @@
   the name is in the menu and the tooltip. `Esc` closes
   the open menu. Beside the library (`Tab`) the comparison opens in the viewer's place
   and the library stays visible. Mouse, keyboard or touch alike.
+  Dropping library files on a single file (or *Add the N selected* on touch) switches the mode by itself:
+  videos dropped on a video play as a *Sequence*, anything else (pictures, a mix) opens *Compare*. On an open
+  sequence or comparison they join it (new clips / layers).
 - **Play in sequence** — select two or more videos (Ctrl-click them in the order you want: that order
   is kept; a Shift-range or a marquee adds them in grid order) and press Space over one of them, or
   click *▶▶ Sequence* in the top bar (the one button for the selection; also in the right-click menu and the palette). The clips play back
