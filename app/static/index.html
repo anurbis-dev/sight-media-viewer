@@ -475,7 +475,7 @@ html.ctrl-down .card { cursor: default; }
 .stack i { position: absolute; inset: 18px 36px; border-radius: 10px; overflow: hidden; border: 1px solid var(--border-strong); background: var(--card-bg); box-shadow: 0 12px 28px rgb(0 0 0 / .5); }
 .stack i img { width: 100%; height: 100%; object-fit: cover; }
 /* Ghost under the cursor while cards are dragged: the same pile as the inspector's, built off-screen. */
-.drag-ghost { position: fixed; left: -1000px; top: 0; width: 200px; height: 140px; pointer-events: none; }
+.drag-ghost { position: fixed; left: -1000px; top: 0; width: 200px; height: 140px; pointer-events: none; z-index: 2147483000; } /* (over everything: the lightbox / compare it is dropped on included) */
 .drag-ghost .more { padding: 2px 9px; border-radius: 999px; background: var(--surface-3); color: var(--fg); border: 1px solid var(--border-strong); }
 .stack .more { position: absolute; right: 10px; bottom: 8px; z-index: 8; font-size: 11px; color: var(--subtle); }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
@@ -638,12 +638,12 @@ label.field textarea { min-height: 72px; resize: vertical; }
 .v3d-gear[hidden], .v3d-shade[hidden], .v3d-explode[hidden], .v3d-sep[hidden] { display: none; }
 /* The same for the lightbox's .btn icons (mirror, annotate): .btn's display would beat [hidden]. */
 .btn[hidden] { display: none; }
-/* The viewer's mode menu (paintModes): one drop-down — One file / Sequence / Compare — in the lightbox and compare bars. */
+/* The viewer's mode menu (paintModes): one drop-down — Single / Sequence / Compare — in the lightbox and compare bars. */
 .vm-anchor { position: relative; flex: none; display: inline-flex; }
 .vm-anchor[hidden] { display: none; }
 .vm-btn { gap: 6px; height: 32px; padding: 0 8px 0 9px; font-size: 12px; white-space: nowrap; }
 .vm-btn svg { flex: none; }
-.vm-btn .vm-n { min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--accent); color: #fff; font-size: 10px; line-height: 16px; font-weight: 600; text-align: center; }
+.vm-btn .vm-n, #viewSelBtn .vm-n, #tsView .vm-n { display: inline-block; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--accent); color: #fff; font-size: 10px; line-height: 16px; font-weight: 600; text-align: center; }
 .vm-btn .vm-car { color: var(--muted); font-size: 10px; }
 .vm-pop { left: auto; right: 0; min-width: 260px; max-width: min(340px, calc(100vw - 24px)); }
 .vm-pop button { height: auto; min-height: 34px; padding: 6px 10px; align-items: flex-start; }
@@ -656,10 +656,6 @@ label.field textarea { min-height: 72px; resize: vertical; }
 .vm-it small { font-size: 11px; line-height: 1.35; color: var(--subtle); white-space: normal; }
 .vm-pop button.on .vm-it small { color: var(--subtle); }
 @media (pointer: coarse) { .vm-btn { height: 40px; } .vm-pop button { min-height: 44px; } }
-/* A narrow bar (a phone, the library beside the viewer, a large Interface scale) keeps the button's icon, count and ▾
-   and drops the mode's name, so the bar does not wrap; the menu still names every mode. */
-.light-bar, .cmp-bar { container-type: inline-size; }
-@container (max-width: 620px) { .vm-btn .vm-l { display: none; } }
 .light-bar { flex-wrap: wrap; } .light-bar > .light-hint { flex: 2 1 0; min-width: 0; } /* (a narrow viewer wraps its bar — the switch, ✕ — instead of pushing buttons off screen) */
 /* Compare opened from the lightbox beside the library keeps the library visible: it takes the lightbox's place. */
 body.light-split .cmp { left: var(--light-l, 0px); border-left: 1px solid var(--border); }
@@ -915,8 +911,7 @@ body.k-alt:not(.k-rot) .view.vid, body.k-alt:not(.k-rot) .view.vid .view-media, 
   <div id="ctx" class="ctx" hidden></div>
   <div class="touch-selbar" id="touchSelBar" hidden>
     <span class="ts-count" id="tsCount"></span>
-    <button class="btn" id="tsSeq" type="button" hidden>▶▶ Play in sequence</button>
-    <button class="btn" id="tsCmp" type="button" hidden><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" style="vertical-align:-3px;margin-right:4px"><rect x="3" y="5" width="11" height="14" rx="1.5"/><path d="M14 8h5.5A1.5 1.5 0 0 1 21 9.5v8a1.5 1.5 0 0 1-1.5 1.5H14"/><path d="M14 3v18" stroke-dasharray="2 2"/></svg>Compare</button>
+    <button class="btn" id="tsView" type="button" hidden></button>
     <button class="btn" id="tsMove" type="button" hidden title="Change their place in this collection's manual order">Move</button>
     <button class="btn" id="tsMoveEnd" type="button" hidden>To end</button>
     <button class="btn ghost" id="tsClose" type="button" style="width:40px;padding:0" aria-label="Leave selection mode" title="Leave selection mode">✕</button>
@@ -1003,8 +998,7 @@ body.k-alt:not(.k-rot) .view.vid, body.k-alt:not(.k-rot) .view.vid .view-media, 
         <div class="top-pop" id="sortPop" hidden></div>
         <button class="btn ghost icon" id="viewOptBtn" type="button" title="Display options. Right-click or long-press: back to the defaults" aria-label="Display options">▤</button>
         <div class="top-pop" id="viewOptPop" hidden></div>
-        <button class="btn ghost" id="seqBtn" type="button" title="Play the selected videos one after another, in the order they were selected (Space over a selected one)" aria-label="Play in sequence" hidden>▶▶<span class="tl-l"> Sequence</span><span class="tl-s"> Seq</span></button>
-        <button class="btn ghost" id="cmpSelBtn" type="button" title="Compare the selected images / videos side by side (K)" aria-label="Compare" hidden><svg class="tl-ix" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" style="vertical-align:-3px;margin-right:4px"><rect x="3" y="5" width="11" height="14" rx="1.5"/><path d="M14 8h5.5A1.5 1.5 0 0 1 21 9.5v8a1.5 1.5 0 0 1-1.5 1.5H14"/><path d="M14 3v18" stroke-dasharray="2 2"/></svg><span class="tl-l">Compare</span><span class="tl-s">Cmp</span></button>
+        <button class="btn ghost" id="viewSelBtn" type="button" hidden></button>
         <button class="btn ghost icon an-btn" id="boardNotesBtn" type="button" title="The board's notes — read them, click a picture to go there (C)" aria-label="Board notes" hidden><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5"/></svg><span class="an-badge" hidden></span></button>
         <button class="btn ghost icon" id="boardEyeBtn" type="button" aria-label="Show / hide drawings" hidden></button>
         <button class="btn ghost icon an-btn" id="boardAnnoBtn" type="button" title="Draw and write notes on the board (Shift+A). Right-click or long-press: reset every tool's settings" aria-label="Annotate the board" hidden><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20l1-4.5L16 4.5a2.1 2.1 0 0 1 3 3L8 18.5z"/><path d="M14 20h6"/></svg></button>
@@ -1029,7 +1023,7 @@ body.k-alt:not(.k-rot) .view.vid, body.k-alt:not(.k-rot) .view.vid .view-media, 
 import { createCanvasView } from "/static/canvas.js";
 import { createAnnotator } from "/static/annotate.js";
 import { createSightStore } from "/static/sight-store.js";
-import { createCompare, comparable, flash } from "/static/compare.js";
+import { createCompare, comparable, flash, cmpFit } from "/static/compare.js";
 import { FINE, FINE_SCRUB, attachViewerInput, dragButtons, pinchTracker, wheelDelta, zoomFactorDrag, zoomFactorWheel } from "/static/viewer-input.js";
 import { hotkey, runHotkeys } from "/static/keys.js";
 import { showKeyHelp, keyHelpOpen, onKeyHelpKey, isHelpKey, HELP_HINT } from "/static/key-help.js";
@@ -2358,6 +2352,7 @@ const annotBase = {
   putSetting: (k, v) => putSetting(k, v),
   author: () => localStorage.getItem("sight.reviewer") || "",
   zoomSettings: () => tileZoomSettings(), // (the notes list's thumbnail drag: Zoom button, Speed ÷ Tile divider, Invert)
+  viewZoomSettings: () => state.theme, // (an enlarged attached picture: the viewer's zoom / pan settings)
 };
 const annot = createAnnotator({
   ...annotBase,
@@ -2411,7 +2406,7 @@ const annot = createAnnotator({
   // The mode menu's Compare: usable with 2+ versions or files dropped for comparing.
   onVersions: (id, list) => { if (light && light.id === id){ light.cmpVers = list.length; paintCmpBtn(); } },
   // Library files dropped on the picture while not annotating: the comparison stack (not reference images).
-  dropForCompare: (ids) => addToCompareStack(ids),
+  dropForCompare: (ids) => viewerDropIds(ids),
   // A note added / resolved or the review state changed: the grid pill and the sidebar counts.
   // (a bundle import also lands on sequence clips that are not on screen: their timeline marks are re-read)
   onReviewChanged: (aid, o) => { scheduleRefreshItems(); scheduleMeta(); seqReviewChanged(aid); trkReviewChanged(aid, o); },
@@ -2467,6 +2462,8 @@ const cmpAnnot = createAnnotator({
   toast: (text) => flash(htmlToText(text)),
   appVersion: () => state.meta?.version || "",
   panScroll: (el) => attachPanScroll(el),
+  // Library files dropped on the picture while not annotating: new layers (viewerDropIds).
+  dropForCompare: (ids) => viewerDropIds(ids),
   // The compare runs every clip on one clock: the annotator stops / moves that clock, not the element.
   pauseVideo: () => cmp.pause(),
   seekVideo: (t) => cmp.seekLayer(cmp.selectedId(), t),
@@ -2525,9 +2522,13 @@ const cmp = createCompare({
   assetById: (id) => assetById(id),
   versionsOf: async (id) => (await api(`/api/assets/${id}/versions`)).items || [],
   openInLight: (a, files) => switchViewMode("one", files || [a], a.id), // ⤢ = One on that layer (the set's order kept)
-  paintModes: (box, files) => paintModes(box, files, "cmp"), // the One / Sequence / Compare switch in its bar
+  paintModes: (box, files) => paintModes(box, files, "cmp"), // the Single / Sequence / Compare switch in its bar
   showHelp: () => openModeHelp(),  // its "?" button
+  toggleLib: () => toggleLightSplit(), // its ◧ button: the library beside the viewer, as Tab
+  libOn: () => state.lightSplit,
   onOpen: (el) => {
+    bindViewerDrop(el); // (files dragged from the library beside it: new layers)
+    if (state.lightSplit && !light) applyViewDom(); // (opened from the library: the split comes with it, as with the lightbox)
     cmpAnnotUsed = new Set(); cmpView = null; cmpAnnotAsset = null; cmpAnnot.mount(el); bindAnnoReset(el.querySelector(".cmp-annb"), [annot, boardAnnot, cmpAnnot]);
     cmpGuideHost = { el, guideView: () => cmpView?.wrap || el.querySelector(".cmp-box, .cmp-cell:not(.off)"), guideGeom: null };
     guides.bind(cmpGuideHost);
@@ -2559,6 +2560,9 @@ const cmp = createCompare({
   onClose: () => {
     guides.close();
     cmpGuideHost = null;
+    // No lightbox under it: the library split goes with the comparison (cmp.isOpen() is still true here). A switch to
+    // Single opens the lightbox in the same task, which keeps the split.
+    if (state.lightSplit && !light) queueMicrotask(() => { if (!light && !cmp.isOpen()) applyViewDom(); });
     if (light){
       guides.bind(light);
       const a = light.asset;
@@ -2590,8 +2594,11 @@ let cmpGuideHost = null; // guides.js bind target while compare is open (the lig
 let cacheGen = 0; // bumped when the owner of the RAM windows changes (compare opens, compare closes)
 let compareSwap = 0; // openCompare calls still in flight: their close must not hand the windows back
 function bumpCacheGen(){ return ++cacheGen; }
-async function openCompare(ids, focus, session){
+let vcutGen = 0; // bumped by every openCompare (switchViewMode's light.vcut answers only its own open)
+async function openCompare(ids, focus, session, opts){
   closeVmPops();
+  vcutGen++;
+  if (light) light.vcut = null; // (switchViewMode sets it again for a compare it opened)
   // Own the windows before the pause: pause fires timeupdate, which would post this clip's focus and
   // leave the whole budget on it. A post already in flight is aborted and, if the server still runs it,
   // carries the old generation.
@@ -2605,7 +2612,7 @@ async function openCompare(ids, focus, session){
   for (const m of [light?.video, light?.audio]) { try { m?.pause(); } catch {} }
   compareSwap++;
   let ok = false;
-  try { ok = await cmp.open(ids, focus, session); }
+  try { ok = await cmp.open(ids, focus, session, opts); }
   finally { compareSwap--; }
   // Nothing opened, and no other open is still in flight (one finishing early must not drop the hold).
   // The lightbox owns the windows again, or they are released when no video is left — focusHeld had
@@ -2652,9 +2659,9 @@ function addToCompareStack(ids){
   if (!add.length){ flashV3DToast(ids.length ? "Only images and videos can be compared" : "Nothing to compare"); return; }
   st.push(...add.map((x) => x.id));
   paintCmpBtn();
-  flashV3DToast(`${st.length + 1} files to compare — K or Compare in the mode menu opens them`);
+  flashV3DToast(`${add.length} added — ${st.length + 1} files in the viewer; the mode menu shows them as a sequence or side by side`);
 }
-// The viewer's mode — ONE drop-down button, the same in the lightbox bar and the compare bar: One file / Sequence /
+// The viewer's mode — ONE drop-down button, the same in the lightbox bar and the compare bar: Single / Sequence /
 // Compare over the files in the viewer (the lightbox's set, lightCompareIds, or the compare's layers). It is always
 // there and keeps its place; a mode that can't be used now stays in the menu, greyed, with the reason — the bar does
 // not change shape with the state (the owner: buttons that came and went with the state were frustrating).
@@ -2662,8 +2669,9 @@ const VM_ICON = {
   one: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="1.5"/></svg>`,
   seq: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M3 6l8 6-8 6zM13 6l8 6-8 6z"/></svg>`,
   cmp: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="11" height="14" rx="1.5"/><path d="M14 8h5.5A1.5 1.5 0 0 1 21 9.5v8a1.5 1.5 0 0 1-1.5 1.5H14"/><path d="M14 3v18" stroke-dasharray="2 2"/></svg>`,
+  add: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>`,
 };
-const VM_NAME = { one: "One file", seq: "Sequence", cmp: "Compare" };
+const VM_NAME = { one: "Single", seq: "Sequence", cmp: "Compare" };
 const playableVid = (x) => x?.kind === "video" && x.status !== "missing";
 // The set as files, in its own order. The lightbox keeps the order it was given (light.vset: the selection /
 // sequence / compare order) while it still holds the file on screen and every file of the stack; else it is
@@ -2687,11 +2695,30 @@ function vmodeRows(files, mode, ctx = {}){
   const seq = { m: "seq", ok: vids >= 2, note: vids >= 2 ? `The ${vids} videos back to back`
     : "Needs 2 or more videos here — select them in the library and press Space, or drop them on the picture" };
   let cmpRow;
-  if (mode === "cmp" || n >= 2) cmpRow = { m: "cmp", ok: true, note: `The ${n} files side by side or stacked (K)` };
+  if (mode === "cmp" || n >= 2){
+    // (over the limit Compare opens the first ones that fit — compare.js CMP_LIMIT: dozens of clips at once would stall it)
+    // (counted as open() cuts: the file on screen first, two always)
+    let cf = mode === "cmp" ? files : files.filter(comparable);
+    const f0 = ctx.asset && cf.find((x) => x.id === ctx.asset.id);
+    if (f0) cf = [f0, ...cf.filter((x) => x !== f0)];
+    const fit = mode === "cmp" ? n : Math.max(Math.min(2, cf.length), cmpFit(cf));
+    cmpRow = { m: "cmp", ok: true, note: fit < cf.length ? `The first ${fit} of the ${cf.length} files side by side — more at once would overload the viewer (K)` : `The ${n} files side by side or stacked (K)` };
+  }
   else if (ctx.asset && !comparable(ctx.asset)) cmpRow = { m: "cmp", ok: false, note: "Only images and videos can be compared" }; // (before the versions: a PDF / a missing file has versions too)
   else if ((ctx.vers || 0) >= 2) cmpRow = { m: "cmp", ok: true, vers: true, label: "Compare versions", note: `The ${ctx.vers} versions of this file (K)` };
   else cmpRow = { m: "cmp", ok: false, note: "Drop files from the library on the picture (Tab shows it), or open a file with versions" };
-  return [one, seq, cmpRow];
+  // The touch way to add files (a finger cannot drag tiles): with the library beside the viewer, the files selected
+  // there that are not in the viewer yet join it, as a drop would (viewerDropIds). Only shown when there are some.
+  const rows = [one, seq, cmpRow];
+  if (lightSplitOn() && !(mode === "one" && ctx.asset && !comparable(ctx.asset))){ // (a PDF / 3D file: nothing to add to)
+    // (the lightbox: what it really holds — the clips and the stack; the files shown also count the selection beside it
+    // as a fallback, which adding makes stick: a video then becomes a clip at the sequence's end)
+    const have = new Set(ctx.have || files.map((x) => x.id));
+    const add = selectedAssets().filter((a) => comparable(a) && !have.has(a.id));
+    if (add.length) rows.push({ m: "add", ok: true, act: true, ids: add.map((a) => a.id), label: `Add the ${add.length} selected`,
+      note: mode === "seq" ? "The library's selection: videos at the end of the sequence" : mode === "cmp" ? "The library's selection: new layers" : "The library's selection: into the viewer's set" });
+  }
+  return rows;
 }
 // Paint the mode button + its menu into `box` (the lightbox's #lightModes, the compare's .cmp-modes). Repainted on
 // every selection change, so it only rewrites what changed and an open menu stays open.
@@ -2716,6 +2743,7 @@ function paintModes(box, files, mode, ctx){
       if (!it || it.disabled) return;
       close();
       const r = box._vm.rows.find((x) => x.m === it.dataset.m);
+      if (r?.act){ viewerDropIds(r.ids); return; }
       if (!r || r.m === box._vm.mode) return;
       if (r.vers) compareFromContext({ fromLight: true }); // (this file: its versions, or the comparison its notes were written in)
       else switchViewMode(r.m, box._files);
@@ -2727,11 +2755,12 @@ function paintModes(box, files, mode, ctx){
   box._files = files;
   vm.mode = mode; vm.rows = rows;
   const n = files.length;
-  const bh = `${VM_ICON[mode]}<span class="vm-l">${VM_NAME[mode]}</span>${n > 1 ? `<span class="vm-n">${n}</span>` : ""}<span class="vm-car" aria-hidden="true">▾</span>`;
+  // (the icon, the count and ▾ only: the mode's name is in the menu and the tooltip)
+  const bh = `${VM_ICON[mode]}${n > 1 ? `<span class="vm-n">${n}</span>` : ""}<span class="vm-car" aria-hidden="true">▾</span>`;
   if (vm.bh !== bh){ vm.bh = bh; vm.btn.innerHTML = bh; }
-  const title = `View mode: ${VM_NAME[mode]}${n > 1 ? ` · ${n} files` : ""} — one file, a sequence or a comparison`;
+  const title = `View mode: ${VM_NAME[mode]}${n > 1 ? ` · ${n} files` : ""} — Single, Sequence or Compare`;
   if (vm.btn.title !== title){ vm.btn.title = title; vm.btn.setAttribute("aria-label", title); }
-  const ph = rows.map((r) => `<button type="button" role="menuitemradio" data-m="${r.m}" aria-checked="${r.m === mode}" class="${r.m === mode ? "on" : ""}"${r.ok ? "" : " disabled"}><span class="chk">${r.m === mode ? "✓" : ""}</span>${VM_ICON[r.m]}<span class="vm-it"><b>${esc(r.label || VM_NAME[r.m])}</b><small>${esc(r.note)}</small></span></button>`).join("");
+  const ph = rows.map((r) => `<button type="button" role="${r.act ? "menuitem" : "menuitemradio"}" data-m="${r.m}"${r.act ? "" : ` aria-checked="${r.m === mode}"`} class="${r.m === mode ? "on" : ""}"${r.ok ? "" : " disabled"}><span class="chk">${r.m === mode ? "✓" : ""}</span>${VM_ICON[r.m]}<span class="vm-it"><b>${esc(r.label || VM_NAME[r.m])}</b><small>${esc(r.note)}</small></span></button>`).join("");
   if (vm.ph !== ph){
     const fm = vm.pop.contains(document.activeElement) ? document.activeElement.dataset.m : null;
     vm.ph = ph; vm.pop.innerHTML = ph;
@@ -2755,16 +2784,34 @@ window.addEventListener("keydown", (e) => {
 }, true);
 function paintLightModes(){
   if (!light) return;
-  paintModes(light.el.querySelector("#lightModes"), lightSetAssets(), light.seq ? "seq" : "one", { asset: light.asset, vers: light.cmpVers || 0 });
+  paintModes(light.el.querySelector("#lightModes"), lightSetAssets(), light.seq ? "seq" : "one", { asset: light.asset, vers: light.cmpVers || 0,
+    have: [light.id, ...(light.seq?.list || []).map((a) => a.id), ...(light.cmpStack || [])] });
 }
 // files: the set in its order; focus: the file to show / start on (the compare's selected layer, else the lightbox's).
 function switchViewMode(m, files, focus){
   focus ||= cmp.isOpen() ? cmp.selectedId() : light?.id;
   // Back from a compare with the same files: the lightbox's order wins (compare puts its focus first).
+  // A compare this switch opened and its limit (CMP_LIMIT) cut: the files it left out (light.vcut) come back with
+  // the set — only those, so a layer removed in the compare stays removed.
+  if (cmp.isOpen() && light?.vcut?.length){
+    const known = new Map((light.vset || []).map((x) => [x.id, x]));
+    files = [...files, ...light.vcut.map((id) => known.get(id)).filter((x) => x && !files.some((y) => y.id === x.id))];
+  }
   const v = light?.vset;
   if (v && v.length === files.length && files.every((x) => v.some((y) => y.id === x.id))) files = v;
   const ids = files.map((x) => x.id);
-  if (m === "cmp"){ if (!cmp.isOpen()){ if (light) light.vset = files; openCompare(ids, focus); } return; }
+  if (m === "cmp"){
+    if (!cmp.isOpen()){
+      if (light) light.vset = files;
+      const g = vcutGen + 1, lb = light; // (openCompare bumps it at its start: a later open makes this answer stale)
+      openCompare(ids, focus).then((ok) => {
+        if (!ok || g !== vcutGen || !light || light !== lb || !cmp.isOpen()) return;
+        const have = new Set(cmp.session()?.ids || []);
+        light.vcut = ids.filter((id) => !have.has(id));
+      });
+    }
+    return;
+  }
   if (cmp.isOpen()) cmp.close();
   if (m === "one"){
     if (light?.seq) endSequence();
@@ -2794,11 +2841,41 @@ function lightShowSet(a, files){
 function paintCmpBtn(){ paintLightModes(); }
 // The selected files Compare can show (images / videos / PSD), and opening them: in name order, as K does.
 function cmpCandidates(ids){ return ids.map((id) => assetById(id)).filter(comparable); }
-function compareIds(ids){
+function compareIds(ids, opts){
   const sel = cmpCandidates(ids);
   if (sel.length < 2){ flash("Compare: select 2 or more images / videos"); return; }
   sel.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
-  openCompare(sel.map((a) => a.id), sel[0].id);
+  openCompare(sel.map((a) => a.id), sel[0].id, null, opts);
+}
+// The library's one button for 2+ selected files (top bar, touch selection bar): videos among them → Sequence (the
+// shots one after another — any number: one clip is decoded at a time); else stills → Compare as Tiles (limited by
+// compare.js CMP_LIMIT). The viewer's mode menu switches between them afterwards. null: no button.
+function selViewMode(nSeq){
+  if (nSeq >= 2) return { m: "seq", n: nSeq };
+  const n = cmpCandidates(state.selectedIds).length;
+  return n >= 2 ? { m: "cmp", n } : null;
+}
+function paintViewSelBtn(b, v, top){
+  if (!b) return;
+  b.hidden = !v;
+  if (!v) return;
+  const name = v.m === "seq" ? "Sequence" : "Compare";
+  const html = `${VM_ICON[v.m].replace("<svg ", `<svg class="tl-ix" style="vertical-align:-3px;margin-right:4px" `)}${top ? `<span class="tl-l">${name}</span><span class="tl-s">${v.m === "seq" ? "Seq" : "Cmp"}</span>` : name} <span class="vm-n">${v.n}</span>`;
+  if (b._h !== html){ b._h = html; b.innerHTML = html; }
+  const title = v.m === "seq" ? `Play the ${v.n} selected videos one after another, in the order they were selected (Space over one of them)`
+    : `Compare the ${v.n} selected files side by side, as Tiles (K: in the last layout)`;
+  if (b.title !== title){ b.title = title; b.setAttribute("aria-label", v.m === "seq" ? "Play in sequence" : "Compare"); }
+}
+function viewSelection(){
+  const v = selViewMode(seqSelection().length);
+  if (!v) return;
+  if (v.m === "cmp"){ compareIds(state.selectedIds, { layout: "grid" }); return; }
+  const vids = seqSelection();
+  openSequence(vids);
+  // the pictures selected with them stay in the viewer's set (the mode menu's Single / Compare)
+  if (!light?.seq) return;
+  const pics = cmpCandidates(state.selectedIds).filter((a) => !playableVid(a)).map((a) => a.id);
+  if (pics.length){ light.cmpStack = [...vids.map((a) => a.id).filter((id) => id !== light.id), ...pics]; paintCmpBtn(); }
 }
 // opt.fromLight: the viewer's own mode menu — its file, whatever pane the pointer was last over (a tap moves no pointer).
 async function compareFromContext(opt = {}){
@@ -4038,13 +4115,12 @@ function paintSelection(){
   const set = new Set(state.selectedIds);
   for (const [id, el] of cardPool) el.classList.toggle("on", set.has(id));
   const nSeq = seqSelection().length;
-  const sb = document.getElementById("seqBtn");
-  if (sb) sb.hidden = nSeq < 2;
-  const cb = document.getElementById("cmpSelBtn");
-  if (cb) cb.hidden = cmpCandidates(state.selectedIds).length < 2;
+  paintViewSelBtn(document.getElementById("viewSelBtn"), selViewMode(nSeq), true);
   fitTop();
   syncTouchSel(nSeq);
   if (light) paintCmpBtn(); // (the files selected in the library beside the lightbox can be compared)
+  const cm = cmp.isOpen() && document.querySelector(".cmp .cmp-modes"); // (its "Add the N selected", the touch way)
+  if (cm?._vm) paintModes(cm, cm._files, "cmp");
 }
 // Touch selection mode (docs/PLAN-viewer.md): a long-press on a tile starts it with just that tile; while it
 // is on, a finger tap toggles a tile (appending, so click order holds) and a double tap opens nothing. It ends
@@ -4063,8 +4139,7 @@ function syncTouchSel(nSeq){
   if (!on) return;
   const n = state.selectedIds.length;
   document.getElementById("tsCount").textContent = movePick ? "Tap a tile to put them before it" : `${n} selected`;
-  document.getElementById("tsSeq").hidden = movePick || (nSeq ?? seqSelection().length) < 2;
-  document.getElementById("tsCmp").hidden = movePick || cmpCandidates(state.selectedIds).length < 2;
+  paintViewSelBtn(document.getElementById("tsView"), movePick ? null : selViewMode(nSeq ?? seqSelection().length), false);
   const mv = document.getElementById("tsMove");
   mv.hidden = !canReorder();
   mv.textContent = movePick ? "Cancel" : "Move";
@@ -4821,6 +4896,7 @@ function applyViewDom(){
   lightSlot.hidden = !ls || showCanvas;
   document.body.classList.toggle("light-split", ls);
   light?.el.querySelector("#libBtn")?.classList.toggle("on", ls);
+  document.querySelector(".cmp .cmp-libb")?.classList.toggle("on", ls);
   splitBtn.hidden = !showCanvas;
   $("boardAnnoBtn").hidden = !showCanvas;
   $("boardNotesBtn").hidden = !showCanvas;
@@ -4832,16 +4908,17 @@ function applyViewDom(){
   placeLightSplit();
 }
 const lightSlot = $("lightSlot");
-const lightSplitOn = () => !!light && state.lightSplit;
-// The lightbox's left edge in the library split: right of the divider (0 = full window otherwise).
+// (a viewer is open: the lightbox, or a comparison opened straight from the library with no lightbox under it)
+const lightSplitOn = () => (!!light || cmp.isOpen()) && state.lightSplit;
+// The lightbox's left edge in the library split: right of the divider (0 = full window otherwise). The compare
+// overlay follows --light-l (body.light-split .cmp).
 function placeLightSplit(){
-  if (!light) return;
   const l = lightSplitOn() ? Math.round(splitHandle.getBoundingClientRect().right) : 0;
-  light.el.style.left = l ? l + "px" : "";
+  if (light) light.el.style.left = l ? l + "px" : "";
   document.documentElement.style.setProperty("--light-l", l ? l + "px" : "100vw");  // the grid's touch bar centres in the grid
 }
 function toggleLightSplit(){
-  if (!light) return;
+  if (!light && !cmp.isOpen()) return;
   state.lightSplit = !state.lightSplit;
   applyViewDom();
   saveLayout();
@@ -4852,7 +4929,7 @@ function toggleLightSplit(){
 // Once now and once after the resize observers have re-laid the grid out at its new width.
 function scrollGridToLight(){
   const go = () => {
-    const id = light?.id, i = id ? state.items.findIndex((a) => a.id === id) : -1;
+    const id = cmp.isOpen() ? cmp.selectedId() : light?.id, i = id ? state.items.findIndex((a) => a.id === id) : -1;
     if (i >= 0 && lightSplitOn() && !grid.hidden) scrollGridToIndex(i);
   };
   go();
@@ -6425,13 +6502,13 @@ function openSequence(list){
   if (!light) return;
   light.seq = { list, i: 0, durs: list.map((a) => Number(a.duration) || 0), loop: false, buf: null, pendT: null, pendPlay: null, marks: list.map(() => []) };
   light.seqSnaps = {};
-  list.forEach((a, k) => { if (k) seqLoadMarks(k); }); // clip 0 is on screen: annotate reports its marks
+  seqQueueMarks(light.seq, list.map((a, k) => k).slice(1)); // clip 0 is on screen: annotate reports its marks
   seqProbe(light.seq);
   light.el.querySelector(".seqbar").hidden = false;
   light.el.querySelector(".t").textContent = `Clip 1/${list.length} · ${list[0].name}`;
   paintSeqBar(true);
   seqPreload();
-  paintCmpBtn(); // (the One / Sequence / Compare switch)
+  paintCmpBtn(); // (the Single / Sequence / Compare switch)
 }
 function endSequence(){
   if (!light?.seq) return;
@@ -6443,6 +6520,74 @@ function endSequence(){
   light.el.querySelector(".seqbar").hidden = true;
   light.el.querySelector(".t").textContent = light.asset?.name || ""; // (not "Clip k/n" any more)
   paintCmpBtn();
+}
+// The clips' timeline marks, read 4 at a time: a sequence of hundreds of shots must not fire hundreds of requests at once.
+function seqQueueMarks(s, ks){
+  (s.markQ ||= []).push(...ks);
+  s.markRun ||= 0;
+  const next = () => {
+    if (light?.seq !== s || !s.markQ.length) return;
+    s.markRun++;
+    seqLoadMarks(s.markQ.shift()).finally(() => { s.markRun--; next(); });
+  };
+  while (s.markRun < 4 && s.markQ.length) next();
+}
+// Videos dropped on a playing sequence (the library beside it): new clips at its end; pictures join the set (the
+// mode menu's Single / Compare). No limit: the sequence decodes one clip at a time (plus the next, preloaded).
+function seqAppend(ids){
+  const s = light?.seq;
+  if (!s) return;
+  const have = new Set(s.list.map((a) => a.id));
+  const objs = [...new Set(ids)].map((id) => assetById(id) || canvasCtl?.assetOf?.(id)).filter(Boolean);
+  const vids = objs.filter((a) => playableVid(a) && !have.has(a.id));
+  const pics = objs.filter((a) => comparable(a) && !playableVid(a));
+  const st = (light.cmpStack ||= []);
+  // (the clips first: showInLight keeps the set only while it holds the clip the cut moves to)
+  for (const a of s.list) if (a.id !== light.id && !st.includes(a.id)) st.push(a.id);
+  const before = st.length;
+  for (const a of [...vids, ...pics]) if (a.id !== light.id && !st.includes(a.id)) st.push(a.id);
+  if (!vids.length && st.length === before){ flashV3DToast(objs.length ? "Already in the sequence — or not a video or picture" : "Nothing to add"); return; }
+  const k0 = s.list.length;
+  for (const a of vids){ s.list.push(a); s.durs.push(Number(a.duration) || 0); s.marks.push([]); }
+  if (vids.length){
+    seqQueueMarks(s, vids.map((a, j) => k0 + j));
+    seqProbe(s);
+    light.el.querySelector(".t").textContent = `Clip ${s.i + 1}/${s.list.length} · ${light.asset?.name || ""}`;
+    paintSeqBar(true);
+    seqPreload(); // (the clip on screen may have been the last one)
+  }
+  paintCmpBtn();
+  const np = st.length - before - vids.length;
+  flashV3DToast(vids.length ? `${vids.length} clip${vids.length > 1 ? "s" : ""} added — ${s.list.length} in the sequence${np > 0 ? `, ${np} picture${np > 1 ? "s" : ""} in the set` : ""}`
+    : `${np} picture${np > 1 ? "s" : ""} added to the set — Compare in the mode menu shows them`);
+}
+// Library files dropped on the viewer (Tab: the library beside it), in any mode: they join what is open at once —
+// a layer of the comparison, a clip at the end of the sequence, or a file of the lightbox's set. While annotating, the
+// pictures dropped on the frame itself are reference images instead (annotate.js onRefDrop takes those first).
+async function viewerDropIds(ids){
+  ids = (Array.isArray(ids) ? ids : []).filter((x) => typeof x === "string");
+  if (!ids.length) return;
+  if (cmp.isOpen()){
+    const r = await cmp.add(ids);
+    if (!r.added && !r.cut && cmp.isOpen()) flash("Already in the comparison — or not an image or video");
+    paintCmpBtn();
+    return;
+  }
+  if (!light) return;
+  if (light.seq){ seqAppend(ids); return; }
+  addToCompareStack(ids);
+}
+// The drop target for library files over the whole viewer (bars and empty margins included), not only the picture.
+function bindViewerDrop(el){
+  const ours = (e) => [...(e.dataTransfer?.types || [])].includes("application/x-sight-ids");
+  el.addEventListener("dragover", (e) => { if (!ours(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = "copy"; });
+  el.addEventListener("drop", (e) => {
+    if (!ours(e)) return;
+    e.preventDefault(); e.stopPropagation();
+    let ids = [];
+    try { ids = JSON.parse(e.dataTransfer.getData("application/x-sight-ids") || "[]"); } catch {}
+    viewerDropIds(ids);
+  });
 }
 // Known durations; an unknown one (not probed yet) borrows the average so the bar still splits sensibly.
 // Marker times of clip k from its rows: a mark per frame with a drawing or a note's picture text on it — the
@@ -6515,19 +6660,28 @@ function seqProbePlayable(src){
     v.src = src;
   });
 }
+// One clip at a time, the clips ahead of the one on screen first (their conversions start soonest). Clips dropped
+// on the sequence later (seqAppend) call it again: it picks up whatever is not probed yet.
 async function seqProbe(s){
-  s.unplayable = new Set();
-  s.converted = new Set();
-  const i0 = s.i;
-  for (let d = 1; d < s.list.length; d++){
-    if (light?.seq !== s) return;
-    const k = (i0 + d) % s.list.length; // the clips ahead first: their conversions start soonest
-    if (k === s.i) continue;
-    if (await seqProbePlayable(annotStore.mediaUrl(s.list[k].id))) continue;
-    if (light?.seq !== s) return;
-    s.unplayable.add(k);
-    seqConvertAhead(s);
-  }
+  s.unplayable ||= new Set();
+  s.converted ||= new Set();
+  s.probed ||= new Set([s.i]);
+  if (s.probing) return;
+  s.probing = true;
+  try {
+    for (;;){
+      if (light?.seq !== s) return;
+      const n = s.list.length;
+      let k = -1;
+      for (let d = 1; d < n; d++){ const j = (s.i + d) % n; if (!s.probed.has(j)){ k = j; break; } }
+      if (k < 0) return;
+      s.probed.add(k);
+      if (await seqProbePlayable(annotStore.mediaUrl(s.list[k].id))) continue;
+      if (light?.seq !== s) return;
+      s.unplayable.add(k);
+      seqConvertAhead(s);
+    }
+  } finally { s.probing = false; }
 }
 // One conversion at a time, and only for the next two clips: the server encodes one job at a time, so a queue
 // of every clip would hold back the clip the user jumps to, and keep the CPU busy after the sequence is closed.
@@ -7005,6 +7159,9 @@ function toggleLight(a){
   if (!a || a.status === "missing") return;
   if (light && light.id === a.id){ closeLight(); return; }
   if (light){ showInLight(a); return; }
+  // A comparison opened from the library has no lightbox under it: one built now would sit unseen behind the compare
+  // (and take its RAM windows). Opening a file is asked for, so the comparison closes and the file shows.
+  if (cmp.isOpen()) cmp.close();
   // A lightbox that was just closed keeps living in the DOM until its fade-out ends (closeLight),
   // ids and all. Opening again inside that window put a second #light3d / #v3dGear / #v3dPanel …
   // next to it, and every getElementById()/$() then resolved to the dying copy — boot3d() mounted
@@ -7013,9 +7170,10 @@ function toggleLight(a){
   document.querySelectorAll(".light").forEach((n) => (n._finishClose ? n._finishClose() : n.remove()));
   const wrap = document.createElement("div");
   wrap.className = "light";
+  bindViewerDrop(wrap);
   wrap.innerHTML = `
     <div class="light-bar">
-      <button class="btn ghost" id="libBtn" type="button" style="width:40px;padding:0" title="Library beside the player — drag pictures from it onto the frame as references (Tab)" aria-label="Show the library alongside">◧</button>
+      <button class="btn ghost" id="libBtn" type="button" style="width:40px;padding:0" title="Library beside the viewer — drag files from it onto the viewer to add them (Tab)" aria-label="Show the library alongside">◧</button>
       <span class="t"></span>
       <span class="light-hint" id="lightHint"></span>
       <div class="vm-anchor" id="lightModes"></div>
@@ -7167,14 +7325,14 @@ function lightGeneralRows(o){
     [["Esc"], "Close the viewer" + (o.still ? " (Space too)" : "")],
     [["←", "→"], o.seq ? "Previous / next clip" : "Previous / next file in the library"],
     ...(o.seq ? [] : [[["↑", "↓"], "The file a row up / down in the library grid"]]),
-    [["Tab", "◧"], "Library beside the viewer (drag pictures from it onto the frame: references, or a comparison)"],
+    [["Tab", "◧"], "Library beside the viewer (drag files from it onto the viewer: they join the set, the sequence or the comparison; while drawing, pictures on the frame are references)"],
     [["K"], "Compare: the set in the viewer, else this file's versions (also Compare in the mode menu)"],
     [[o.d3 ? "Shift+A" : "A"], light?.asset?.ephemeral ? "Add this file to the library and draw notes" : "Draw and write notes — the pencil button (its own ? lists the drawing keys)"],
     [["C"], "Read the notes — the speech-bubble button (click a picture to go there)"],
     [["Shift+H"], "Hide / show the drawings and the guides — the eye button"],
     [["I"], "File info overlay — the round i button"],
     [["◱"], "Mask and corner radius of the frame"],
-    [["Mode ▾"], "The viewer's mode, top bar: One file / Sequence (videos back to back) / Compare (side by side) — a greyed item says what it needs"],
+    [["Mode ▾"], "The viewer's mode, top bar: Single / Sequence (videos back to back) / Compare (side by side) — a greyed item says what it needs"],
     [["Ctrl+K"], "Command palette"],
   ];
 }
@@ -7253,8 +7411,8 @@ function browserHelpGroups(){
       [["F"], "Scroll the grid to the selection"],
       [[dragButtons(state.theme).zoom === 1 ? "Middle-drag" : "Right-drag"], "Thumbnail size (snaps to sizes that fill the row)"],
       [["D"], "Details panel — the panel button at the right end of the top bar"],
-      [["K"], "Compare the selected files (one: its versions) — also Compare in the top bar"],
-      [["▶▶ Sequence"], "Play the selected videos one after another (Space over one of them)"],
+      [["K"], "Compare the selected files (one: its versions)"],
+      [["▶▶ Sequence / Compare"], "Top bar, with 2+ selected: videos play one after another, pictures open side by side as Tiles (the viewer's mode menu switches)"],
       [["Ctrl+K"], "Command palette"],
       [["+ of Sources"], "Add a folder or a tracker (or drop a folder on the window)"],
       [["Drop a file"], "On the sidebar: add to the library. On the rest of the window: open to view"],
@@ -9218,7 +9376,18 @@ function pickReviewFile(){
   inp.onchange = () => { if (inp.files?.[0]) annot.importFile(inp.files[0]); };
   inp.click();
 }
+// A drag that began on this page (a picture in a note, an enlarged attached picture) is never an OS file
+// drag, although Chromium lists "Files" for a dragged <img>: it must not light the file-drop zones or
+// import that picture. External drags fire no dragstart here. dragend may not come when the source is
+// removed mid-drag, so a drop, the next press, or a move with no button held after the drag clears it too.
+let pageDragOn = false;
+window.addEventListener("dragstart", (e) => { if (!e.defaultPrevented) pageDragOn = true; }); // (bubble: a cancelled drag never starts)
+window.addEventListener("dragend", () => { pageDragOn = false; }, true);
+window.addEventListener("drop", () => { setTimeout(() => { pageDragOn = false; }); }, true); // (after this drop's own handlers)
+window.addEventListener("pointerdown", () => { pageDragOn = false; }, true);
+window.addEventListener("pointermove", (e) => { if (!e.buttons) pageDragOn = false; }, true);
 function osFileDrag(e){
+  if (pageDragOn) return false;
   const t = [...(e.dataTransfer?.types || [])];
   return t.includes("Files") && !t.some((x) => x.startsWith("application/x-sight-"));
 }
@@ -10332,10 +10501,8 @@ $("viewOptPop").addEventListener("keydown", (e) => {
   if (hotkey(e, "Escape")){ e.preventDefault(); closeTopPops(); $("viewOptBtn").focus(); }
 });
 splitBtn.onclick = toggleCanvasSplit;
-$("seqBtn").onclick = () => openSequence(seqSelection());
-$("cmpSelBtn").onclick = () => compareIds(state.selectedIds);
-$("tsCmp").onclick = () => compareIds(state.selectedIds);
-$("tsSeq").onclick = () => openSequence(seqSelection());
+$("viewSelBtn").onclick = () => viewSelection();
+$("tsView").onclick = () => viewSelection();
 $("tsClose").onclick = () => selectOnly(null);
 $("tsMove").onclick = () => { movePick = !movePick && canReorder(); syncTouchSel(); };
 $("tsMoveEnd").onclick = () => {
@@ -10711,10 +10878,21 @@ document.addEventListener("keydown", (e) => {
   if (!$("trkSetOverlay").hidden) return;
   if (!$("aboutOverlay").hidden){ if (hotkey(e, "Escape")){ e.preventDefault(); aboutClose(); } return; }
   // Tab: the library beside the lightbox / player, or beside the board (the ◧ buttons). Not from a text field.
-  if (hotkey(e, "Tab") && !typing && !cmp.isOpen() && (light || state.view === "canvas") && !(light && annot.modal())
-      && !e.target.closest?.("[role=dialog], .top-pop, .an-stampop")){
+  // An open drop-down in the compare bar (layout, swipe) takes its keys first — before Tab, the compare's annotator
+  // and the library pane beside it (Esc there would clear the library's selection and leave the menu open).
+  if (cmp.isOpen() && cmp.ddKey(e)) return;
+  // An enlarged attached picture (annotate.js showShot) takes Esc / F first — whether annotating or not, and
+  // with the library pane beside it under the cursor (F must fit the picture, not the viewer under it).
+  {
+    const sa = cmp.isOpen() ? cmpAnnot : light ? annot : state.view === "canvas" ? boardAnnot : null;
+    if (sa?.shotOpen?.() && (hotkey(e, "Escape") || hotkey(e, "KeyF")) && sa.onKey(e)) return;
+  }
+  const viewerOn = !!light || cmp.isOpen();
+  if (hotkey(e, "Tab") && !typing && (viewerOn || state.view === "canvas")
+      && !(cmp.isOpen() ? cmpAnnot.modal?.() || cmpAnnot.helpOpen?.() : light && annot.modal())
+      && !e.target.closest?.("[role=dialog], .top-pop, .an-stampop, .cmp-ddpop")){
     e.preventDefault();
-    if (!e.repeat){ if (light) toggleLightSplit(); else toggleCanvasSplit(); }
+    if (!e.repeat){ if (viewerOn) toggleLightSplit(); else toggleCanvasSplit(); }
     return;
   }
   // Library beside the lightbox: keys of the pane under the cursor (F, Space, ?, arrows, …).
@@ -10791,6 +10969,9 @@ document.addEventListener("keydown", (e) => {
       return;
     }
     if (lightKeys){ closeLight(); return; }
+    // Beside an open comparison the library only selects (as a click does): Space must not swap the comparison
+    // for a preview.
+    if (cmp.isOpen()) return;
     // Space previews the thumbnail under the cursor; what is selected doesn't matter — except over one of
     // 2+ selected videos, where it plays the selected videos back to back (Sequence, in selection order).
     const a = assetUnderPointer();
@@ -10798,7 +10979,7 @@ document.addEventListener("keydown", (e) => {
     if (!a || heavyKeyBlocked(e, a)) return;
     const seqList = state.selectedIds.includes(a.id) ? seqSelection() : [];
     if (seqList.length >= 2 && seqList.some((x) => x.id === a.id)){ openSequence(seqList); return; }
-    // Over one of 2+ selected images / videos: the viewer views that set (One / Compare in its bar, K compares it).
+    // Over one of 2+ selected images / videos: the viewer views that set (Single / Compare in its bar, K compares it).
     const set = state.selectedIds.includes(a.id) ? cmpCandidates(state.selectedIds) : [];
     toggleLight(a);
     if (light && set.length >= 2 && comparable(a)) lightShowSet(a, set);

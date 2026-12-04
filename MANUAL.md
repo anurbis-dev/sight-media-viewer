@@ -108,7 +108,8 @@
   and the library grid on the left and the lightbox / video player on the right, with a divider to drag
   (the width is remembered; the sidebar's Canvas section is hidden there). Click a thumbnail to show it in the player (Ctrl / Shift-click only selects), drag pictures from the grid onto the frame
   as reference images while annotating. `Tab` again (or ◧) gives the lightbox the whole window; it opens the
-  way you left it. On a board `Tab` shows / hides the library beside it in the same way (◧ now sits at the
+  way you left it. In a comparison (also one opened straight from the library) `Tab` and the ◧ at the left of its
+  bar do the same: the library on the left, the comparison on the right. On a board `Tab` shows / hides the library beside it in the same way (◧ now sits at the
   left of the top bar). It opens with the grid scrolled to the file being viewed. It is the library itself, top bar
   included (search, Filter, Sort), cut at the divider: as it gets narrower the search box shrinks, then Sort
   and the other labelled buttons shorten to a few letters (Sort by Date modified = *DM*), then to icons only (the
@@ -247,7 +248,7 @@
     other notes' drawings are hidden until the note is added. *All / Open / In progress / Resolved*
     above the list filter the notes. `?` (or the ? button in the toolbar) opens a list of every annotation shortcut; Esc / ? / a click outside closes it, and nothing underneath reacts while it is open. `S` adds a screenshot of what you see, `Shift+S` one of an area
     you drag out; they go into the note you are writing. Click a note to jump to it (only its drawings
-    show; click it again, click empty space in the list, or Esc to see all; hovering a note does nothing to the picture; right after you make a note the picture is clean, and that note's drawings come back when you click its card or a video / 3D preview frame in it), attached screenshots carry a small camera badge and a dashed edge (drawing previews do not); click one to enlarge it, Esc or a click closes it; double-click its text (or the pencil on the card) to edit — a card's buttons (pencil, reply, in progress,
+    show; click it again, click empty space in the list, or Esc to see all; hovering a note does nothing to the picture; right after you make a note the picture is clean, and that note's drawings come back when you click its card or a video / 3D preview frame in it), attached screenshots carry a small camera badge and a dashed edge (drawing previews do not); click one to enlarge it — the enlarged picture zooms and pans like the viewer (wheel, right / middle drag, left drag, two fingers on a touch screen), double-click or F fits it again, Esc or a click (a tap) closes it; double-click its text (or the pencil on the card) to edit — a card's buttons (pencil, reply, in progress,
     resolve, delete; a reply's) show while the pointer is over it, and on the picked (tapped) card on a touch
     screen; `Ctrl+C` with the pointer over a note's, a reply's or a picture's text (in the panel or on the text
     plate over the picture) copies that text — a real text selection is copied as usual, the clock marks it *In progress* (someone took
@@ -752,36 +753,47 @@
 - **Compare versions** — `K`: in the grid with two or more images / videos selected, compares
   those; with one selected or under the cursor (or in the lightbox), compares the versions of that
   file (see *Versions* above). Also the palette and *Compare* in the viewer's mode menu. With two or
-  more images / videos selected, *Compare* appears in the top bar next to *▶▶ Sequence* (and in the touch
-  selection bar), and the right-click menu has *Compare (N)* beside *Play in sequence*.
+  more files selected, one button appears in the top bar (and in the touch selection bar): with two or more videos
+  among them it is *▶▶ Sequence* (the shots one after another), otherwise *Compare*, which opens the pictures
+  side by side as *Tiles*; the viewer's mode menu switches to the other one. The right-click menu still has
+  *Compare (N)* beside *Play in sequence*.
+  - **How much fits**: every layer of a comparison is live on screen, so a comparison holds at most 8 HD videos
+    (a clip larger than about 2.5 MP — QHD, 4K — counts as two), 400 megapixels of pictures and 16 layers. Over
+    that it opens the first files that fit and says how many were left out (the mode menu says so too).
+    *Sequence* and *Single* show one file at a time and have no limit: reviewing hundreds of short shots back to
+    back is fine.
   - **Any files from the viewer**: with the library beside the viewer (`Tab`), drag images / videos from the
-    grid onto the picture — they join a comparison with the open file (the mode button shows how many
-    files; *Compare* in its menu is greyed out, with the reason, while there is nothing to compare). *Compare*
-    in the menu or `K` opens it. Moving the viewer
+    grid anywhere onto the viewer, in any mode — they join what is open at once: in *Single* the viewer's set
+    (the mode button counts them; *Compare* in its menu or `K` opens them), in *Sequence* new clips at its end
+    (pictures join the set), in *Compare* new layers (up to the limit above). While drawing, pictures dropped
+    on the frame itself become reference images instead. The dragged tiles stay visible over the viewer. Moving the viewer
     to a file outside that set starts a new one. On a touch screen:
     select the files in the library beside the viewer (long-press a tile), tap the mode button and *Compare*. A picture
     dropped while annotating is still added as a reference image instead; a drop no longer turns annotating on.
-  - Layouts (`1`–`4`): **Stack** — all layers in one view, on top of each other. **Tile**, **Row** (horizontal
-    strip), **Column** (vertical strip) — one cell per layer.
-  - Stack has its own options in the top bar (hidden in the other layouts):
+  - Layouts (`1`–`4`, or the layout button — its icon shows the current one, ▾ opens the list): **Stack** — all
+    layers in one view, on top of each other. **Tile**, **Row** (horizontal strip), **Column** (vertical strip) —
+    one cell per layer.
+  - Stack has its own options in the top bar (greyed out in the other layouts; the bar keeps its shape). They are
+    icons — the names are in the tooltips:
     - The stack is the chip order, the first chip on top; every layer lies on its own level, as in Open RV.
-    - **Swipe** (button, or `S`): on — split lines cut the stack like RV wipes: each layer keeps only the view
+    - **Swipe** (the swipe button ▾: *Off* / *Side by side* / *Top / bottom*, like the guides button; or `S` on / off):
+      on — split lines cut the stack like RV wipes: each layer keeps only the view
       before its own line, and past the line you see the layers below it (the bottom layer is never cut). So
       region 1 shows the first chip, region 2 the second, and so on (the first chip on the left / top); press right on a split line to move it (anywhere else the press is the picture's,
-      see below), `V` (or the button next to Swipe) switches between side-by-side and top / bottom splits.
+      see below), `V` (or the swipe menu) switches between side-by-side and top / bottom splits.
       Off — no split lines: every layer lies whole, the first chip on top; a press on the picture selects that
       top layer. Hide a layer (`H`) or drag the chips to see the ones under it.
-    - **A / B flip** (`X`, or the **A / B** button, shown in Stack with Swipe off): the layer under the one on top
+    - **A / B flip** (`X`, or the **A / B** button, usable in Stack with Swipe off): the layer under the one on top
       is shown alone (and selected); press again for the next one — with two versions it flips A, B, A… Ctrl+click
       a chip (solo it again) or click the hidden chips to show them again. While annotating, `X` deletes the
       selected drawings, so use the button there. With Difference on, a layer alone is shown as it is.
-    - **Over** shows the layers as they are; **Difference** (`D`) — identical pixels turn black, so any
+    - **Over** (the overlapping-squares icon) shows the layers as they are; **Difference** (the half-filled circle, `D`) — identical pixels turn black, so any
       change stands out. Each layer is compared with all the layers below it, so the picture is the
       difference of the whole visible stack (with 5 files, of all 5); hide a layer (`H`) to take it out. With
       Swipe, a region holds its layer and every layer below it, so each region shows the difference of what
       is left there.
     - Every Stack layer covers the layers below it completely, whatever its size: the space past its picture
-      and its transparent pixels are black. **See-through** (button, or `T`; off by default) lets that space and
+      and its transparent pixels are black. **See-through** (the checkerboard icon, or `T`; off by default) lets that space and
       the alpha show the layers below, and hides a clip while the playhead is outside it. A clip shorter than
       the others shows its last frame after it ends (its first frame before it starts), at full strength.
   - On the picture, as in the viewer: **click** plays / pauses, **left drag** scrubs every clip (the width of the
@@ -813,7 +825,7 @@
     the cache fills, from the playhead, and a gap stays a gap). 🔈 picks whose sound plays.
   - The right end of the top bar is the viewer's: the notes button (`C`, reads the selected layer's notes),
     the eye (`Shift+H`, drawings stay on show while watching, on every file in the stack that has them on
-    this frame; Swipe cuts them with that layer's video), the mode menu (*One file* / *Sequence* leave the comparison),
+    this frame; Swipe cuts them with that layer's video), the mode menu (*Single* / *Sequence* leave the comparison),
     annotate, mirror / flip of the selected layer, guides and ✕.
   - **Annotate** (✎ in the top bar, or `A`): the notes panel and drawing tools of the viewer, on the
     **selected layer** — notes and drawings go to that file, at its own frame (a video layer's local
@@ -826,19 +838,20 @@
     markers) win over the compare's; leave annotating (`A` / Esc) to shift layers by key. The screenshot (`S` / the camera, or an area with `Shift+S`) is the comparison as shown — every
     layer in its split, stack or tile, Difference, the split lines and names — with the drawings on top. Adding the note stores that same picture (not only the file the note belongs to).
   - Wheel zooms around the cursor (`Shift` slower), double-click (double-tap) or `F` fits (there is no Fit button), `0` shows the first visible layer at 100 %. `Esc` / `K` closes.
-- **The viewer's mode: One file / Sequence / Compare** — one drop-down button in the viewer's top bar (and in the
+- **The viewer's mode: Single / Sequence / Compare** — one drop-down button in the viewer's top bar (and in the
   same place in the compare's bar) shows the current mode, with the number of files when there are several
   (`Space` over one of 2+ selected images / videos, files dropped onto the picture from the library beside it, a
-  sequence, or a comparison). Its menu: *One file* — the files one at a time (the viewer, `←` / `→` as usual);
+  sequence, or a comparison). Its menu: *Single* — the files one at a time (the viewer, `←` / `→` as usual);
   *Sequence* — the videos played back to back; *Compare* — side by side or stacked (also `K`; with a single file,
   *Compare versions*). The button is always there; a mode that can't be used right now stays in the menu, greyed,
   with what it needs (two videos, files to compare). Switching keeps the set, so you go back and forth without
-  losing it; ⤢ on a compare chip also keeps it. On a narrow bar the button shows only the mode's icon. `Esc` closes
+  losing it; ⤢ on a compare chip also keeps it. The button shows the mode's icon (and the count), not its name —
+  the name is in the menu and the tooltip. `Esc` closes
   the open menu. Beside the library (`Tab`) the comparison opens in the viewer's place
   and the library stays visible. Mouse, keyboard or touch alike.
 - **Play in sequence** — select two or more videos (Ctrl-click them in the order you want: that order
   is kept; a Shift-range or a marquee adds them in grid order) and press Space over one of them, or
-  click *▶▶ Sequence* in the top bar (also in the right-click menu and the palette). The clips play back
+  click *▶▶ Sequence* in the top bar (the one button for the selection; also in the right-click menu and the palette). The clips play back
   to back in the full-screen viewer, cut to cut with no black frame. The bar above the timeline shows
   every clip as a segment (alternating shades, name inside); tap or drag it to move through the whole
   sequence, the timeline under it is the current clip's own. A green strip along the bottom of a segment is

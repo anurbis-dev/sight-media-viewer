@@ -36,21 +36,46 @@ L.run(async (cfg, t) => {
   const layout = (pg = p) => pg.$eval(".cmp .cmp-stage", (s) => (/\blay-(\w+)/.exec(s.className) || [])[1] || null);
   const segOn = (g, pg = p) => pg.evaluate((g) => [...document.querySelectorAll(`.cmp .cmp-seg[data-g="${g}"] button`)].filter((b) => b.classList.contains("on")).map((b) => b.dataset.v), g);
   const btnOn = (a, pg = p) => pg.$eval(`.cmp .cmp-bar [data-a="${a}"]`, (b) => b.classList.contains("on"));
+  // The bar's drop-downs (layout, swipe): an icon button + a menu; ddOn = the checked row, pickDd opens it and picks.
+  const ddOn = (name, pg = p) => pg.$eval(`.cmp .cmp-dd[data-dd="${name}"] .cmp-ddpop`, (x) => x.querySelector("button.on")?.dataset.v || null);
+  const pickDd = async (name, v, pg = p, touch = false) => {
+    const go = (sel) => (touch ? pg.tap(sel) : pg.click(sel));
+    await go(`.cmp .cmp-dd[data-dd="${name}"] > .cmp-ddb`);
+    await go(`.cmp .cmp-dd[data-dd="${name}"] .cmp-ddpop [data-v="${v}"]`);
+    await pg.waitForTimeout(120);
+  };
   const select = async (ids) => {
     await p.click(`.card[data-id="${ids[0]}"]`);
     for (const x of ids.slice(1)) await p.click(`.card[data-id="${x}"]`, { modifiers: ["Control"] });
     await p.waitForTimeout(150);
   };
+  // A library drag dropped on `sel` (the lightbox / compare bar: anywhere in the viewer, not only the picture).
+  const dropOn = (sel, ids) => p.evaluate(([sel, ids]) => {
+    const el = document.querySelector(sel), r = el.getBoundingClientRect(), dt = new DataTransfer();
+    dt.setData("application/x-sight-ids", JSON.stringify(ids));
+    for (const type of ["dragover", "drop"]) el.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: dt, clientX: r.left + 5, clientY: r.top + 5 }));
+  }, [sel, ids]);
   const clearSel = async () => { await p.keyboard.press("Escape"); await p.waitForTimeout(100); };
 
   // ---- compare from the library -----------------------------------------------------------------------------
-  t.ok("no Compare button with nothing selected", await p.$eval("#cmpSelBtn", (b) => b.hidden));
+  // the compare limit (compare.js cmpFit): 8 video "decoders" (a 4K clip counts 2), 400 MP of stills, 16 layers
+  const fits = await p.evaluate(async () => {
+    const { cmpFit } = await import("/static/compare.js");
+    const v = (w, h) => ({ kind: "video", width: w, height: h }), im = (w, h) => ({ kind: "image", width: w, height: h });
+    return [cmpFit(Array(20).fill(v(1920, 1080))), cmpFit(Array(20).fill(v(3840, 2160))), cmpFit(Array(30).fill(im(640, 480))),
+      cmpFit(Array(10).fill(im(10000, 10000))), cmpFit([im(30000, 30000)]), cmpFit([v(1920, 1080)], Array(8).fill(v(1920, 1080)))];
+  });
+  t.eq("the compare limit: 8 HD clips, 4 UHD, 16 small stills, 4 × 100 MP, one huge still always, none past full", fits, [8, 4, 16, 4, 1, 0]);
+  t.ok("no view button with nothing selected", await p.$eval("#viewSelBtn", (b) => b.hidden));
   await select([B, A]);
-  t.ok("two pictures selected: the top bar's Compare button", await p.isVisible("#cmpSelBtn"));
-  await p.click("#cmpSelBtn");
-  t.ok("the Compare button opens the comparison", await until(() => cmpOpen()));
+  t.ok("two pictures selected: the top bar's button says Compare", await p.isVisible("#viewSelBtn") && /Compare/.test(await p.textContent("#viewSelBtn")));
+  await p.click("#viewSelBtn");
+  t.ok("the button opens the comparison", await until(() => cmpOpen()));
   t.eq("…a chip per file, in name order, the first selected", (await chips()).map((c) => [c.id, c.sel]), [[A, true], [B, false]]);
-  t.eq("…Stack at first", await layout(), "stack");
+  t.eq("…as Tiles", await layout(), "grid");
+  await dropOn(".cmp .cmp-bar", [C3]);
+  t.ok("a library file dropped on the comparison is a new layer at once", await until(async () => (await chips()).length === 3));
+  await p.keyboard.press("Digit1"); // (back to Stack: the rest of this block was written for it)
   t.ok("mirror / flip buttons in the bar", await p.evaluate(() => {
     const m = document.querySelector(".cmp #mirBtn"), v = document.querySelector(".cmp #mirVBtn");
     return !!m && !m.hidden && !!v && !v.hidden;
@@ -64,21 +89,76 @@ L.run(async (cfg, t) => {
   await p.mouse.move(700, 400);
   await p.keyboard.press("KeyK");
   t.ok("K opens it from the selection", await until(() => cmpOpen()));
+  // The library beside the comparison (opened from the library: no lightbox under it): the ◧ button and Tab.
+  const split = () => p.evaluate(() => ({ on: document.body.classList.contains("light-split"), btn: document.querySelector(".cmp .cmp-libb")?.classList.contains("on"),
+    left: document.querySelector(".cmp") ? Math.round(document.querySelector(".cmp").getBoundingClientRect().left) : null, grid: !document.getElementById("grid").hidden }));
+  await p.mouse.move(700, 400);
+  await p.keyboard.press("Tab");
+  let sp = await until(async () => { const v = await split(); return v.on && v; });
+  t.ok("Tab in the compare: the library beside it (◧ lit, the compare right of the grid)", sp?.on && sp.btn && sp.left > 100 && sp.grid, sp);
+  t.ok("…the compare stays open", await cmpOpen());
+  await p.click(".cmp .cmp-libb");
+  sp = await until(async () => { const v = await split(); return !v.on && v; });
+  t.ok("…the ◧ button takes the library away", sp && !sp.on && !sp.btn && sp.left === 0, sp);
+  await p.click(".cmp .cmp-libb");
+  t.ok("…and brings it back", await until(async () => (await split()).on));
+  await p.keyboard.press("KeyK");
+  await until(async () => !(await cmpOpen()));
+  sp = await split();
+  t.ok("…closing the compare (no lightbox) takes the split with it", !sp.on, sp);
+  await p.keyboard.press("KeyK");
+  await until(() => cmpOpen());
+  sp = await until(async () => { const v = await split(); return v.on && v; });
+  t.ok("…and the next compare from the library brings it back (Tab was left on)", sp?.on && sp.btn, sp);
+  await p.keyboard.press("Tab");
+  await until(async () => !(await split()).on);
+  await p.mouse.move(700, 400);
   // layouts
   const lays = [];
-  for (const k of ["Digit2", "Digit3", "Digit4", "Digit1"]){ await p.keyboard.press(k); await p.waitForTimeout(150); lays.push([await layout(), (await segOn("layout"))[0]]); }
-  t.eq("1-4: Tile, Row, Column, Stack (the stage and the segment)", lays, [["grid", "grid"], ["row", "row"], ["col", "col"], ["stack", "stack"]]);
-  await p.click('.cmp .cmp-seg[data-g="layout"] [data-v="row"]');
-  t.eq("the Row button", await layout(), "row");
+  for (const k of ["Digit2", "Digit3", "Digit4", "Digit1"]){ await p.keyboard.press(k); await p.waitForTimeout(150); lays.push([await layout(), await ddOn("layout")]); }
+  t.eq("1-4: Tile, Row, Column, Stack (the stage and the layout menu)", lays, [["grid", "grid"], ["row", "row"], ["col", "col"], ["stack", "stack"]]);
+  t.eq("the layout button is an icon (+ ▾), its names are in the menu", await p.$eval('.cmp .cmp-dd[data-dd="layout"]', (d) => [d.firstElementChild.textContent.trim(), !!d.firstElementChild.querySelector("svg"),
+    [...d.querySelectorAll(".cmp-ddpop .nm")].map((x) => x.textContent)]), ["▾", true, ["Stack", "Tile", "Row", "Column"]]);
+  await pickDd("layout", "row");
+  t.eq("the menu's Row", await layout(), "row");
   await p.keyboard.press("KeyS");
   await p.waitForTimeout(150);
   t.eq("S on Row: still Row (Swipe is a Stack option)", await layout(), "row");
+  t.eq("…Row: Swipe, See-through, Over / Difference, A / B disabled, not hidden", await p.evaluate(() => ["[data-a=swipe]", "[data-a=thru]", "[data-v=over]", "[data-v=difference]", "[data-a=flip]"]
+    .map((q) => { const b = document.querySelector(".cmp .cmp-bar " + q); return !!b && b.disabled && b.getClientRects().length > 0; })), [true, true, true, true, true]);
   await p.keyboard.press("Digit1");
+  t.eq("…Stack: Swipe, See-through, Over / Difference enabled", await p.evaluate(() => ["[data-a=swipe]", "[data-a=thru]", "[data-v=over]", "[data-v=difference]"]
+    .map((q) => document.querySelector(".cmp .cmp-bar " + q).disabled)), [false, false, false, false]);
+  t.eq("See-through / Over / Difference are icons", await p.evaluate(() => ["[data-a=thru]", "[data-v=over]", "[data-v=difference]"]
+    .map((q) => { const b = document.querySelector(".cmp .cmp-bar " + q); return !!b.querySelector("svg") && !b.textContent.trim(); })), [true, true, true]);
   const sw0 = await btnOn("swipe");
   await p.keyboard.press("KeyS");
   t.ok("S toggles Swipe", await until(async () => (await btnOn("swipe")) !== sw0), [sw0]);
-  await p.click('.cmp .cmp-bar [data-a="swipe"]');
-  t.ok("…the Swipe button toggles it back", await until(async () => (await btnOn("swipe")) === sw0));
+  await pickDd("swipe", sw0 ? "x" : "off");
+  t.ok("…the swipe menu sets it back", await until(async () => (await btnOn("swipe")) === sw0));
+  await pickDd("swipe", "y");
+  t.eq("the swipe menu's Top / bottom: Swipe on, split lines horizontal", [await btnOn("swipe"), await ddOn("swipe"), await p.$$eval(".cmp .cmp-split", (x) => x.map((h) => h.classList.contains("y")))], [true, "y", [true]]);
+  await pickDd("swipe", "off");
+  t.eq("…its Off: Swipe off, no split lines", [await btnOn("swipe"), await ddOn("swipe"), await p.$$eval(".cmp .cmp-split", (x) => x.length)], [false, "off", 0]);
+  await pickDd("swipe", "x");
+  t.eq("…Side by side: on again, vertical split", [await btnOn("swipe"), await ddOn("swipe"), await p.$$eval(".cmp .cmp-split", (x) => x.map((h) => h.classList.contains("x")))], [true, "x", [true]]);
+  if (!sw0) await pickDd("swipe", "off");
+  await p.click('.cmp .cmp-dd[data-dd="layout"] > .cmp-ddb');
+  await p.keyboard.press("Escape");
+  await p.waitForTimeout(120);
+  t.ok("Esc closes an open bar menu, not the comparison", (await cmpOpen()) && await p.$eval('.cmp .cmp-dd[data-dd="layout"] .cmp-ddpop', (x) => x.hidden));
+  await p.click('.cmp .cmp-dd[data-dd="layout"] > .cmp-ddb');
+  await p.keyboard.press("ArrowUp"); await p.keyboard.press("ArrowUp");
+  await p.keyboard.press("Space");
+  await p.waitForTimeout(150);
+  t.eq("…↑ walks its rows, Space picks one (Row), the menu closes, nothing plays", [await layout(), await p.$eval('.cmp .cmp-dd[data-dd="layout"] .cmp-ddpop', (x) => x.hidden)], ["row", true]);
+  await p.click('.cmp .cmp-dd[data-dd="layout"] > .cmp-ddb');
+  await p.mouse.move(5, 5);
+  await p.keyboard.press("Tab");
+  await p.waitForTimeout(150);
+  t.eq("…Tab closes it (no library split)", [await p.$eval('.cmp .cmp-dd[data-dd="layout"] .cmp-ddpop', (x) => x.hidden), await p.evaluate(() => document.body.classList.contains("light-split"))], [true, false]);
+  await p.keyboard.press("Digit1");
+  await p.mouse.move(700, 400);
   await p.keyboard.press("KeyD");
   t.eq("D: Difference", await until(async () => { const v = await segOn("blend"); return v[0] === "difference" && v; }), ["difference"]);
   await p.click('.cmp .cmp-seg[data-g="blend"] [data-v="over"]');
@@ -169,20 +249,22 @@ L.run(async (cfg, t) => {
   if ((await L.lightTitle(p)) !== "c_c.png"){ await p.keyboard.press("Escape"); await L.lightGone(p); await L.openLight(p, C3); }
   await L.waitMedia(p, "image");
   t.eq("the lightbox shows c_c.png", await L.lightTitle(p), "c_c.png");
-  // The mode menu (one drop-down: One file / Sequence / Compare) is always in the bar; what can't be used is greyed.
+  // The mode menu (one drop-down: Single / Sequence / Compare) is always in the bar; what can't be used is greyed.
   const vm = (scope = ".light #lightModes") => p.evaluate((sc) => {
     const box = document.querySelector(sc);
     if (!box) return null;
     const b = box.querySelector(".vm-btn"), pop = box.querySelector(".vm-pop");
-    return { shown: !box.hidden && !!b && b.getClientRects().length > 0, label: b?.querySelector(".vm-l")?.textContent, n: b?.querySelector(".vm-n")?.textContent || null,
+    // (the button shows no name — icon, count, ▾ —: the mode is read from its tooltip)
+    return { shown: !box.hidden && !!b && b.getClientRects().length > 0, label: (/^View mode: (\w+)/.exec(b?.title || "") || [])[1], named: !!b?.querySelector(".vm-l"), n: b?.querySelector(".vm-n")?.textContent || null,
       open: !!pop && !pop.hidden, items: [...(pop?.querySelectorAll("button[data-m]") || [])].map((x) => ({ m: x.dataset.m, on: x.classList.contains("on"), ok: !x.disabled, note: x.querySelector("small")?.textContent })) };
   }, scope);
   const pickMode = async (m, scope = ".light #lightModes") => { await p.click(`${scope} .vm-btn`); await p.click(`${scope} .vm-pop [data-m="${m}"]`); };
   let v = await vm();
-  t.ok("the mode menu is in the bar: One file, nothing to compare yet", v?.shown && v.label === "One file" && !v.n, v);
+  t.ok("the mode menu is in the bar: Single, nothing to compare yet", v?.shown && v.label === "Single" && !v.n, v);
+  t.ok("…its button carries no mode name (only the menu does)", !v.named && !/Single/.test(await p.$eval(".light #lightModes .vm-btn", (b) => b.textContent)), v);
   await p.click(".light #lightModes .vm-btn");
   v = await vm();
-  t.ok("…it opens: One file on, Sequence / Compare greyed with a reason", v.open && v.items.map((x) => x.m).join() === "one,seq,cmp" && v.items[0].on && !v.items[1].ok && !v.items[2].ok && /library/.test(v.items[2].note), v);
+  t.ok("…it opens: Single on, Sequence / Compare greyed with a reason", v.open && v.items.map((x) => x.m).join() === "one,seq,cmp" && v.items[0].on && !v.items[1].ok && !v.items[2].ok && /library/.test(v.items[2].note), v);
   await p.keyboard.press("Escape");
   t.ok("…Esc closes the menu, not the viewer", !(await vm()).open && await p.isVisible(".light.on"));
   await p.keyboard.press("Tab");
@@ -210,7 +292,7 @@ L.run(async (cfg, t) => {
   t.ok("…the compare bar has the same menu, on Compare (no separate ⧉ button)", v?.shown && v.label === "Compare" && v.n === "2"
     && await p.$eval(".cmp .cmp-lbtn", (b) => b.hidden), v);
   await pickMode("one", ".cmp .cmp-modes");
-  t.ok("…One file there goes back to the viewer, the set kept", await until(async () => !(await cmpOpen()) && (await vm()).label === "One file" && (await vm()).n === "2"));
+  t.ok("…Single there goes back to the viewer, the set kept", await until(async () => !(await cmpOpen()) && (await vm()).label === "Single" && (await vm()).n === "2"));
   await pickMode("cmp");
   t.ok("…and Compare again", await until(() => cmpOpen()));
   await p.keyboard.press("Escape");
@@ -220,10 +302,11 @@ L.run(async (cfg, t) => {
 
   // ---- the sequence -----------------------------------------------------------------------------------------
   await clearSel();
-  t.ok("no Sequence button with one video", await p.$eval("#seqBtn", (b) => b.hidden));
-  await select([V1, V2]);
-  t.ok("two videos selected: the Sequence button", await p.isVisible("#seqBtn"));
-  await p.click("#seqBtn");
+  await select([V1]);
+  t.ok("no Sequence with one video", !/Sequence/.test(await p.textContent("#viewSelBtn")) || await p.$eval("#viewSelBtn", (b) => b.hidden));
+  await select([V1, V2, A]);
+  t.ok("videos among the selected: the button says Sequence", await p.isVisible("#viewSelBtn") && /Sequence/.test(await p.textContent("#viewSelBtn")));
+  await p.click("#viewSelBtn");
   await p.waitForSelector(".light.on .seqbar:not([hidden])", { timeout: 10000 });
   await L.waitMedia(p, "video");
   const seq = () => p.evaluate(() => {
@@ -235,9 +318,12 @@ L.run(async (cfg, t) => {
   t.eq("the sequence bar: a segment per clip", s.segs, ["v_1.mp4", "v_2.mp4"]);
   t.eq("…the title names the clip", s.title, "Clip 1/2 · v_1.mp4");
   v = await vm();
-  t.ok("…the mode menu says Sequence, 2 files; all three modes usable", v.label === "Sequence" && v.n === "2" && v.items.every((x) => x.ok), v);
+  t.ok("…the mode menu says Sequence, 3 files (the picture selected with them in the set); all three modes usable", v.label === "Sequence" && v.n === "3" && v.items.every((x) => x.ok), v);
+  await dropOn(".light .light-bar", [C3]);
+  t.ok("a picture dropped on the sequence joins the set at once", await until(async () => (await vm()).n === "4"));
+  t.eq("…the clips stay two", (await seq()).segs.length, 2);
   await pickMode("one");
-  t.ok("…One file ends the sequence (the bar goes), the set stays", await until(async () => await p.$eval(".light .seqbar", (b) => b.hidden) && (await vm()).label === "One file" && (await vm()).n === "2"));
+  t.ok("…Single ends the sequence (the bar goes), the set stays", await until(async () => await p.$eval(".light .seqbar", (b) => b.hidden) && (await vm()).label === "Single" && (await vm()).n === "4"));
   await pickMode("seq");
   t.ok("…Sequence plays them again", await until(async () => !(await p.$eval(".light .seqbar", (b) => b.hidden)) && (await vm()).label === "Sequence"));
   await p.keyboard.press("Home");
@@ -273,22 +359,39 @@ L.run(async (cfg, t) => {
   await longPress(A);
   t.ok("touch: a long press starts selecting (the touch bar)", await until(() => p.isVisible("#touchSelBar")));
   await p.tap(`.card[data-id="${B}"]`);
-  t.ok("…a tap adds: Compare in the touch bar", await until(() => p.isVisible("#tsCmp")));
-  await p.tap("#tsCmp");
+  t.ok("…a tap adds: Compare in the touch bar", await until(async () => (await p.isVisible("#tsView")) && /Compare/.test(await p.textContent("#tsView"))));
+  await p.tap("#tsView");
   t.ok("touch: Compare opens the comparison", await until(() => cmpOpen()));
-  await p.tap('.cmp .cmp-seg[data-g="layout"] [data-v="grid"]');
-  t.eq("touch: a layout by tap", await layout(), "grid");
+  await pickDd("layout", "grid", p, true);
+  t.eq("touch: a layout by tap (the layout menu)", await layout(), "grid");
+  // (the split may be on already: Tab was left on by the desktop part, and it is remembered)
+  const splitOn = () => p.evaluate(() => document.body.classList.contains("light-split") && !!document.querySelector(".cmp .cmp-libb.on"));
+  const sp0 = await splitOn();
+  await p.tap(".cmp .cmp-libb");
+  t.ok("touch: the ◧ button toggles the library beside the compare", await until(async () => (await splitOn()) !== sp0), sp0);
+  await p.tap(".cmp .cmp-libb");
+  t.ok("…a second tap toggles it back", await until(async () => (await splitOn()) === sp0));
   await p.tap('.cmp .cmp-bar [data-a="close"][aria-label="Close"]');
   t.ok("touch: ✕ closes it", await until(async () => !(await cmpOpen())));
   if (await p.isVisible("#touchSelBar")) await p.tap("#touchSelBar button:last-of-type").catch(() => {});
   await p.waitForTimeout(200);
   await longPress(V1);
   await p.tap(`.card[data-id="${V2}"]`);
-  t.ok("touch: two videos: Play in sequence", await until(() => p.isVisible("#tsSeq")));
-  await p.tap("#tsSeq");
+  t.ok("touch: two videos: Sequence in the touch bar", await until(async () => (await p.isVisible("#tsView")) && /Sequence/.test(await p.textContent("#tsView"))));
+  await p.tap("#tsView");
   t.ok("touch: the sequence opens", !!(await p.waitForSelector(".light.on .seqbar:not([hidden])", { timeout: 10000 }).catch(() => null)));
   await p.tap('.light .seqbar [data-seq="next"]');
   t.ok("touch: ⏭ by tap", await until(async () => /^Clip 2\/2/.test(await L.lightTitle(p))), await L.lightTitle(p));
+  // the touch way to add files to an open sequence (a finger cannot drag tiles): the library beside it, a selection,
+  // "Add the N selected" in the mode menu
+  if (!(await p.evaluate(() => document.body.classList.contains("light-split")))) await p.tap(".light #libBtn"); // (the layout may keep it on)
+  t.ok("touch: ◧ puts the library beside the sequence", await until(() => p.evaluate(() => document.body.classList.contains("light-split"))));
+  await longPress(C3);
+  await p.tap(".light #lightModes .vm-btn");
+  t.ok("touch: the mode menu offers to add the library's selection", await until(() => p.isVisible('.light #lightModes .vm-pop [data-m="add"]')));
+  await p.tap('.light #lightModes .vm-pop [data-m="add"]');
+  t.ok("…a tap adds it to the set at once (the sequence goes on); the item goes", await until(async () => (await vm()).n === "3" && /^Clip 2\/2/.test(await L.lightTitle(p))
+    && !(await p.$$eval(".light #lightModes .vm-pop [data-m]", (x) => x.map((b) => b.dataset.m))).includes("add")), await vm());
   await p.tap(".light #lightModes .vm-btn");
   t.ok("touch: a tap opens the mode menu", await until(() => p.isVisible(".light #lightModes .vm-pop")));
   await p.tap('.light #lightModes .vm-pop [data-m="cmp"]');

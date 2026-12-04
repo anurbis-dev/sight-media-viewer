@@ -92,6 +92,46 @@ L.run(async (cfg, t) => {
   t.ok("…a picture of the view", inf.status === 200 && /image\//.test(inf.type) && inf.w > 600 && inf.h > 300, inf);
   await p.click(".an-panel .an-pend .an-pshot img");
   t.ok("a click enlarges it", !!(await p.waitForSelector(".an-shotview", { timeout: 3000 }).catch(() => null)));
+  // The enlarged picture zooms / pans as the viewer (viewer-input.js) and is not a native image drag.
+  {
+    const imgBox = () => p.$eval(".an-shotview img", (i) => { const r = i.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; });
+    await p.waitForFunction(() => { const i = document.querySelector(".an-shotview img"); return i && i.complete && i.getBoundingClientRect().width > 0; });
+    const b0 = await imgBox();
+    await p.mouse.move(b0.x + b0.w / 2, b0.y + b0.h / 2);
+    await p.mouse.wheel(0, -400);
+    const b1 = await until(async () => { const b = await imgBox(); return b.w > b0.w * 1.3 && b; });
+    t.ok("…the wheel zooms it", !!b1, [b0, await imgBox()]);
+    await p.mouse.move(b0.x + b0.w / 2, b0.y + b0.h / 2); await p.mouse.down();
+    await p.mouse.move(b0.x + b0.w / 2 + 80, b0.y + b0.h / 2 + 40, { steps: 6 }); await p.mouse.up();
+    const b2 = await imgBox();
+    t.ok("…a left drag pans it (and does not close it)", b1 && Math.abs(b2.x - b1.x - 80) < 3 && Math.abs(b2.y - b1.y - 40) < 3 && !!(await p.$(".an-shotview")), [b1, b2]);
+    await p.keyboard.press("KeyF");
+    const b3 = await imgBox();
+    t.ok("…F fits it again", Math.abs(b3.w - b0.w) < 1 && Math.abs(b3.x - b0.x) < 1, [b0, b3]);
+    await p.mouse.wheel(0, -400); await p.waitForTimeout(80);
+    await p.mouse.dblclick(b0.x + b0.w / 2, b0.y + b0.h / 2);
+    const b4 = await until(async () => { const b = await imgBox(); return Math.abs(b.w - b0.w) < 1 && b; });
+    t.ok("…a double-click fits it (and does not close it)", !!b4 && !!(await p.$(".an-shotview")), await imgBox());
+    t.eq("…the picture is not draggable", await p.$eval(".an-shotview img", (i) => i.draggable), false);
+    // A drag that starts on the page (Chromium lists "Files" for a dragged <img>) does not light the file-drop zones.
+    const lit = await p.evaluate(async () => {
+      const dt = new DataTransfer();
+      dt.items.add(new File(["x"], "x.png", { type: "image/png" }));
+      const im = document.querySelector(".an-panel .an-pend .an-pshot img");
+      im.dispatchEvent(new DragEvent("dragstart", { bubbles: true, dataTransfer: dt }));
+      document.body.dispatchEvent(new DragEvent("dragenter", { bubbles: true, cancelable: true, dataTransfer: dt }));
+      document.body.dispatchEvent(new DragEvent("dragover", { bubbles: true, cancelable: true, dataTransfer: dt }));
+      await new Promise((r) => setTimeout(r, 50));
+      const on = !document.getElementById("srcDrop").hidden;
+      im.dispatchEvent(new DragEvent("dragend", { bubbles: true, dataTransfer: dt }));
+      return on;
+    });
+    t.ok("…a drag from a picture on the page does not light the file-drop zones", !lit);
+    await p.mouse.click(b0.x + b0.w / 2, b0.y + b0.h / 2);
+    t.ok("…a click closes it", await until(async () => !(await p.$(".an-shotview"))));
+    await p.click(".an-panel .an-pend .an-pshot img");
+    await p.waitForSelector(".an-shotview", { timeout: 3000 });
+  }
   await p.keyboard.press("Escape");
   t.ok("…Esc closes it (and only it)", await until(async () => !(await p.$(".an-shotview"))) && !!(await p.$(".light.on")) && !!(await p.$(".an-top:not([hidden])")));
   // An area: Shift+S, drag (screen px), then Esc cancels a second one.
@@ -282,6 +322,18 @@ L.run(async (cfg, t) => {
   if (!(await panelOn(tp))) await tp.tap(".an-bar [data-act=panel], #annoNotes").catch(() => {});
   await tp.tap(".an-panel .an-compose [data-act=shot]");
   t.ok("touch: the screenshot button", await until(async () => (await pending(tp)).length === 1, 6000, tp));
+  {
+    await tp.tap(".an-panel .an-pend .an-pshot img");
+    await tp.waitForSelector(".an-shotview", { timeout: 3000 });
+    const tbox = () => tp.$eval(".an-shotview img", (i) => { const r = i.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; });
+    await tp.waitForFunction(() => { const i = document.querySelector(".an-shotview img"); return i && i.complete && i.getBoundingClientRect().width > 0; });
+    const a = await tbox();
+    await L.pinch(tp, a.x + a.w / 2, a.y + a.h / 2, 60, 180);
+    const z = await tbox();
+    t.ok("touch: two fingers zoom the enlarged picture", z.w > a.w * 1.5 && !!(await tp.$(".an-shotview")), [a, z]);
+    await tp.tap(".an-shotview", { position: { x: 20, y: 20 } });
+    t.ok("touch: a tap closes it", await until(async () => !(await tp.$(".an-shotview")), 3000, tp));
+  }
   await tp.tap(".an-panel [data-act=dict]");
   t.ok("touch: the mic starts dictation", await until(async () => (await tp.evaluate(() => window.__recLog)).some((x) => x.startsWith("start:")), 4000, tp));
   await tp.tap(".an-panel [data-act=dict]");

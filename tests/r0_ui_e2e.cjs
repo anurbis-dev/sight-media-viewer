@@ -217,7 +217,7 @@ L.run(async (cfg, t) => {
   // the sequence
   await p.click(`.card[data-id="${V1}"]`);
   await p.click(`.card[data-id="${V2}"]`, { modifiers: ["Control"] });
-  await p.click("#seqBtn");
+  await p.click("#viewSelBtn");
   await p.waitForSelector(".light.on .seqbar:not([hidden])");
   await L.waitMedia(p, "video");
   snap["sequence.bar"] = await texts(".light .seqbar", [".seq-segs", ".seq-marks", "[data-gt]"]);

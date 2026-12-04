@@ -29,7 +29,7 @@
 import { hotkey, runHotkeys } from "./keys.js";
 import { buildKeyHelp, helpKey, keyName } from "./key-help.js";
 import { setCursor, zoomCursor } from "./cursors.js";
-import { dragButtons, zoomFactorDrag } from "./viewer-input.js";
+import { attachViewerInput, dragButtons, zoomFactorDrag } from "./viewer-input.js";
 // Primitives, rendering, hit tests and the merge rules are shared with the HTML page and the
 // mobile app (review-core.js, a plain script that sets globalThis.SightReviewCore; docs/FORMAT.md).
 import "./review-core.js";
@@ -635,7 +635,7 @@ export function createAnnotator(host){
     anchors: {}, // last point of each drawing tool, for Shift+click (a straight line from there)
     fps: 25, raf: 0, lastSig: "", dirty: new Set(), saveTimer: 0, views: new Map(), curVk: null,
     status: "", versions: [], prevOpen: null, filter: readJSON("sight.annotate.filter", "all"),
-    plate: null, shotView: null, adopt: new Set(), dict: null, dictTa: null,
+    plate: null, shotView: null, shotFit: null, adopt: new Set(), dict: null, dictTa: null,
   };
 
   // Board mode: the Canvas view's annotator (see the header). Every board-specific branch below goes through this.
@@ -2014,9 +2014,18 @@ export function createAnnotator(host){
       return;
     }
     const srcs = files.length ? files.map((f) => ({ src: f, alpha: refAlpha(f.type || f.name) })) : ids.length ? host.pictureSources?.(ids) || [] : [];
-    // (library files dropped while annotating are never compared: their drag's selection is undone, even when none
-    // of them is a picture and nothing is added)
-    if (ids.length) host.refsDropped?.();
+    // Library files while annotating: the pictures become reference images; the rest (videos, or every file where the
+    // host gives no picture sources: the compare) join the viewer's set / sequence / comparison (host.dropForCompare).
+    // Only a drop that was all references undoes its drag's selection (nothing was compared).
+    if (ids.length){
+      const rest = host.pictureSources ? ids.filter((id) => !(host.pictureSources([id]) || []).length) : ids;
+      e.preventDefault();
+      if (!hasDir) e.stopPropagation();
+      if (rest.length && host.dropForCompare) host.dropForCompare(rest);
+      else host.refsDropped?.();
+      if (srcs.length) addRefs(srcs, toDoc(e));
+      return;
+    }
     if (!srcs.length) return;  // a review file (.srev) and the like: the page's own drop handler takes it
     e.preventDefault();
     if (!hasDir) e.stopPropagation();
@@ -4154,7 +4163,7 @@ export function createAnnotator(host){
     list.innerHTML = !all.length ? "" : !notes.length ? `<div class="an-hint"><p>${TH(S.filter === "done" ? "notes.noneDone" : S.filter === "progress" ? "notes.noneProgress" : "notes.noneOpen")}</p></div>` : notes.map((n) => {
       const i = num.get(n.id) - 1;
       const d = n.data, done = d.status === "done", prog = d.status === "progress";
-      const shots = (d.shots || []).map((sid) => { const ct = RC.captionOf(d, { shot: sid }); return `<span class="an-shotw${ct ? " an-hascap" : ""}" data-src="${store.shotUrl(sid)}" data-shot="${sid}" title="${ct ? esc(ct) : TH("note.shot.title")}"><img src="${store.shotUrl(sid)}" alt="" loading="lazy"></span>`; }).join("");
+      const shots = (d.shots || []).map((sid) => { const ct = RC.captionOf(d, { shot: sid }); return `<span class="an-shotw${ct ? " an-hascap" : ""}" data-src="${store.shotUrl(sid)}" data-shot="${sid}" title="${ct ? esc(ct) : TH("note.shot.title")}"><img src="${store.shotUrl(sid)}" alt="" loading="lazy" draggable="false"></span>`; }).join("");
       const ctx = ctxLabel(noteCtx(n));
       return `<div class="an-note${done ? " done" : prog ? " prog" : ""}${S.pinFocus === n.id ? " on" : ""}" data-id="${n.id}">
         <div class="an-nh"><span class="an-nn">${i + 1}</span>${ctx ? `<button type="button" class="an-nctx" data-go="${n.id}" title="${TH("note.goTo")}">${S.kind === "model3d" ? ICON.view : ""}${esc(ctx)}</button>` : ""}<span class="an-nwho">${esc(d.author || "")}${d.author ? " · " : ""}${esc(fmtDate(d.created))}</span>
@@ -4705,7 +4714,7 @@ export function createAnnotator(host){
     const el = S.ui;
     if (!el) return;
     const pend = el.querySelector(".an-pend");
-    pend.innerHTML = S.pending.map((p, i) => `<span class="an-pshot"><img src="${p.url}" data-src="${p.url}" alt=""><button type="button" data-rm="${i}" title="${TH("compose.remove.title")}">×</button></span>`).join("");
+    pend.innerHTML = S.pending.map((p, i) => `<span class="an-pshot"><img src="${p.url}" data-src="${p.url}" alt="" draggable="false"><button type="button" data-rm="${i}" title="${TH("compose.remove.title")}">×</button></span>`).join("");
     pend.hidden = !S.pending.length;
     const n = pendingDrawings().length;
     const c = ctxLabel(ctxNow(false));
@@ -5018,16 +5027,38 @@ export function createAnnotator(host){
   }
   // An attached picture, large. A note's own picture (from: {note, shot}) shows the text plate: the
   // note's text and the picture's own, editable there.
+  // Zoom / pan as the viewer (viewer-input.js: wheel, right / middle drag, left drag pans, two fingers);
+  // a click closes it, a double-click or F fits it again. The picture is not draggable (a native image
+  // drag would light the window's file-drop zones as if a file came from outside).
   function showShot(src, from){
     const ov = document.createElement("div");
     ov.className = "an-shotview";
-    ov.innerHTML = `<img src="${src}" alt="">`;
+    ov.innerHTML = `<img src="${src}" alt="" draggable="false">`;
     closeShotView();
-    let plate = null;
-    const close = () => { plate?.destroy(); ov.remove(); if (S.shotView === close) S.shotView = null; };
+    const img = ov.firstChild;
+    let plate = null, input = null, sc = 1, tx = 0, ty = 0;
+    const apply = () => { img.style.transform = sc === 1 && !tx && !ty ? "" : `translate(${tx}px, ${ty}px) scale(${sc})`; };
+    const fit = () => { sc = 1; tx = ty = 0; apply(); };
+    const close = () => { input?.destroy(); plate?.destroy(); ov.remove(); if (S.shotView === close){ S.shotView = null; S.shotFit = null; } };
     S.shotView = close;
-    ov.onclick = close;
-    ov.addEventListener("pointerdown", (e) => e.stopPropagation());
+    S.shotFit = fit;
+    // The lightbox / compare under it must not take these too (its own zoom, its fit, its context menu).
+    for (const ev of ["pointerdown", "wheel", "dblclick", "contextmenu", "click"]) ov.addEventListener(ev, (e) => e.stopPropagation());
+    ov.addEventListener("contextmenu", (e) => e.preventDefault());
+    ov.addEventListener("dragstart", (e) => e.preventDefault());
+    input = attachViewerInput(ov, {
+      canStart: (e) => !e.target?.closest?.(".scp"),  // (the text plate keeps its own presses)
+      click: close,
+      dblclick: (e) => { if (!e.target?.closest?.(".scp")) fit(); },
+      pan: (dx, dy) => { tx += dx; ty += dy; apply(); },
+      zoom: (f, x, y) => {
+        const r = ov.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+        const ns = Math.min(64, Math.max(0.05, sc * f)), k = ns / sc;
+        tx = x - cx - k * (x - cx - tx); ty = y - cy - k * (y - cy - ty); sc = ns;
+        apply();
+      },
+      zoomSettings: () => host.viewZoomSettings?.() || {},
+    });
     S.light?.appendChild(ov);
     if (!from?.note) return;
     plate = createPlate(ov, { storeKey: "sight.annotate.plate", t: T });
@@ -6272,6 +6303,7 @@ export function createAnnotator(host){
     if (stampPop && !stampPop.hidden && hotkey(e, "Escape")){ e.preventDefault(); closeStampPop(); return true; }
     // An enlarged screenshot closes first (before deselect / pin / leaving the mode would eat the Esc).
     if (S.shotView && hotkey(e, "Escape")){ e.preventDefault(); closeShotView(); return true; }
+    if (S.shotView && hotkey(e, "KeyF") && !e.target?.closest?.("input, textarea, select, [contenteditable]:not([contenteditable=false])")){ e.preventDefault(); S.shotFit?.(); return true; }
     const tag = e.target?.tagName;
     const typing = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || e.target?.isContentEditable;
     // Ctrl+C with the pointer over a note's / reply's / picture's text (the panel or the text plate): copies that text.
@@ -6567,7 +6599,7 @@ export function createAnnotator(host){
   window.addEventListener("pointermove", trackHover, true);
 
   return {
-    mount, unmount, setAsset, bind, bind2d, bind3d, viewChanged, toggle, onKey, helpOpen: () => !!help, toggleHelp, importFile, explodeChanged,
+    mount, unmount, setAsset, bind, bind2d, bind3d, viewChanged, toggle, onKey, helpOpen: () => !!help, shotOpen: () => !!S.shotView, toggleHelp, importFile, explodeChanged,
     followPlayhead,
     // Compare paints the other layers from this (the selected layer's live rows).
     drawList: () => ({
@@ -6867,7 +6899,7 @@ function injectStyles(){
 .an-crow { display: flex; align-items: center; gap: 4px; }
 .an-ctx { flex: 1; min-width: 0; color: var(--an-subtle, var(--subtle)); font-size: 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .an-add { height: 28px; padding: 0 14px; }
-.an-shotview { position: absolute; inset: 0; z-index: 40; display: grid; place-items: center; background: rgb(0 0 0 / .82); cursor: zoom-out; }
+.an-shotview { position: absolute; inset: 0; z-index: 40; display: grid; place-items: center; background: rgb(0 0 0 / .82); cursor: zoom-out; overflow: hidden; touch-action: none; }
 .an-cin { margin-top: 4px; font-size: 12.5px; }
 /* The text plate over the picture (caption-plate.js): clear of the zoom chip at the foot and of the
    tool bar at the top. */
@@ -6882,7 +6914,7 @@ function injectStyles(){
 .an-shotw img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .an-shotw::before { content: ""; position: absolute; left: 3px; top: 3px; width: 15px; height: 15px; border-radius: 4px; background: rgb(0 0 0 / .65) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='2.2' stroke-linejoin='round'%3E%3Cpath d='M4 8h3l2-3h6l2 3h3v11H4z'/%3E%3Ccircle cx='12' cy='13' r='3.2'/%3E%3C/svg%3E") center / 11px no-repeat; pointer-events: none; }
 .an-shotw.an-hascap::after { content: ""; position: absolute; right: 3px; bottom: 3px; width: 15px; height: 15px; border-radius: 4px; background: rgb(0 0 0 / .65) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='2.6' stroke-linecap='round'%3E%3Cpath d='M5 7h14M5 12h14M5 17h9'/%3E%3C/svg%3E") center / 11px no-repeat; pointer-events: none; }
-.an-shotview img { max-width: 92%; max-height: 92%; border-radius: 6px; box-shadow: 0 20px 60px rgb(0 0 0 / .6); }
+.an-shotview img { max-width: 92%; max-height: 92%; border-radius: 6px; box-shadow: 0 20px 60px rgb(0 0 0 / .6); user-select: none; -webkit-user-drag: none; }
 .vtrack .an-marks { position: absolute; inset: 0; pointer-events: none; }
 .an-mk { position: absolute; top: 50%; width: 6px; height: 6px; margin: -3px 0 0 -3px; border-radius: 50%; background: #ffd60a; box-shadow: 0 0 0 1px rgb(0 0 0 / .5); pointer-events: auto; cursor: pointer; }
 .an-mk.note { width: 10px; height: 10px; margin: -5px 0 0 -5px; background: #ff453a; box-shadow: 0 0 0 1.5px #fff; }
