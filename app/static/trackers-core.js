@@ -204,10 +204,12 @@ var SightTrackers = (function(){
     if (!s || !before || !after || !s.has) return false;
     return !!before[s.has] && !after[s.has] && (s.keptWith || []).some(function(n){ return before[n] !== after[n]; });
   }
-  // The stored values as a save body with the secret cleared (Disconnect: what is kept, without the key).
+  // The stored values as a save body with the secret cleared (Disconnect: what is kept, without the key; plus
+  // settings.signOut — ShotGrid: {session: ""}, the user's sign-in goes too).
   function formStored(a, app, cur){
-    var out = {};
+    var out = Object.assign({}, (a && a.settings && a.settings.signOut) || {});
     formFields(a, app).forEach(function(f){
+      if (f.save === false) return;   // (a display-only field: ShotGrid's account line)
       var v = cur ? cur[f.name] : undefined;
       if (f.type === "secret") out[f.name] = "";
       else if (f.type === "checkbox") out[f.name] = !!v;
@@ -221,6 +223,9 @@ var SightTrackers = (function(){
   // mountForm(host, adapter, app, {parts: {name: element}}) renders the adapter's fields for `app` ("sight" | "phone")
   // into host (a field with `part` into parts[part], left out without one) and returns
   // {read() -> values (a secret only when typed), fill(values), focus(), input(name) -> element}.
+  // A field with `when: {field, is}` shows only while that field's value is `is` (ShotGrid: the script's fields only
+  // with "API script" picked); hidden fields are still read and saved. A `when` naming a field this app does not have
+  // never hides anything (the phone has no sign-in choice).
   function mountForm(host, a, app, opts){
     var doc = host.ownerDocument, parts = (opts && opts.parts) || {}, ctl = {};
     function mk(tag, cls, text){ var e = doc.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
@@ -247,9 +252,22 @@ var SightTrackers = (function(){
         w.appendChild(doc.createTextNode(label + " "));
         w.appendChild(c.el);
         into.appendChild(w);
+        c.w = w;
       }
       ctl[f.name] = c;
     });
+    function valueOf(n){ var c = ctl[n]; return !c ? undefined : c.f.type === "custom" ? c.x.get() : c.f.type === "checkbox" ? !!c.el.checked : c.el.value; }
+    function applyWhen(){
+      Object.keys(ctl).forEach(function(n){
+        var c = ctl[n], w = c.f.when;
+        if (!w || !c.w || !ctl[w.field]) return;
+        var off = valueOf(w.field) !== w.is;
+        c.w.hidden = off;
+        c.w.style.display = off ? "none" : "";   // (label.field / .opt set a display of their own, [hidden] alone loses)
+      });
+    }
+    host.addEventListener("change", applyWhen);
+    applyWhen();
     function pairsOf(text){
       var o = {};
       String(text || "").split(/\r?\n/).forEach(function(l){ var m = /^(.+?)\s*=\s*(.+)$/.exec(l.trim()); if (m) o[m[1].trim()] = m[2].trim(); });
@@ -286,6 +304,7 @@ var SightTrackers = (function(){
           }
           else c.el.value = v == null ? "" : String(v);
         });
+        applyWhen();
       },
       focus: function(){ var c = ctl[Object.keys(ctl)[0]]; if (c && c.el.focus){ if (c.el.scrollIntoView) c.el.scrollIntoView({ block: "center" }); c.el.focus(); } },
       input: function(n){ return ctl[n] ? ctl[n].el : null; },

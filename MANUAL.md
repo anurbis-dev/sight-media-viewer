@@ -442,10 +442,15 @@
   *Connect a tracker…* → *ShotGrid — another site*; the home screen then has a tab per site (*SG · studio-a*, …) and
   *Export and more* an item per site.
 - **ShotGrid** — sync a file's notes with a ShotGrid (Flow Production Tracking) Version, both ways. Connect it once in
-  the + of Sources → *Add Tracker* → ShotGrid: the site, an API script's name and key (a ShotGrid admin makes one: Admin → Scripts; Sight's
+  the + of Sources → *Add Tracker* → ShotGrid: the site, then **Sign in with** — *My ShotGrid account* (the default):
+  *Sign in…* opens ShotGrid's own sign-in page in your browser, approve Sight there and the site connects by itself
+  (notes are posted as you); or *API script*: a script's name and key (a ShotGrid admin makes one: Admin → Scripts; Sight's
   server keeps the key and never shows it again), optionally *Post as the reviewer* with a *Reviewer logins* list
   (`Name in Sight = ShotGrid login`, one per line) and the studio's note status codes for Open / In progress / Done
-  (empty = `opn` / `ip` / `clsd`); *Test* lists the projects. Then in the review panel **SG ▾** → pick the project
+  (empty = `opn` / `ip` / `clsd`); *Test* lists the projects. When the site ends your session, Sight shows
+  *ShotGrid session expired* with **Renew** (the same browser sign-in; what you were doing goes on by itself once
+  approved) and **Later** (Escape; it asks again in 10 minutes, or use the site's *Settings…* → *Sign in again…*).
+  The phone app signs in with an API script only. Then in the review panel **SG ▾** → pick the project
   and the Version (the search starts with the file's name; a Version already named by the notes is offered first)
   → *Sync now*. A sync brings ShotGrid's notes, replies and pictures in (as notes here, a picture named like
   `annot….1025.png` lands on that frame), and sends the notes written here — text, state, the frame / view with the

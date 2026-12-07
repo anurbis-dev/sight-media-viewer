@@ -562,6 +562,16 @@ label.field textarea { min-height: 72px; resize: vertical; }
 .card.trk-video .thumb, .card.vstrip .thumb { touch-action: pan-y; }
 .card.trk-busy { opacity: .6; }
 .trk-codes { display: flex; gap: 4px; }
+.trk-account { display: flex; align-items: center; gap: 8px; }
+.trk-who { flex: 1; min-width: 0; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.trk-who.warn { color: var(--warn, #e0a030); }
+.fb-overlay.trk-relogin { z-index: 130; }
+.relogin-modal { height: auto; width: min(92vw, 440px); }
+.relogin-body { padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+.relogin-body p { margin: 0; }
+.relogin-modal .fb-foot { display: flex; gap: 8px; align-items: center; padding: 10px 14px; border-top: 1px solid var(--border); }
+.relogin-modal .fb-gap { flex: 1; }
+.relogin-modal .btn { min-height: 36px; }
 .trk-codes input { flex: 1; min-width: 0; }
 .light-info h4 { margin: 8px 0 2px; font-size: 10px; letter-spacing: .1em; text-transform: uppercase; color: var(--subtle); font-weight: 500; }
 .light-info h4:first-child { margin-top: 0; }
@@ -1253,6 +1263,167 @@ const trackerByKey = (key) => trackers.find((t) => t.key === key) || null;
 const pausedByKey = (key) => trkPaused.find((t) => t.key === key) || null;
 const srcTrackers = () => [...trackers, ...trkPaused];   // every tracker with a Sources row
 const trkApi = (ref, path) => `/api/trackers/${encodeURIComponent(ref)}/${path}`;
+// A refusal's own words: {"errors": [{title}]} (a tracker route) or {"detail"} (Starlette), else the text as it is.
+function trkErrText(e){
+  const m = e?.message || "";
+  try { const j = JSON.parse(m); return j?.errors?.[0]?.title || (typeof j?.detail === "string" ? j.detail : "") || m; } catch { return m; }
+}
+// The browser sign-in (docs/SHOTGRID.md "Sign in"): POST …/signin opens the site's approval page in the user's browser,
+// then GET …/signin every 2 s until it is approved (the server saves the session then), refused or timed out.
+// url(path): the block's / the tracker's route. say(html): progress. -> {done: Promise<{login, status} | null (stopped)>,
+// stop()}.
+function trkSignIn(url, site, say){
+  let stopped = false, wake = null, req = "";
+  const H = { "X-Sight": "1" };
+  // (each sign-in polls / cancels its own request — `req`, the server's handle — so two at once never collide; a stop
+  // before the POST answered cancels once it has: the request must not stay live on the server)
+  const reqUrl = () => { const u = url("signin"); return u + (u.includes("?") ? "&" : "?") + "req=" + encodeURIComponent(req); };
+  const cancel = () => { if (req) api(reqUrl(), { method: "DELETE", headers: H }).catch(() => {}); };
+  const stop = () => {
+    if (stopped) return;
+    stopped = true;
+    wake?.();
+    cancel();
+  };
+  const done = (async () => {
+    let r;
+    try { r = await api(url("signin"), { method: "POST", headers: { ...H, "content-type": "application/json" }, body: JSON.stringify({ site }) }); }
+    catch (e){ if (stopped) return null; throw new Error(trkErrText(e) || "Could not start the sign-in"); }
+    req = r.req || "";
+    if (stopped){ cancel(); return null; }
+    const again = (u) => `<a href="${esc(u)}" target="_blank" rel="noopener">open it again</a>`;
+    say(`<span class="ld">Approve Sight on the ShotGrid page in your browser</span> — ${r.opened === false ? "the browser did not open: " : ""}${again(r.url)}`);
+    for (;;){
+      await new Promise((ok) => { wake = ok; setTimeout(ok, 2000); });
+      if (stopped) return null;
+      let p;
+      try { p = await api(reqUrl(), { headers: H }); }
+      catch (e){ throw new Error(trkErrText(e) || "Could not sign in"); }
+      if (stopped) return null;
+      if (p.state === "approved") return { login: p.login, status: p.status };
+      if (p.state === "pending") continue;
+      throw new Error(p.state === "denied" ? "The sign-in was refused or has expired on ShotGrid — try again"
+        : p.state === "expired" ? "Nobody approved the sign-in in time — try again"
+        : p.state === "none" ? "This sign-in was cancelled (the settings changed meanwhile) — try again"
+        : p.detail || "The sign-in did not finish — try again");
+    }
+  })();
+  return { done, stop };
+}
+// The re-login window (the owner's request, 0.177): a tracker call the server answers 401 with `X-Sight-Session:
+// expired` (the user's own sign-in ended on the site) waits here — the window says so and offers Renew (the browser
+// sign-in above; then the call is made once more) or Later (the call fails as it was; the window does not come back
+// for that site for TRK_LATER_MS unless asked). One window at a time; every call that meets it meanwhile waits for it.
+const TRK_LATER_MS = 10 * 60 * 1000;
+// trkLater: key / ref -> until when Later holds; trkRenewed: key -> when it was signed in again (a call refused just
+// before, answered just after, is simply repeated); trkReloginOpen: key -> close(ok) of the window on screen (a sign-in
+// done in Settings… closes it as renewed)
+const trkGates = new Map(), trkLater = new Map(), trkRenewed = new Map(), trkReloginOpen = new Map();
+function trkSignedIn(key){
+  trkRenewed.set(key, Date.now());
+  const kind = trackerByKey(key)?.kind || key.split(":")[0];
+  for (const k of [...trkLater.keys()]) if (k === key || k === kind) trkLater.delete(k);   // (its kind's entry too: /api/sg/… calls)
+  trkReloginOpen.get(key)?.(true);
+}
+const trkByRef = (ref) => trackerByKey(ref) || trackers.find((x) => x.kind === ref) || null;
+let trkGateChain = Promise.resolve();
+function trkRefOf(u){
+  let path = "";
+  try { path = new URL(u, location.href).pathname; } catch { return ""; }
+  const m = /^\/api\/trackers\/([^/]+)\//.exec(path);
+  if (m){ try { return decodeURIComponent(m[1]); } catch { return ""; } }
+  return /^\/api\/sg\//.test(path) ? "shotgrid" : "";
+}
+function trkSessionGate(ref, force){
+  const t = trkByRef(ref);
+  const key = t?.key || ref;
+  if (Date.now() - (trkRenewed.get(key) || 0) < 5000) return Promise.resolve(true);
+  if (!force && Math.max(trkLater.get(key) || 0, trkLater.get(ref) || 0) > Date.now()) return Promise.resolve(false);
+  if (trkGates.has(key)) return trkGates.get(key);
+  const p = trkGateChain.then(() => trkReloginWindow(key, t));
+  trkGateChain = p.catch(() => {});
+  trkGates.set(key, p);
+  p.finally(() => trkGates.delete(key));
+  return p;
+}
+{
+  const rawFetch = window.fetch.bind(window);
+  window.fetch = async (input, init) => {
+    const r = await rawFetch(input, init);
+    if (r.status !== 401 || r.headers.get("X-Sight-Session") !== "expired") return r;
+    const u = typeof input === "string" ? input : input instanceof URL ? input.href : "";
+    const ref = u && trkRefOf(u);
+    if (!ref || /\/signin(\?|$)/.test(u)) return r;
+    if (typeof ReadableStream !== "undefined" && init?.body instanceof ReadableStream) return r;   // (cannot be sent twice)
+    if (!(await trkSessionGate(ref).catch(() => false))) return r;
+    return rawFetch(input, init);   // once more; a second refusal is the caller's
+  };
+}
+function trkReloginWindow(key, t){
+  return new Promise((resolve) => {
+    const name = t?.name || "ShotGrid", host = t?.host || t?.site || key.replace(/^[^:]*:/, "");
+    const ov = document.createElement("div");
+    ov.className = "fb-overlay trk-relogin";
+    ov.innerHTML = `<div class="fb-modal relogin-modal" role="alertdialog" aria-modal="true" aria-labelledby="reloginTitle">
+      <div class="fb-head"><h2 id="reloginTitle">${esc(name)} session expired</h2></div>
+      <div class="relogin-body"><p>${esc(host)}${t?.login ? ` · signed in as <b>${esc(t.login)}</b>` : ""}</p>
+        <p class="ign-msg">The site ended your session. Renew opens ${esc(name)}'s sign-in page in your browser — approve Sight there and this window closes by itself.</p>
+        <p class="ign-msg relogin-msg" aria-live="polite"></p></div>
+      <div class="fb-foot"><span class="fb-gap"></span><button class="btn ghost" data-act="later" type="button">Later</button><button class="btn" data-act="renew" type="button">Renew</button></div>
+    </div>`;
+    document.body.appendChild(ov);
+    const msg = ov.querySelector(".relogin-msg"), renew = ov.querySelector("[data-act=renew]");
+    let run = null, closed = false;
+    const close = (ok) => {
+      if (closed) return;
+      closed = true;
+      if (trkReloginOpen.get(key) === close) trkReloginOpen.delete(key);
+      run?.stop();
+      window.removeEventListener("keydown", onKey, true);
+      ov.remove();
+      if (!ok){
+        const until = Date.now() + TRK_LATER_MS;
+        trkLater.set(key, until);
+        if (t?.kind) trkLater.set(t.kind, until);   // (the same site called by its kind: /api/sg/…, a primary-site ref)
+        refreshTrackers();   // (the dot shows "session expired")
+      }
+      resolve(ok);
+    };
+    trkReloginOpen.set(key, close);
+    // (the window is modal: no key reaches the page behind it; Tab / Shift+Tab go round its two buttons)
+    const onKey = (e) => {
+      e.stopImmediatePropagation();
+      e.preventDefault();
+      const bs = [...ov.querySelectorAll("button")];
+      if (hotkey(e, "Tab") || hotkey(e, "Shift+Tab")){
+        const i = bs.indexOf(document.activeElement);
+        bs[(i + (e.shiftKey ? bs.length - 1 : 1) + bs.length) % bs.length].focus();
+      } else if (hotkey(e, "Escape")) close(false);
+      else if (hotkey(e, "Enter") || hotkey(e, "Space")) (bs.includes(document.activeElement) ? document.activeElement : renew).click();
+    };
+    window.addEventListener("keydown", onKey, true);
+    ov.querySelector("[data-act=later]").onclick = () => close(false);
+    renew.onclick = async () => {
+      if (run){ run.stop(); return; }
+      run = trkSignIn((path) => trkApi(key, path), "", (html) => { msg.innerHTML = html; });
+      renew.textContent = "Cancel";
+      try {
+        const r = await run.done;
+        if (closed) return;
+        if (r){
+          trkSignedIn(key);
+          close(true);
+          flash(`${name} · ${host}: signed in again as ${r.login}`, 3000);
+          refreshTrackers(true);
+          return;
+        }
+        msg.textContent = "";
+      } catch (e){ if (!closed) msg.textContent = e.message || "Could not sign in"; }
+      finally { run = null; if (!closed) renew.textContent = "Renew"; }
+    };
+    renew.focus();
+  });
+}
 // "another connection" for a tracker: another account (ShotGrid: script) or connected state — its sidebar tree is read
 // again and a project of it on screen closes; a save of logins or statuses keeps both. (Another site = another key.)
 const trkSig = (st) => st ? `${st.key || ""}|${st.ident || ""}|${!!st.configured}` : "";
@@ -1330,6 +1501,7 @@ function trkHandOver(b){
   return true;
 }
 function dropTrkBlock(b){
+  b.stop?.();   // (a browser sign-in under way gives up)
   trkOpen.delete(b);
   b.el.remove();
   trkBlocks = trkBlocks.filter((x) => x !== b);
@@ -1453,6 +1625,39 @@ function makeTrackerBlock(K, key, slot, host){
     saved = st;
     form.fill(st);
     msg.textContent = lost ? sec.lostText || "The key was removed — enter it again" : "";
+    paintAccount();
+  };
+  // The browser sign-in (adapter settings.signin; ShotGrid: the user's own account): the account line says who is
+  // signed in, Sign in… asks the server to open the site's approval page and waits for it (trkSignIn).
+  const SI = F.signin, who = q(".trk-who"), siBtn = q("[data-act=signin]");
+  let siRun = null;
+  function paintAccount(){
+    if (!who) return;
+    const st = saved || {};
+    who.textContent = siRun ? "" : !st.hasSession ? "Not signed in" : st.expired ? `${st.login} — session expired` : `Signed in as ${st.login}`;
+    who.classList.toggle("warn", !!st.expired);
+    if (siBtn){ siBtn.textContent = siRun ? "Cancel" : st.hasSession ? "Sign in again…" : "Sign in…"; }
+  }
+  if (SI && siBtn) siBtn.onclick = async () => {
+    if (siRun){ siRun.stop(); return; }
+    if (B.siWait) return;
+    B.siWait = true;
+    try { await first; } finally { B.siWait = false; }   // (a spare block's routes are pinned to its slot by the first answer)
+    if (siRun) return;
+    const site = form.input("site")?.value || "";
+    siRun = trkSignIn(url, site, (html) => { msg.innerHTML = html; });
+    paintAccount();
+    try {
+      const r = await siRun.done;
+      if (r){
+        rekey(r.status); show(r.status); clearSecret();
+        if (B.key) trkSignedIn(B.key);   // (a re-login window open for this site closes: renewed here)
+        msg.textContent = `Signed in as ${r.login}`;
+        await settle(r.status);
+        if (trkOpen.has(B) && r.status?.configured) trkHandOver(B);
+      } else msg.textContent = "";
+    } catch (e){ msg.textContent = e.message || "Could not sign in"; }
+    finally { siRun = null; paintAccount(); }
   };
   const put = async (b) => { await first; const st = await api(url("config"), { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(b) }); rekey(st); return st; };
   // after a save: still not connected (no key, or the key went with a new site) → an Add Tracker block stays open to
@@ -1478,11 +1683,12 @@ function makeTrackerBlock(K, key, slot, host){
   };
   q("[data-act=save]").onclick = async () => {
     B.held = false;
+    siRun?.stop();   // (a sign-in still waiting gives up: the saved settings win)
     let st;
     try { st = await put(form.read()); show(st); clearSecret(); }
     catch (e){ msg.textContent = why(e); return; }
     await settle(st);
-    if (!msg.textContent) msg.textContent = st.configured ? "Saved" : `Saved — not connected yet: the ${F.needs || "settings"} are all needed`;
+    if (!msg.textContent) msg.textContent = st.configured ? "Saved" : `Saved — not connected yet: the ${TRK().pick(F.needs, "sight") || "settings"} are all needed`;
   };
   q("[data-act=pause]").onclick = () => {
     const t = trackerByKey(B.key) || pausedByKey(B.key);
@@ -1491,6 +1697,7 @@ function makeTrackerBlock(K, key, slot, host){
   // Remove: the stored settings as the server has them now (not the form's unsaved edits, not a stale `saved`), only
   // the secret cleared — the site leaves Sources; Add Tracker finds its other settings again.
   q("[data-act=remove]").onclick = async () => {
+    siRun?.stop();
     const t = trackerByKey(B.key) || pausedByKey(B.key);
     if (t && !confirm(`Remove ${t.name} · ${t.host || t.site}?\n\nIts saved key is deleted and it leaves Sources. To stop syncing for a while and keep the key, use Disconnect instead.`)) return;
     let st;
@@ -1504,6 +1711,7 @@ function makeTrackerBlock(K, key, slot, host){
     await refreshTrackers(true);
   };
   q("[data-act=cancel]").onclick = () => { dropTrkBlock(B); paintTrackerSettings(); };
+  B.stop = () => siRun?.stop();
   // Test in Add Tracker: the block stays until the projects answer — then it is handed over (connected), or stays with
   // the error to fix (the tracker is saved and listed meanwhile; Remove takes it away)
   q("[data-act=test]").onclick = async () => {
@@ -1525,7 +1733,7 @@ function makeTrackerBlock(K, key, slot, host){
   B.paint = (t) => {
     const dot = q(".trk-dot"), s = q(".trk-state"), paused = !!(t && pausedByKey(t.key));
     if (t){ dot.dataset.trkdot = t.key; paintTrkDot(dot, t); } else { delete dot.dataset.trkdot; dot.className = "trk-dot"; dot.title = ""; }
-    s.textContent = s.title = t ? `${t.host || t.site} · ${trkDotState(t).text}${t.note ? " · " + t.note : ""}` : `not connected — ${F.needs || "its settings"}`;
+    s.textContent = s.title = t ? `${t.host || t.site} · ${trkDotState(t).text}${t.note ? " · " + t.note : ""}` : `not connected — ${TRK().pick(F.needs, "sight") || "its settings"}`;
     const pb = q("[data-act=pause]");
     pb.hidden = !t;
     pb.textContent = paused ? "Connect" : "Disconnect";
@@ -1623,6 +1831,7 @@ const trkDown = (e) => {
 // orange), down (red), live (green).
 function trkDotState(t){
   if (pausedByKey(t.key)) return { cls: "paused", text: "disconnected" };
+  if (t.expired) return { cls: "warn", text: "session expired — sign in again" };
   const ph = trkPhase.get(t.key) || "connecting", err = trkTree.get(t.key)?.err?.message || "";
   if (ph === "down") return { cls: "down", text: "not reachable" + (err ? " — " + err : "") };
   if (ph === "warn") return { cls: "warn", text: "needs attention" + (err ? " — " + err : " — log in again?") };

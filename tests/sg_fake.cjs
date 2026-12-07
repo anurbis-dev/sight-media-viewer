@@ -14,6 +14,9 @@ function createFakeShotGrid(opts){
   let nextId = 1000, clock = opts.clock || Date.parse("2026-11-20T10:00:00Z");
   const now = () => new Date(clock += 1000).toISOString().replace(/\.\d+Z$/, "Z");
   const tokens = new Map();  // token -> sudo login
+  // The browser sign-in (tk-core's app session launcher, Sight 0.177): requests id -> {approved, login, denied};
+  // sessions token -> login (ended ones removed, with the REST tokens made from them: tokenSession token -> session)
+  const signins = new Map(), sessions = new Map(), tokenSession = new Map();
   const plural = { projects: "Project", versions: "Version", notes: "Note", replies: "Reply", attachments: "Attachment", human_users: "HumanUser", shots: "Shot", assets: "Asset", sequences: "Sequence" };
   const ENTITY_FIELDS = new Set(["project", "entity", "sg_task", "user", "note_links", "tasks", "attachments"]);
 
@@ -80,12 +83,31 @@ function createFakeShotGrid(opts){
       const f = files.get(id); if (!f) return new Response("no", { status: 404 });
       return new Response(f.bytes, { status: 200, headers: { "Content-Type": f.type || "image/jpeg" } });
     }
+    if (u === site + "/internal_api/app_session_request" && method === "POST"){
+      const id = "req" + nextId++;
+      signins.set(id, { approved: false, login: "", denied: false });
+      return json(200, { sessionRequestId: id, url: site + "/app_session_request/" + id });
+    }
+    if (u.startsWith(site + "/internal_api/app_session_request/") && method === "PUT"){
+      const s = signins.get(decodeURIComponent(u.slice((site + "/internal_api/app_session_request/").length)));
+      if (!s || s.denied) return json(404, { errors: [{ title: "rejected or expired" }] });
+      if (!s.approved) return json(200, { approved: false });
+      const tok = "sess" + nextId++;
+      sessions.set(tok, s.login);
+      return json(200, { approved: true, sessionToken: tok, userLogin: s.login });
+    }
     if (!u.startsWith(site + "/api/v1.1/")) return json(404, { errors: [{ title: "not found " + u }] });
     const path = u.slice((site + "/api/v1.1").length);
     if (path === "/auth/access_token"){
       const f = new URLSearchParams(init.body);
       if (f.get("grant_type") === "refresh_token"){
         const t = "t" + nextId++; tokens.set(t, tokens.get(f.get("refresh_token").slice(1))); return json(200, { token_type: "Bearer", access_token: t, expires_in: 600, refresh_token: "r" + t });
+      }
+      if (f.get("grant_type") === "session_token"){
+        const st = f.get("session_token") || "";
+        if (!sessions.has(st)) return json(401, { errors: [{ title: "Invalid session token" }] });
+        const t = "t" + nextId++; tokens.set(t, sessions.get(st)); tokenSession.set(t, st);
+        return json(200, { token_type: "Bearer", access_token: t, expires_in: 600, refresh_token: "r" + t });
       }
       if (f.get("client_id") !== script || f.get("client_secret") !== key) return json(400, { errors: [{ title: "Invalid credentials" }] });
       const sudo = f.get("sudo_as_login") || "";
@@ -155,6 +177,15 @@ function createFakeShotGrid(opts){
     const up = "f" + nextId++; files.set(up, { bytes: Buffer.from(bytes), type: type || "image/png" });
     return { name, url: storage + up, content_type: type || "image/png", link_type: "upload" };
   }
-  return { site, script, key, db, add, addFile, fetch: fetchFn, log, files, now };
+  // sign-in hooks for the tests: the newest request approved as `login` / refused; every session ended on the site
+  function lastSignin(){ const ids = [...signins.keys()]; return ids.length ? signins.get(ids[ids.length - 1]) : null; }
+  function approveSignin(login){ const s = lastSignin(); if (s){ s.approved = true; s.login = login; } return !!s; }
+  function denySignin(){ const s = lastSignin(); if (s) s.denied = true; return !!s; }
+  function endSessions(){
+    sessions.clear();
+    for (const [t] of tokenSession){ tokens.delete(t); }
+    tokenSession.clear();
+  }
+  return { site, script, key, db, add, addFile, fetch: fetchFn, log, files, now, approveSignin, denySignin, endSessions };
 }
 module.exports = { createFakeShotGrid };

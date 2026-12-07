@@ -14,6 +14,44 @@ Entry format (heading must be exactly `## <version> — <YYYY-MM-DD> — <title>
 
 Add new entries directly below this line.
 
+## 0.177.0 — 2026-12-07 — ShotGrid: sign in with your own account (browser), re-login window on expiry
+- **What:** Add Tracker → ShotGrid now offers **Sign in with: My ShotGrid account** first (API script stays as the
+  other choice; its fields show only when picked). *Sign in…* opens ShotGrid's own sign-in page in the default
+  browser; once the user approves Sight there, the site connects (notes posted as that user). When the site ends the
+  session, the next tracker call opens **"ShotGrid session expired"** with **Renew** (same browser sign-in; the
+  interrupted call is then repeated by itself) and **Later** (Escape; not asked again for that site for 10 min;
+  Settings… → *Sign in again…*). Owner's decision: no plain login / password (legacy sites are not supported).
+- **Where:** `app/shotgrid.py` (`auth: "user"`, `session` / `login` in shotgrid.json, `_token` with
+  `grant_type=session_token`, `_expire` / `_is_expired`, `signin_start / signin_poll / signin_cancel / signin_settings`,
+  `/internal_api/` refused in `forward`), `app/trackers.py` (`TrackerError.expired`, `configure(**kw)`), `app/server.py`
+  (`POST|GET|DELETE /api/trackers/<ref>/signin`, `_trk_err` → 401 + `X-Sight-Session: expired`; `SIGHT_SIGNIN_OPEN=0`
+  = no `webbrowser.open`, for tests), `app/static/index.html` (`trkSignIn`, the `window.fetch` wrapper,
+  `trkSessionGate` / `trkReloginWindow`, the block's account line, the dot's "session expired"),
+  `app/static/shotgrid-core.js` (fields `auth`, `account`, `when`, `signin`, `signOut`), `app/static/trackers-core.js`
+  (`when: {field, is}`, `save: false`, `settings.signOut`), `mobile/js/trackers.js` (`needs` per app), tests
+  (`test_shotgrid.py` SignInTest + `sg_signin_e2e.cjs`, the fake's `/internal_api/app_session_request`,
+  `__fake/approve|deny|expire`), docs/SHOTGRID.md "Sign in", MANUAL, ARCHITECTURE, PLAN (phone sign-in idea).
+- **Notes:** the protocol is tk-core's `app_session_launcher.py` (read 2026-12-07); built against the fake only — the
+  owner checks it on the studio's site (docs/SHOTGRID.md "To check": `appName` may need to be a known one, the refusal
+  code at the token request must be 400 / 401). Expiry is detected only by the site's refusal (no timer; tk-core has
+  none either) and kept in memory (a restart detects it again at the next call). The page opens the approval page via
+  the **server** (default browser, where the user is signed in to Autodesk), not `window.open` (the app window may be
+  another profile). A new site with nothing set up reports `auth: "user"`; a stored script keeps `"script"`. The
+  phone app keeps the API script (no server for the session; CORS) — PLAN idea. In user mode sudo / reviewer logins
+  are ignored. `label.field` / `.opt` override `[hidden]`, so `when` also sets `style.display`.
+  Pre-existing failures seen while testing, not from this change: `test_coreline.ConfigTest.test_store` (0600 mode on
+  Windows), `test_pwa.RoundTrip.test_model3d`; `test_trackers` needs `PYTHONUTF8=1` on a cp1251 console.
+  Review (fresh agent) found: a sign-in still waiting survived Remove / a site change and its approval reconnected
+  the site; one shared pending request per site, so the re-login window and Settings… (or two tabs) stole each other's
+  request; Cancel during the POST left the request live. Fixed: each sign-in has its own handle (`req`, polled /
+  cancelled by it), `configure` drops waiting sign-ins and bumps `_gen` on sign-out / site change / switch to the
+  script, the approval is saved under the Trackers lock only if `gen` is unchanged; Save / Remove stop the block's
+  sign-in; a sign-in in Settings… closes the window as renewed; Later also under the kind; 5 s grace after a renewal;
+  the window traps keys. My first fix compared sites and broke a sign-in over a slot keeping another site — the same
+  reviewer caught it, now `gen` alone decides. The same reviewer confirmed every fix. Left (cosmetic): an Escape
+  listener registered earlier on window still sees Escape behind the window; Later on site A also holds `/api/sg/…`
+  calls whose primary site is B.
+
 ## 0.175.1 — 2026-12-04 — CI: fewer Actions minutes (no automatic phone / Linux / branch builds)
 - **What:** GitHub warned the account's Actions quota is spent. The phone app workflow is now manual only (no push
   trigger; a manual run on master still deploys Pages). Release builds no longer run on branch pushes (the `changes`
@@ -359,15 +397,3 @@ Add new entries directly below this line.
   per tile per key, kept on the server), a brand-new model's first hover before its thumbnail exists renders once and
   is refused, two tabs saving at once, the model GET sharing `strip_pool`. The same reviewer confirmed the fixes.
 
-## 0.165.1 — 2026-12-02 — Loading mark on a tile while its filmstrip is being made
-- **What:** while a video tile's (or a tracker record's) filmstrip is being made, the turning Sight mark (`.ld`) sits
-  in the top-right corner of its thumbnail; it goes when the strip arrives or the request fails.
-- **Where:** `app/static/filmstrip.js` (`bindFilmstrip`: `busy()`, `BUSY_MS`), `index.html` CSS `.trk-strip-ld`,
-  `tests/vstrip_e2e.cjs` (the answer is held back 800 ms with `page.route` so the check doesn't hang on ffmpeg speed).
-- **Notes:** the mark appears only after 200 ms, so a strip already on disk or in the browser cache comes without a
-  flash. It stays while the request runs even after the pointer leaves the tile (it tells you the strip is coming).
-  It is a `<span>` inside `.thumb`, not a class on `.card`: the card builder rewrites `className`.
-  Review (fresh agent): no correctness bugs. Fixed its minor point: a thumbnail rebuilt while the strip is still
-  being made dropped the mark early; `want()` now puts it back (`marking`), like the strip. Left as is: on a very
-  narrow tile long top-left badges can cover the mark; a request that never settles keeps the mark up (no timeout,
-  as before). The reviewer confirmed the fix.

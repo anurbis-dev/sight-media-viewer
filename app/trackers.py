@@ -64,11 +64,13 @@ KIND_RE = re.compile(r"[a-z][a-z0-9_-]{0,31}")
 
 
 class TrackerError(Exception):
-    # gone: the media entity itself no longer exists on the tracker (deleted there), not just its media
-    def __init__(self, status: int, detail: str, gone: bool = False) -> None:
+    # gone: the media entity itself no longer exists on the tracker (deleted there), not just its media;
+    # expired: the user's own sign-in to the tracker ended (sign in again; the page shows the re-login window)
+    def __init__(self, status: int, detail: str, gone: bool = False, expired: bool = False) -> None:
         super().__init__(detail)
         self.status = status
         self.gone = gone
+        self.expired = expired
 
 
 def replace_retry(tmp: Path, path: Path, tries: int = 8, wait: float = 0.25) -> None:
@@ -378,17 +380,21 @@ class Trackers:
         a = self.get(kind)
         return tracker_key(kind, a.site()) if a else ""
 
-    def configure(self, a, data: dict):
+    def configure(self, a, data: dict, **kw):
         """Save one site's settings (`a.configure`) -> the adapter that holds them now, None for refused values. A site
         another *connected* site of the kind has is refused (TrackerError 409 from the adapter); a *not connected*
         stored site with the same one is dropped (this one took it over — e.g. Connect a tracker… set up a site again
         whose old settings were kept in another slot). When the dropped one was slot 1, the saved settings move into
         slot 1 (`take_over`): the first site stays in the file an older Sight reads (ShotGrid: shotgrid.json)."""
         with self._lock:
+            if callable(data):   # (the settings built under the lock: ShotGrid's approved sign-in — signin_settings)
+                data = data()
+                if data is None:
+                    return None
             others = [b for b in self.sites(a.kind) if b is not a]
             taken = {t["key"] for t in (b.tracker() for b in others) if t}
             was = (a.tracker() or {}).get("key", "")
-            if not a.configure(data, taken):
+            if not a.configure(data, taken, **kw):
                 return None
             key = tracker_key(a.kind, a.site())
             # a paused site stays paused under its new key; one no longer connected (its key removed) is not paused

@@ -10,6 +10,13 @@ connection settings and is the page's pass-through to the studio's site:
   limit. One `ShotGridService` per file ("slot"); app/trackers.py `Trackers` keeps them. The key is never sent
   back to the page, never in settings.json / localStorage, never logged. Changing the site or the script name drops a
   stored key unless a new one comes with it, so nothing that can reach the settings can redirect the key elsewhere.
+- Two ways to sign in (0.177): an API script (name + key, `client_credentials`, optionally acting as the reviewer), or
+  the user's own account (`auth: "user"`): ShotGrid's browser sign-in ("app session launcher", as ShotGrid Desktop /
+  RV / tk-core do it — `signin_start` asks the site for a session request and opens its approval page, `signin_poll`
+  asks until the user approved it there) gives a session token, kept here like the key; the REST token comes from it
+  (`grant_type=session_token`). When the site refuses the session (it ended there), every call fails with a
+  TrackerError `expired=True` until the user signs in again (the page shows its re-login window, app/server.py adds
+  the `X-Sight-Session: expired` header).
 - `forward()` (GET/POST/PUT/DELETE /api/sg/fetch?url=…) forwards one request: to the configured site with a Bearer
   token this module gets with the key (per sudo login, refreshed), anywhere else over https without any token (the
   signed storage links ShotGrid hands out for uploads / downloads). Redirects are never followed with the token.
@@ -22,7 +29,9 @@ from __future__ import annotations
 import http.client
 import json
 import os
+import platform
 import re
+import secrets
 import shutil
 import threading
 import time
@@ -36,6 +45,7 @@ from .trackers import TrackerError, _canon_hostname, canonical_hostname, host_of
 TIMEOUT_S = 120
 MAX_BODY = 512 * 1048576
 STATES = ("open", "progress", "done")
+SIGNIN_S = 180   # how long an approval in the browser is waited for (tk-core's app_session_launcher: the same)
 _LOCAL = ("localhost", "127.0.0.1", "::1")
 
 
@@ -115,6 +125,11 @@ class ShotGridService:
         # (site, script, sudo login — "" = the script) -> (token, until). Keyed by site + script too: a token asked for
         # just before the settings changed must never be sent to the new site.
         self._tokens: dict[tuple[str, str, str], tuple[str, float]] = {}
+        self._expired = ""      # the session token the site refused ("" = none): calls fail fast until a new sign-in
+        # the browser sign-ins under way, by a handle of ours (the page polls / cancels its own one: two flows — the
+        # re-login window and Settings…, or two tabs — never take each other's request): handle -> {id, site, url, until}
+        self._pending: dict[str, dict] = {}
+        self._gen = 0   # +1 at each sign-out / site change: an approval asked for before it is not saved
 
     @staticmethod
     def slots(home: Path) -> list[int]:
@@ -163,20 +178,35 @@ class ShotGridService:
 
     @staticmethod
     def _connected(c: dict) -> bool:
-        # The one definition of "connected" (configured and usable): site + script name + key saved. The UI shows
-        # ShotGrid's controls only while this holds (docs/PLAN-trackers.md decision 10; /api/trackers).
-        return bool(c.get("site") and c.get("script") and c.get("key"))
+        # The one definition of "connected" (configured and usable): site + script name + key saved, or (signed in
+        # with the user's account) site + session token — also while that session has expired (the controls stay, the
+        # re-login window offers to renew it). The UI shows ShotGrid's controls only while this holds
+        # (docs/PLAN-trackers.md decision 10; /api/trackers).
+        if not c.get("site"):
+            return False
+        if c.get("auth") == "user":
+            return bool(c.get("session"))
+        return bool(c.get("script") and c.get("key"))
+
+    def _is_expired(self, c: dict) -> bool:
+        return bool(c.get("auth") == "user" and c.get("session") and self._expired == c.get("session"))
 
     def status(self) -> dict:
         c = self._load()
-        site = c.get("site", "")
+        site, user = c.get("site", ""), c.get("auth") == "user"
+        # (a new site, nothing set up yet: the form offers the user's own account first)
+        shown = "user" if user or not (c.get("script") or c.get("key")) else "script"
         return {
             "configured": self._connected(c),
             "site": site, "script": c.get("script", ""), "hasKey": bool(c.get("key")),
+            # auth: "user" = signed in with the user's own account (browser sign-in), "script" = the API script;
+            # login: who signed in (the session token itself never leaves the server); expired: the site ended it
+            "auth": shown, "login": c.get("login", "") if c.get("session") else "",
+            "hasSession": bool(c.get("session")), "expired": self._is_expired(c),
             "statusMap": c.get("statusMap") or {}, "logins": c.get("logins") or {}, "sudo": bool(c.get("sudo")),
             "cacheLimitGB": float(c.get("cacheLimitGB") or 0), "cacheDir": str(self.media_dir()),
             # (the tracker interface: another `ident` = another connection — the page reads the projects again)
-            "ident": f"{site}|{c.get('script', '')}",
+            "ident": f"{site}|user:{c.get('login', '')}" if user else f"{site}|{c.get('script', '')}",
         }
 
     def site(self) -> str:
@@ -188,9 +218,12 @@ class ShotGridService:
         c = self._load()
         if not self._connected(c):
             return None
-        site = c["site"]
+        site, user = c["site"], c.get("auth") == "user"
+        expired = self._is_expired(c)
+        note = c.get("login", "") if user else ("as reviewer" if c.get("sudo") else "")
         return {"id": self.kind, "kind": self.kind, "key": tracker_key(self.kind, site), "name": self.name, "site": site,
-                "host": host_of(site) or site, "note": "as reviewer" if c.get("sudo") else ""}
+                "host": host_of(site) or site, "note": note, "auth": "user" if user else "script",
+                "login": c.get("login", "") if user else "", "expired": expired}
 
     @staticmethod
     def parse_media_id(s: str) -> int:
@@ -199,8 +232,11 @@ class ShotGridService:
             raise SgError(404, "no such Version")
         return int(s)
 
-    def configure(self, data: dict, taken=()) -> bool:
+    def configure(self, data: dict, taken=(), session: tuple[str, str] | None = None) -> bool:
         """Save the settings. A missing "key" keeps the stored one (unless site / script change); "" removes it.
+        "auth": "user" | "script" (missing = kept). The session token is never taken from the page: `session` =
+        (token, login) comes only from an approved browser sign-in (signin_poll); otherwise the stored one is kept
+        while the site stays, dropped with a new site or by "session": "" (Remove / sign out).
         Returns False for values that cannot be right. `taken`: the tracker keys other connected sites of this kind have
         — the same site twice is refused (SgError 409). A slot past the first needs a site (SgError 400: a site without
         one could never be addressed again)."""
@@ -209,6 +245,11 @@ class ShotGridService:
         site = site_url(data.get("site", "")) if isinstance(data.get("site", ""), str) else None
         script, key = data.get("script", ""), data.get("key")
         smap, logins, sudo = data.get("statusMap") or {}, data.get("logins") or {}, data.get("sudo", False)
+        auth, sess_in = data.get("auth"), data.get("session")
+        if auth is not None and auth not in ("user", "script"):
+            return False
+        if sess_in not in (None, ""):
+            return False   # (only "" = sign out: a token never comes from the page)
         limit = data.get("cacheLimitGB")   # downloaded Versions' media: GB, 0 = Auto (while the disk has room); missing = kept
         if limit is not None and (isinstance(limit, bool) or not isinstance(limit, (int, float)) or not 0 <= limit <= 100000):
             return False
@@ -244,7 +285,21 @@ class ShotGridService:
                 key = ""
             if limit is None:
                 limit = old.get("cacheLimitGB") or 0
-            new = {"site": site, "script": script, "key": key, "statusMap": smap, "logins": logins, "sudo": bool(sudo), "cacheLimitGB": limit}
+            if auth is None:
+                auth = "user" if old.get("auth") == "user" else "script"
+            moved = not site or canonical_site(old.get("site", "")) != site
+            to_script = auth == "script" and old.get("auth") == "user"
+            if session is None and (sess_in == "" or moved or to_script):
+                self._pending = {}   # (a sign-in still waiting must not bring back what was just removed / moved)
+                self._gen += 1
+            if session is not None:
+                tok, login = session
+            elif sess_in == "" or moved or auth == "script":
+                tok, login = "", ""   # (signing out, another site, or the script picked: the session goes)
+            else:
+                tok, login = old.get("session", ""), old.get("login", "")
+            new = {"site": site, "script": script, "key": key, "statusMap": smap, "logins": logins, "sudo": bool(sudo), "cacheLimitGB": limit,
+                   "auth": "user" if auth == "user" else "", "session": tok, "login": login if tok else ""}
             new = {k: v for k, v in new.items() if v}
             self._tokens = {}
             if not new:
@@ -265,15 +320,32 @@ class ShotGridService:
             os.replace(tmp, self.path)
         return True
 
-    # ---- the token (script key -> Bearer token; per sudo login) ---------------------------------------
-    def _token(self, c: dict, sudo: str, fresh: bool = False) -> str:
+    # ---- the token (script key / the user's session -> Bearer token; per sudo login) ------------------------
+    def _expire(self, c: dict) -> SgError:
+        """The site refused the user's session: remembered (later calls fail at once, the page offers to sign in
+        again) unless a new sign-in replaced that session meanwhile."""
         with self._lock:
-            t = self._tokens.get((c["site"], c["script"], sudo))
+            if self._load().get("session") == c.get("session"):
+                self._expired = c.get("session", "")
+            self._tokens = {k: v for k, v in self._tokens.items() if k[1] != "\0user:" + c.get("session", "")}
+        return SgError(401, f"Your ShotGrid session on {host_of(c['site']) or c['site']} has ended — sign in again", expired=True)
+
+    def _token(self, c: dict, sudo: str, fresh: bool = False) -> str:
+        user = c.get("auth") == "user"
+        if user and self._is_expired(c):
+            raise self._expire(c)
+        # (keyed by the session token itself in user mode: a token got with an older session is never used again)
+        tkey = (c["site"], "\0user:" + c.get("session", ""), "") if user else (c["site"], c["script"], sudo)
+        with self._lock:
+            t = self._tokens.get(tkey)
             if t and not fresh and t[1] > time.time() + 30:
                 return t[0]
-        form = {"grant_type": "client_credentials", "client_id": c["script"], "client_secret": c["key"]}
-        if sudo:
-            form["sudo_as_login"] = sudo
+        if user:
+            form = {"grant_type": "session_token", "session_token": c["session"]}
+        else:
+            form = {"grant_type": "client_credentials", "client_id": c["script"], "client_secret": c["key"]}
+            if sudo:
+                form["sudo_as_login"] = sudo
         url = c["site"] + "/api/v1.1/auth/access_token"
         req = urllib.request.Request(url, data=urllib.parse.urlencode(form).encode(), method="POST", headers={
             "Content-Type": "application/x-www-form-urlencoded", "Accept": "application/json", "User-Agent": "Sight"})
@@ -282,6 +354,8 @@ class ShotGridService:
                 data = json.loads(resp.read().decode("utf-8") or "{}")
         except urllib.error.HTTPError as e:
             body = e.read()[:2000].decode("utf-8", "replace")
+            if user and e.code in (400, 401):
+                raise self._expire(c) from None
             raise SgError(e.code if e.code in (400, 401, 403) else 502,
                           f"ShotGrid refused the script name / key{' (or acting as ' + sudo + ')' if sudo else ''}: {body}") from None
         except (urllib.error.URLError, http.client.HTTPException, TimeoutError, OSError, ValueError) as e:
@@ -290,8 +364,110 @@ class ShotGridService:
         if not tok:
             raise SgError(502, "ShotGrid gave no token")
         with self._lock:
-            self._tokens[(c["site"], c["script"], sudo)] = (tok, time.time() + float(data.get("expires_in") or 600))
+            self._tokens[tkey] = (tok, time.time() + float(data.get("expires_in") or 600))
         return tok
+
+    # ---- browser sign-in (the user's own account; tk-core's app_session_launcher protocol) --------------------
+    def _site_call(self, method: str, url: str, data: bytes | None) -> tuple[int, dict]:
+        """One call to the site's sign-in endpoints, no token -> (status, JSON dict or {}). Network failures raise."""
+        req = urllib.request.Request(url, data=data, method=method, headers={
+            "Content-Type": "application/x-www-form-urlencoded", "Accept": "application/json", "User-Agent": "Sight"})
+        try:
+            with _opener_for(url).open(req, timeout=30) as resp:
+                code, raw = resp.status, resp.read(65536)
+        except urllib.error.HTTPError as e:
+            code, raw = e.code, e.read()[:65536]
+        try:
+            j = json.loads(raw.decode("utf-8") or "{}")
+        except ValueError:
+            j = {}
+        return code, j if isinstance(j, dict) else {}
+
+    def signin_start(self, site_in, taken=()) -> dict:
+        """Starts a browser sign-in on `site_in` (else the stored site) -> {"url": the site's approval page, "site"}.
+        The caller opens the page; signin_poll then waits for the approval."""
+        site = site_url(site_in) if isinstance(site_in, str) and site_in.strip() else self._load().get("site", "")
+        site = canonical_site(site) if site else ""
+        if not site or not valid_site(site):
+            raise SgError(400, "Enter the site address (https://…)")
+        if tracker_key(self.kind, site) in taken:
+            raise SgError(409, f"{host_of(site)} is already connected in Sight")
+        form = urllib.parse.urlencode({"appName": "Sight", "machineId": (platform.node() or "")[:200]}).encode()
+        try:
+            code, j = self._site_call("POST", site + "/internal_api/app_session_request", form)
+        except (urllib.error.URLError, http.client.HTTPException, TimeoutError, OSError) as e:
+            raise SgError(502, f"ShotGrid site not reachable ({type(e).__name__})") from None
+        if code in (403, 404):
+            raise SgError(403, "This ShotGrid site does not offer browser sign-in — ask its admin, or use an API script")
+        if code != 200:
+            raise SgError(502, f"ShotGrid did not start the sign-in ({code})")
+        rid, link = j.get("sessionRequestId"), j.get("url")
+        if not isinstance(rid, str) or not re.fullmatch(r"[\w.~-]{1,200}", rid) or not isinstance(link, str):
+            raise SgError(502, "ShotGrid gave no sign-in page")
+        link = urllib.parse.urljoin(site + "/", link)
+        if not (link.lower().startswith("https://") or link.lower().startswith(site.lower() + "/")) or len(link) > 2000:
+            raise SgError(502, "ShotGrid gave no sign-in page")   # (only a web page is ever opened)
+        handle = secrets.token_hex(8)
+        with self._lock:
+            now = time.time()
+            self._pending = {h: q for h, q in self._pending.items() if q["until"] > now}
+            self._pending[handle] = {"id": rid, "site": site, "url": link, "until": now + SIGNIN_S, "gen": self._gen}
+        return {"url": link, "site": site, "req": handle}
+
+    def signin_poll(self, handle: str) -> dict:
+        """Asks the site once whether the sign-in `handle` was approved -> {"state": "none" | "pending" | "approved" |
+        "denied" | "expired" | "error", …}. "approved" carries "site", "login" and "session" (the token: for configure
+        only). "none": no such sign-in (cancelled, removed with the settings, or answered already)."""
+        with self._lock:
+            p = dict(self._pending[handle]) if isinstance(handle, str) and handle in self._pending else None
+        if not p:
+            return {"state": "none"}
+
+        def done(state: str, **extra) -> dict:
+            with self._lock:
+                self._pending.pop(handle, None)
+            return {"state": state, **extra}
+
+        if time.time() > p["until"]:
+            return done("expired")
+        try:
+            code, j = self._site_call("PUT", p["site"] + "/internal_api/app_session_request/" + urllib.parse.quote(p["id"]), b"")
+        except (urllib.error.URLError, http.client.HTTPException, TimeoutError, OSError):
+            return {"state": "pending", "url": p["url"]}   # (a moment's network trouble: asked again next time)
+        if code == 404:
+            return done("denied")
+        if code >= 500:
+            return {"state": "pending", "url": p["url"]}
+        if code != 200:
+            return done("error", detail=f"ShotGrid answered {code}")
+        if not j.get("approved"):
+            return {"state": "pending", "url": p["url"]}
+        tok, login = j.get("sessionToken"), j.get("userLogin")
+        ok = lambda v: isinstance(v, str) and 0 < len(v) <= 2000 and re.fullmatch(r"[\x21-\x7e ]+", v)
+        if not ok(tok) or not ok(login):
+            return done("error", detail="ShotGrid gave no session")
+        with self._lock:
+            if handle not in self._pending:
+                return {"state": "none"}   # (removed / moved meanwhile: configure dropped it — nothing is saved)
+        return done("approved", site=p["site"], login=login, session=tok, gen=p["gen"])
+
+    def signin_cancel(self, handle: str) -> None:
+        with self._lock:
+            self._pending.pop(handle, None)
+
+    def signin_settings(self, site: str, gen: int | None = None) -> dict | None:
+        """The settings to save with an approved sign-in on `site`: the stored ones (status codes, logins, cache limit,
+        the script — kept for a switch back), signed in with the user's account. None when the settings were signed out,
+        moved to another site or switched to the script after the sign-in started (`gen`): nothing is saved then. The
+        site itself may differ from the stored one (Add Tracker over a removed site's kept settings, a Site field edited
+        before Sign in…). Called under the Trackers lock (Trackers.configure with a callable), so a save made meanwhile
+        is not overwritten with older values."""
+        c = self._load()
+        if gen is not None and gen != self._gen:
+            return None
+        out = {k: c[k] for k in ("script", "statusMap", "logins", "sudo", "cacheLimitGB") if k in c}
+        out.update({"site": site, "auth": "user"})
+        return out
 
     def forward(self, method: str, url: str, body: bytes | None, headers: dict, sudo: str = "") -> tuple[int, str, bytes]:
         """One request on the page's behalf -> (status, content type, body). Raises SgError for refusals."""
@@ -308,10 +484,10 @@ class ShotGridService:
         on_site = f"{u.scheme}://{u.netloc}".lower() == site.lower()
         if not on_site and u.scheme != "https":
             raise SgError(400, "https only")
-        if on_site and "/auth/" in urllib.parse.unquote(u.path).lower():
-            raise SgError(400, "the token is Sight's own")   # the page never sees a token (any spelling of the path)
-        if not c.get("sudo"):
-            sudo = ""   # "Post as the reviewer" off: never act as anyone else, whatever the page asks
+        if on_site and re.search(r"/auth/|/internal_api/", urllib.parse.unquote(u.path).lower()):
+            raise SgError(400, "the token is Sight's own")   # the page never sees a token / a session (any spelling of the path)
+        if not c.get("sudo") or c.get("auth") == "user":
+            sudo = ""   # "Post as the reviewer" off / signed in as the user: never act as anyone else, whatever the page asks
         h = {"User-Agent": "Sight"}
         for k in ("Content-Type", "Accept"):
             v = headers.get(k.lower())

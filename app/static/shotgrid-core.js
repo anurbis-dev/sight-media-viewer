@@ -717,10 +717,31 @@ var SightShotGrid = (function(){
       set: function(m){ m = m && typeof m === "object" ? m : {}; ins.forEach(function(i){ i.value = m[i.getAttribute("data-code")] || ""; }); },
     };
   }
+  // How Sight signs in (Sight only, 0.177): the user's own account (browser sign-in, as ShotGrid Desktop does it) or
+  // an API script. The phone keeps the script (it has no server to hold a session: docs/SHOTGRID.md "Sign in").
+  function authChoice(doc){
+    var sel = doc.createElement("select");
+    sel.setAttribute("data-auth", "");
+    [["user", "My ShotGrid account (sign in in the browser)"], ["script", "API script (made by a ShotGrid admin)"]].forEach(function(o){
+      var op = doc.createElement("option"); op.value = o[0]; op.textContent = o[1]; sel.appendChild(op);
+    });
+    return { el: sel, get: function(){ return sel.value; }, set: function(v){ sel.value = v === "script" ? "script" : "user"; } };
+  }
+  // The account line: who is signed in + Sign in… (Sight's makeTrackerBlock fills the text and runs the button).
+  function accountLine(doc){
+    var box = doc.createElement("span");
+    box.className = "trk-account";
+    var who = doc.createElement("span"); who.className = "trk-who";
+    var b = doc.createElement("button"); b.type = "button"; b.className = "btn ghost"; b.setAttribute("data-act", "signin"); b.textContent = "Sign in…";
+    box.appendChild(who); box.appendChild(b);
+    return { el: box, get: function(){ return undefined; }, set: function(){} };
+  }
   // The settings form (trackers-core.js mountForm renders it in Sight's Settings → Trackers and on the phone).
   var SETTINGS = {
     required: ["site", "script", "key"],
-    needs: "site, script name and key",
+    needs: { sight: "site and a sign-in (or an API script name and key)", phone: "site, script name and key" },
+    signin: { mode: "auth", user: "user" },   // Sight: the browser sign-in (makeTrackerBlock; /api/trackers/<key>/signin)
+    signOut: { session: "" },                 // Remove also signs out
     intro: { phone: "Link reviews to ShotGrid Versions and sync notes both ways. A ShotGrid admin makes an API script (Admin → Scripts): its name and key go here and stay on this device." },
     disconnectTitle: "Remove the saved key: ShotGrid's controls go until it is connected again (the site, script name and logins stay for that)",
     testTitle: "Connect and list the projects",
@@ -729,14 +750,18 @@ var SightShotGrid = (function(){
     fields: [
       { name: "site", label: "Site", type: "text", input: { sight: "url" }, placeholder: "mystudio.shotgrid.autodesk.com", clean: siteUrl,
         title: { sight: "Your studio's ShotGrid (Flow Production Tracking) address, e.g. mystudio.shotgrid.autodesk.com" } },
-      { name: "script", label: "Script name", type: "text", placeholder: "sight", title: { sight: "An API script made by a ShotGrid admin (Admin → Scripts): its Script Name" } },
-      { name: "key", label: "Script key", type: "secret", placeholder: { sight: "none" }, has: "hasKey", keptWith: ["site", "script"],
+      { name: "auth", label: "Sign in with", type: "custom", apps: ["sight"], build: authChoice,
+        title: "Your own ShotGrid account: Sign in… opens ShotGrid's sign-in page in your browser, notes are posted as you. API script: a script name + key a ShotGrid admin made (Admin → Scripts)." },
+      { name: "account", label: "Account", type: "custom", apps: ["sight"], save: false, build: accountLine, when: { field: "auth", is: "user" },
+        title: "Sign in… opens ShotGrid's own sign-in page in your default browser; approve Sight there. The session is kept by the Sight server only." },
+      { name: "script", label: "Script name", type: "text", placeholder: "sight", when: { field: "auth", is: "script" }, title: { sight: "An API script made by a ShotGrid admin (Admin → Scripts): its Script Name" } },
+      { name: "key", label: "Script key", type: "secret", placeholder: { sight: "none" }, has: "hasKey", keptWith: ["site", "script"], when: { field: "auth", is: "script" },
         lostText: "The key was removed with the old site — enter it again",
         title: { sight: "The script's Application Key. Kept by the Sight server only (shotgrid.json in Sight's own data folder), never shown again. Changing the site or the script name drops the saved key." } },
       { name: "proxy", label: "Proxy (only if the site does not answer the app)", type: "text", apps: ["phone"], placeholder: "https://sg-proxy.example.workers.dev" },
-      { name: "sudo", label: { sight: "Post as the reviewer", phone: "Post as the reviewer (needs the script to be allowed to act as users)" }, type: "checkbox",
+      { name: "sudo", when: { field: "auth", is: "script" }, label: { sight: "Post as the reviewer", phone: "Post as the reviewer (needs the script to be allowed to act as users)" }, type: "checkbox",
         title: { sight: "Notes and replies are posted as the reviewer's own ShotGrid user (the login below). Needs the script to be allowed to act as users. Off: posted by the script, the reviewer's name goes into the note's subject / the reply's text." } },
-      { name: "logins", label: { sight: "Reviewer logins", phone: "Reviewer logins (Name = login, one per line)" }, type: "pairs", placeholder: "Ann Lee = ann.lee@studio.com",
+      { name: "logins", when: { field: "auth", is: "script" }, label: { sight: "Reviewer logins", phone: "Reviewer logins (Name = login, one per line)" }, type: "pairs", placeholder: "Ann Lee = ann.lee@studio.com",
         title: { sight: "Reviewer name in Sight = ShotGrid login, one per line, e.g.\nAnn Lee = ann.lee@studio.com" } },
       { name: "statusMap", label: { sight: "Note statuses", phone: "Note statuses: open / in progress / done" }, type: "custom", build: statusCodes, empty: {},
         title: { sight: "The ShotGrid note status codes for Open / In progress / Done (Admin → Status list). Empty = opn / ip / clsd." } },

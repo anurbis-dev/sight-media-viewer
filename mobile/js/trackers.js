@@ -141,7 +141,7 @@ export function trackerSettings(kind, ui, key){
   const A = adapterOf(kind);
   if (!A || !A.settings) return;
   const { sheet, el, btn, toast } = ui, F = A.settings;
-  const sec = TRK().secretOf(A, "phone"), needs = F.needs || "its settings";
+  const sec = TRK().secretOf(A, "phone"), needs = TRK().pick(F.needs, "phone") || "its settings";
   const list0 = trackerConnections(kind);
   const orig = key ? list0.find((c) => keyOfConn(kind, c) === key) || null : list0.find((c) => !ready(A, c)) || null;
   const c = orig || {};

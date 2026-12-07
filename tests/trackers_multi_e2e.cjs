@@ -32,6 +32,9 @@ const X = { "X-Sight": "1", "content-type": "application/json" };
   const NEW = '#trkForms .trk-set[data-tracker=shotgrid]';
   await p.waitForSelector(NEW, { state: "visible" });
   assert.strictEqual(await p.inputValue(NEW + " [name=site]"), "", "another site starts empty");
+  assert.strictEqual(await p.inputValue(NEW + " [data-auth]"), "user", "a new site offers the user's own account first (0.177)");
+  assert.ok(await p.locator(NEW + " [name=script]").isHidden() && await p.locator(NEW + " [data-act=signin]").isVisible());
+  await p.selectOption(NEW + " [data-auth]", "script");
   // the same site again: refused, in words
   await p.fill(NEW + " [name=site]", site1); await p.fill(NEW + " [name=script]", "sight"); await p.fill(NEW + " [name=key]", "secret");
   await p.click(NEW + " [data-act=save]");

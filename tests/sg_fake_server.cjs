@@ -3,6 +3,8 @@
 // Seeds: HumanUser bob, Project 70 "Demo", Version 77 "sh010_comp_v003" (first frame 1001, task 55).
 // GET <site>/__fake/db -> every record (for assertions); POST <site>/__fake/add {type, ...fields} -> adds one;
 // POST <site>/__fake/set {type, id, ...fields, file?: {name, base64, type, id}} -> changes one (file: a new upload);
+// POST <site>/__fake/approve {login} / __fake/deny -> the newest browser sign-in approved as login / refused;
+// POST <site>/__fake/expire -> every user session ended on the site (the REST tokens made from them stop working).
 // POST <site>/__fake/del {type, id, purge} -> deletes one: retired, as ShotGrid's Delete does (in the trash, read only
 // with options[return_only]=retired); purge: gone for good (emptied from the trash).
 "use strict";
@@ -39,6 +41,12 @@ srv.on("request", async (req, res) => {
       const b = JSON.parse(buf.toString());
       const rec = fake.db[b.type].get(Number(b.id)), ok = !!rec;
       if (rec && b.purge) fake.db[b.type].delete(Number(b.id)); else if (rec) rec.retired = true;
+      res.writeHead(ok ? 200 : 404, { "Content-Type": "application/json" }); res.end(JSON.stringify({ ok })); return;
+    }
+    // the browser sign-in (Sight 0.177): approve / refuse the newest request, end every session on the site
+    if (req.method === "POST" && ["/__fake/approve", "/__fake/deny", "/__fake/expire"].includes(req.url)){
+      const b = buf.length ? JSON.parse(buf.toString()) : {};
+      const ok = req.url === "/__fake/approve" ? fake.approveSignin(b.login || "bob") : req.url === "/__fake/deny" ? fake.denySignin() : (fake.endSessions(), true);
       res.writeHead(ok ? 200 : 404, { "Content-Type": "application/json" }); res.end(JSON.stringify({ ok })); return;
     }
     const headers = {}; for (const [k, v] of Object.entries(req.headers)) headers[k] = v;

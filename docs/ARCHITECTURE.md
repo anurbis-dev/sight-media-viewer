@@ -1234,6 +1234,12 @@ hostname is refused, never converted — Python's IDNA 2003 differs from the bro
   `/api/sg/…` route and `/api/trackers/<kind>/…` stay aliases of the kind's primary site — for a single-site user the
   one site, exactly as before; `/api/sg/…` = kind "shotgrid" (same handlers; `/api/sg/thumb` keeps `kind=`), for the
   tests, scripts and the proxy-worker protocol; `/api/sg/open` answers `{asset, version, record}`.
+- *Sign-in and expiry* (0.177): `POST|GET|DELETE /api/trackers/<ref>/signin` = an adapter's browser sign-in with the
+  user's own account (ShotGrid only, docs/SHOTGRID.md "Sign in"). An adapter error with `expired=True` (the user's
+  sign-in ended on the site) answers 401 + `X-Sight-Session: expired`; the page's `window.fetch` wrapper (index.html,
+  installed before any tracker call) holds such a call for the re-login window and repeats it after a renewal — so no
+  caller handles expiry itself. Form fields may carry `when: {field, is}` (shown only for that value; trackers-core.js
+  `mountForm`) and `save: false` (display only); `settings.signOut` is merged into the Remove body.
 - *Links* (`Library.get_tracker_link / set_tracker_link / drop_tracker_link`, table `tracker_links(asset_id,
   tracker, link, state, updated_at)`, PK asset + tracker key): the route files a link under the key of the addressed
   site as configured **now**, so a link made on another site is not shown (nor synced against the wrong site) and comes back

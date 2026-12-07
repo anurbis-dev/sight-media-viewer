@@ -79,6 +79,10 @@ a fix is its own block, and changes the pinned check in the same block.
 
 ## Ideas, not scheduled
 
+- **ShotGrid browser sign-in on the phone app** (after 0.177, which gave it to Sight only): the phone keeps the API
+  script. It would need `internal_api/app_session_request` reachable from the app (most likely no CORS for a browser
+  origin → through `tools/sg-proxy-worker.js`), the session token kept on the device, and the same re-login sheet on
+  expiry (docs/SHOTGRID.md "Sign in"). Wait for the owner's check of 0.177 on the studio's site first.
 - **Note locks** (asked 2026-11-13, after rolling back the 0.45.0 lock in 0.46.1): roles — an artist (not a
   supervisor) may not edit original notes (text, picture texts, drawings), only answer with their own replies; and a
   resolved (done) note is locked for any change. In Sight the drawing side is one gate, `baked(it)` in

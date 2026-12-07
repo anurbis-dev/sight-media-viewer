@@ -134,14 +134,15 @@ console.log(JSON.stringify({
                            capture_output=True, text=True, timeout=30)
         self.assertEqual(r.returncode, 0, r.stderr)
         got = json.loads(r.stdout)
-        self.assertEqual(got["sight"], [["site", "text", ""], ["script", "text", ""], ["key", "secret", ""], ["sudo", "checkbox", ""],
+        self.assertEqual(got["sight"], [["site", "text", ""], ["auth", "custom", ""], ["account", "custom", ""], ["script", "text", ""], ["key", "secret", ""], ["sudo", "checkbox", ""],
                                         ["logins", "pairs", ""], ["statusMap", "custom", ""], ["cacheLimitGB", "number", "cache"]])
         self.assertEqual(got["phone"], ["site", "script", "key", "proxy", "sudo", "logins", "statusMap"])
         self.assertEqual(got["ready"], [True, False])
+        # (Remove also signs out: settings.signOut; "auth" as stored, null = kept by the server)
         self.assertEqual(got["stored"], {"site": "https://s.example", "script": "sight", "key": "", "sudo": True, "logins": {"Ann": "ann"},
-                                         "statusMap": {"open": "o"}, "cacheLimitGB": 5})
+                                         "statusMap": {"open": "o"}, "cacheLimitGB": 5, "session": "", "auth": None})
         self.assertEqual(got["storedEmpty"], {"site": "https://s.example", "script": "", "key": "", "sudo": False, "logins": {},
-                                              "statusMap": {}, "cacheLimitGB": 0})
+                                              "statusMap": {}, "cacheLimitGB": 0, "session": "", "auth": None})
         self.assertEqual(got["lost"], [True, False])
         self.assertEqual(got["keys"], ["sight-review:sg", "sight-review:sgfilter", "sight-review:sgfields", "sight-review:sgwhere",
                                        "sight-review:sg.project", "sight-review-sgthumbs", "https://sg-thumb.invalid/"])

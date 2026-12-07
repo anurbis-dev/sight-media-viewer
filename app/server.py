@@ -2101,8 +2101,14 @@ def build_app(lib: Library, settings: SettingsStore | None = None, dev: bool = F
         if name not in ("127.0.0.1", "localhost", "::1"):
             raise HTTPException(403, "Sight page only")
 
-    def _trk_err(e: TrackerError) -> JSONResponse:
-        return JSONResponse({"errors": [{"title": str(e)}]}, status_code=e.status)
+    def _trk_err(e: TrackerError, **extra) -> JSONResponse:
+        # expired: the user's sign-in to the tracker ended — the page's fetch hook sees the header and shows the
+        # re-login window (index.html trkSessionGate), then repeats the call
+        body = {"errors": [{"title": str(e)}], **extra}
+        if getattr(e, "expired", False):
+            body["session"] = "expired"
+            return JSONResponse(body, status_code=e.status, headers={"X-Sight-Session": "expired", "Cache-Control": "no-store"})
+        return JSONResponse(body, status_code=e.status)
 
     def _cache_source_of(a) -> str:
         d = normpath(Path(a.media_dir()))
@@ -2215,7 +2221,7 @@ def build_app(lib: Library, settings: SettingsStore | None = None, dev: bool = F
         try:
             path, v = await asyncio.to_thread(a.fetch_media, ident, Path(src["path"]), lambda n: bool(kind_of(n)), check)
         except TrackerError as e:   # gone: the entity was deleted on the tracker (the page offers to drop its copy)
-            return JSONResponse({"errors": [{"title": str(e)}], "gone": e.gone}, status_code=e.status)
+            return _trk_err(e, gone=e.gone)
         except (OSError, ValueError) as e:
             return JSONResponse({"errors": [{"title": f"Could not save the media ({type(e).__name__})"}]}, status_code=500)
         if path is None:
@@ -2366,6 +2372,60 @@ def build_app(lib: Library, settings: SettingsStore | None = None, dev: bool = F
             raise HTTPException(409, "not connected")
         trk.set_paused(a, body["paused"])
         return _status_of(a)
+
+    # Browser sign-in with the user's own account (ShotGrid: app/shotgrid.py signin_*; docs/SHOTGRID.md "Sign in"):
+    # POST {site, open} asks the site for a sign-in and opens its approval page in the user's default browser (where
+    # they are signed in to Autodesk already; open: false = the page opens it itself, the tests); GET asks once
+    # whether it was approved — on approval the session is saved (Trackers.configure: the same-site rules as a save)
+    # and the answer carries the status; DELETE gives up. Spare-aware like status / config (`?spare=1&slot=`).
+    @app.post("/api/trackers/{kind}/signin")
+    async def r_trk_signin(kind: str, request: Request) -> JSONResponse:
+        a = _adapter(kind, _flag(request, "spare"), request)
+        _sg_guard(request)
+        if not hasattr(a, "signin_start"):
+            raise HTTPException(404, f"{a.name} has no browser sign-in")
+        body = await json_body(request)
+        body = body if isinstance(body, dict) else {}
+        taken = {t["key"] for t in (b.tracker() for b in trk.sites(a.kind) if b is not a) if t}
+        try:
+            got = await asyncio.to_thread(a.signin_start, body.get("site") if isinstance(body.get("site"), str) else "", taken)
+        except TrackerError as e:
+            return _trk_err(e)
+        if body.get("open", True) is not False and os.environ.get("SIGHT_SIGNIN_OPEN") != "0":   # (0: the tests)
+            import webbrowser
+            opened = await asyncio.to_thread(webbrowser.open, got["url"])
+            got["opened"] = bool(opened)
+        return JSONResponse(got, headers={"Cache-Control": "no-store"})
+
+    @app.get("/api/trackers/{kind}/signin")
+    async def r_trk_signin_poll(kind: str, request: Request) -> JSONResponse:
+        a = _adapter(kind, _flag(request, "spare"), request)
+        _sg_guard(request)
+        if not hasattr(a, "signin_poll"):
+            raise HTTPException(404, f"{a.name} has no browser sign-in")
+        got = await asyncio.to_thread(a.signin_poll, request.query_params.get("req", "")[:64])
+        if got.get("state") == "approved":
+            try:
+                saved = trk.configure(a, lambda: a.signin_settings(got["site"], got.get("gen")), session=(got["session"], got["login"]))
+            except TrackerError as e:
+                return _trk_err(e)
+            if saved is None:
+                return JSONResponse({"state": "error", "detail": "The settings changed meanwhile — sign in again"}, headers={"Cache-Control": "no-store"})
+            if trk.is_paused(saved):
+                trk.set_paused(saved, False)   # (signing in again means using it)
+            st = json.loads(_status_of(saved).body)
+            return JSONResponse({"state": "approved", "login": got["login"], "status": st}, headers={"Cache-Control": "no-store"})
+        got.pop("session", None)
+        got.pop("gen", None)
+        return JSONResponse(got, headers={"Cache-Control": "no-store"})
+
+    @app.delete("/api/trackers/{kind}/signin")
+    def r_trk_signin_cancel(kind: str, request: Request) -> dict:
+        a = _adapter(kind, _flag(request, "spare"), request)
+        _sg_guard(request)
+        if hasattr(a, "signin_cancel"):
+            a.signin_cancel(request.query_params.get("req", "")[:64])
+        return {"ok": True}
 
     @app.get("/api/trackers/{kind}/fetch")
     async def r_trk_fetch_get(kind: str, request: Request) -> Response:

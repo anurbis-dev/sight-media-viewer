@@ -10,7 +10,7 @@ one): everything runs against a fake (`tests/sg_fake.cjs`). See "To check on a r
 | Topic | Decision |
 |-------|----------|
 | Clients | Sight **and** the phone app in one go, one shared core (`app/static/shotgrid-core.js`). |
-| Auth | **API script** (Admin → Scripts: script name + application key), `client_credentials`. Optional **post as the reviewer** (`sudo_as_login`) with a reviewer name → login table. No user / password (Autodesk Identity sites refuse it). |
+| Auth | **API script** (Admin → Scripts: script name + application key), `client_credentials`. Optional **post as the reviewer** (`sudo_as_login`) with a reviewer name → login table. No user / password (Autodesk Identity sites refuse it). **Since 0.177 (owner, 2026-12-07)** also — and offered first for a new site — the user's **own account through the browser sign-in** (see "Sign in" below); the owner dropped plain login / password for good (legacy sites are not supported). |
 | Scope v1 | Two-way: pull ShotGrid notes / replies / image attachments, push our notes (text, state, pictures with the drawings burned in) and replies. |
 | Testing | Fake site in the tests; the owner checks on the studio's site. |
 
@@ -36,6 +36,44 @@ storage links); the sudo login goes as `&sudo=`. With several sites (0.110) `via
 `/api/trackers/shotgrid%3A<host>/fetch?url=`. **Phone**: the core requests tokens itself (keys in localStorage — a
 list of connections `sight-review:sg.connections` since 0.110, the single pre-0.110 `sight-review:sg` read while no
 list is stored), directly or through the worker (`proxy` → `<proxy>/?url=`).
+
+## Sign in with the user's own account (0.177, Sight only)
+An ordinary user cannot make an API script (only a ShotGrid admin can), so Sight also signs in the way ShotGrid
+Desktop / RV / tk-core do on Autodesk Identity sites — the "app session launcher" (tk-core
+`python/tank/authentication/app_session_launcher.py`, read 2026-12-07):
+1. `POST <site>/internal_api/app_session_request`, form `appName=Sight&machineId=<host name>` → 200
+   `{sessionRequestId, url}` (403 / 404: the site does not offer it). `url` is the site's approval page.
+2. Sight's server opens `url` in the user's **default browser** (`webbrowser.open`: there they are signed in to
+   Autodesk already — SSO / 2FA happen there; the app window may be another browser profile). The page also shows a
+   link to open it again.
+3. `PUT <site>/internal_api/app_session_request/<id>` (empty body) every 2 s for at most 180 s: 200
+   `{approved: false}` = wait; 200 `{approved: true, sessionToken, userLogin}` = done; 404 = refused / expired there.
+4. REST tokens from the session: `POST /api/v1.1/auth/access_token` `grant_type=session_token&session_token=…`
+   (documented in the REST reference). Notes are posted as that user (no sudo: "Post as the reviewer" and the logins
+   table are for the script only and are ignored in this mode).
+
+Server side: `ShotGridService.signin_start / signin_poll / signin_cancel / signin_settings`, config fields
+`auth: "user"`, `session`, `login` in `shotgrid.json` (0600; the session token never leaves the server: status /
+`/api/trackers` carry only `login`, `hasSession`, `expired`). Routes `POST|GET|DELETE /api/trackers/<ref>/signin`
+(spare-aware like `config`; `X-Sight` + local Host); POST answers a handle `req` of ours, GET / DELETE take `?req=` —
+each sign-in (the re-login window, Settings…, another tab) polls only its own request. A sign-out, a site change or a
+switch to the script drops waiting sign-ins and bumps `_gen`; an approval is saved (under the Trackers lock) only
+while `gen` is what it was at the start. The approval is saved through `Trackers.configure(…, session=)`,
+so the same-site rules hold. A session is never taken from a config PUT (only `"session": ""` = sign out, which
+*Remove* sends: `settings.signOut`); another site drops it, like the key.
+
+**Expiry.** No timer on our side (tk-core has none either): when the site refuses the session at the token request
+(400 / 401), `_expire` remembers that session as expired (in memory) and every call for the site fails at once with
+TrackerError `expired=True` → 401 + header `X-Sight-Session: expired` (+ `"session": "expired"` in the JSON). The
+tracker stays *connected* (its controls stay; `/api/trackers` marks `expired`, the dot shows "session expired").
+The page (index.html) wraps `window.fetch`: a call that meets that header waits for the **re-login window**
+(`trkSessionGate` → `trkReloginWindow`): *Renew* runs the same browser sign-in, then the held call is made once more;
+*Later* / Escape lets it fail and keeps the window away for that site for 10 minutes (Settings… → *Sign in again…*
+is always there). One window at a time; concurrent calls share it. A call with a stream body is not repeated.
+
+Not done: the **phone app** keeps the API script (it has no server to keep the session, and `internal_api` most
+likely does not answer a browser origin — a proxy-worker route could carry it later: docs/PLAN.md). The page served
+to a phone by Sight goes through Sight's server as on the desktop (the window is plain buttons, touch works).
 
 ## Mapping
 
@@ -75,6 +113,10 @@ Version's own status and the review state row are not synced; no Version media d
 files only); no auto sync (a button).
 
 ## To check on a real site (could not be done in the container)
+- The browser sign-in (0.177): that `app_session_request` answers Sight's POST (tk-core sends the same form; a site
+  may want a known `appName` — then try "Flow Production Tracking Toolkit"), that the approval page's `url` opens
+  in the default browser, and that a refused session at the token request is 400 / 401 (anything else shows as a
+  plain error instead of the re-login window). Also how long a session lives there.
 - `sudo_as_login` as a form field of the `client_credentials` token request (the fake accepts it; if the REST API
   wants it elsewhere, change `_token` in app/shotgrid.py and `token()` in the core).
 - `Note.sg_status_list` codes of the studio (Settings → note statuses), `options[fields]` on create / update.

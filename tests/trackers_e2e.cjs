@@ -56,10 +56,15 @@ const put = (body) => fetch(base + "/api/sg/config", { method: "PUT", headers: {
   await p.click("#trkKinds [data-kind=shotgrid]");
   await p.waitForSelector(SG, { state: "visible" });
   // the declarative form renders ShotGrid's fields as the hand-written block did (order, kinds, placeholders, titles)
-  const form = await p.$$eval(SG + " label", (ls) => ls.map((l) => { const i = l.querySelector("input, textarea"); const all = [...l.querySelectorAll("input")];
+  // (0.177: "Sign in with" + the account line first — hidden here, a site with a script saved shows the script's fields)
+  await p.waitForFunction((s) => document.querySelector(s + " [data-auth]")?.value === "script", SG, { timeout: 5000 });   // (the status filled in)
+  const form = await p.$$eval(SG + " label:not([hidden])", (ls) => ls.map((l) => { const i = l.querySelector("input, textarea, select"); const all = [...l.querySelectorAll("input")];
     return [l.className, l.firstChild.textContent.trim(), i.tagName === "TEXTAREA" ? "textarea" : i.type, i.name || "", all.map((x) => x.placeholder).join("|"), !!l.title, !!l.closest(".trk-cache")]; }));
+  assert.strictEqual(await p.inputValue(SG + " [data-auth]"), "script", "a site with a script saved keeps the script");
+  assert.ok(await p.locator(SG + " .trk-account").isHidden(), "no account line with the script");
   assert.deepStrictEqual(form, [
     ["field", "Site", "url", "site", "mystudio.shotgrid.autodesk.com", true, false],
+    ["field", "Sign in with", "select-one", "", "", true, false],
     ["field", "Script name", "text", "script", "sight", true, false],
     ["field", "Script key", "password", "key", "none", true, false],
     ["opt", "Post as the reviewer", "checkbox", "sudo", "", true, false],
@@ -68,7 +73,7 @@ const put = (body) => fetch(base + "/api/sg/config", { method: "PUT", headers: {
     ["field", "Media cache limit (GB)", "number", "cacheLimitGB", "Auto", true, true],
   ], "ShotGrid's fields");
   assert.strictEqual(await p.getAttribute(SG + " [name=logins]", "placeholder"), "Ann Lee = ann.lee@studio.com");
-  assert.ok(/Test/.test(await p.textContent(SG + " [data-act=test]")) && /not connected — site, script name and key/.test(await p.textContent(SG + " .trk-state")));
+  assert.ok(/Test/.test(await p.textContent(SG + " [data-act=test]")) && /not connected — site and a sign-in \(or an API script name and key\)/.test(await p.textContent(SG + " .trk-state")));
   assert.ok(await p.locator(SG + " [data-act=cancel]").isVisible() && await p.locator(SG + " [data-act=pause]").isHidden()
     && await p.locator(SG + " [data-act=remove]").isHidden() && await p.locator(SG + " .trk-cache").isHidden());
   assert.deepStrictEqual(await p.$$eval("#trkKinds [data-kind]", (x) => x.map((e) => e.dataset.kind + (e.classList.contains("on") ? "*" : ""))), ["shotgrid*", "coreline"]);
