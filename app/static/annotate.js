@@ -5289,8 +5289,11 @@ export function createAnnotator(host){
     const at = (t) => (Math.min(1, Math.max(0, landAt(t) / dur)) * 100).toFixed(3);
     marks().forEach((m) => {
       const n = m.note, t = m.t;
-      html += n ? `<i class="an-mk note${n.data.status === "done" ? " done" : n.data.status === "progress" ? " prog" : ""}" data-t="${t}" data-note="${n.id}" style="left:${at(t)}%" title="${esc(m.num + ". " + (n.data.text || "").slice(0, 80))}"></i>`
-        : `<i class="an-mk" data-t="${t}" style="left:${at(t)}%" title="${TH("mark.drawing", { time: esc(fmtTime(t, S.fps)) })}"></i>`;
+      // (the compare's look, video-timeline.js .tl-mk: a tall tick for a note's frame, a short one for drawings, in the
+      // track's --mk colour; an-mk / note / done / prog stay for the selectors; the dot CSS below skips .tl-mk through
+      // :not(:where(…)), which adds no specificity: index.html's .wave-marks rules must still beat it)
+      html += n ? `<i class="an-mk tl-mk note${n.data.status === "done" ? " done" : n.data.status === "progress" ? " prog" : ""}" data-t="${t}" data-note="${n.id}" style="left:${at(t)}%" title="${esc(m.num + ". " + (n.data.text || "").slice(0, 80))}"></i>`
+        : `<i class="an-mk tl-mk" data-t="${t}" style="left:${at(t)}%" title="${TH("mark.drawing", { time: esc(fmtTime(t, S.fps)) })}"></i>`;
     });
     box.innerHTML = html;
     host.marksChanged?.(); // a sequence of clips (index.html) shows this clip's marks on its own bar too
@@ -6916,11 +6919,11 @@ function injectStyles(){
 .an-shotw.an-hascap::after { content: ""; position: absolute; right: 3px; bottom: 3px; width: 15px; height: 15px; border-radius: 4px; background: rgb(0 0 0 / .65) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='2.6' stroke-linecap='round'%3E%3Cpath d='M5 7h14M5 12h14M5 17h9'/%3E%3C/svg%3E") center / 11px no-repeat; pointer-events: none; }
 .an-shotview img { max-width: 92%; max-height: 92%; border-radius: 6px; box-shadow: 0 20px 60px rgb(0 0 0 / .6); user-select: none; -webkit-user-drag: none; }
 .vtrack .an-marks { position: absolute; inset: 0; pointer-events: none; }
-.an-mk { position: absolute; top: 50%; width: 6px; height: 6px; margin: -3px 0 0 -3px; border-radius: 50%; background: #ffd60a; box-shadow: 0 0 0 1px rgb(0 0 0 / .5); pointer-events: auto; cursor: pointer; }
-.an-mk.note { width: 10px; height: 10px; margin: -5px 0 0 -5px; background: #ff453a; box-shadow: 0 0 0 1.5px #fff; }
-.an-mk.note.done { background: #34c759; }
-.an-mk.note.prog { background: #ff9f0a; }
-.an-mk:hover { transform: scale(1.35); }
+.an-mk:not(:where(.tl-mk)) { position: absolute; top: 50%; width: 6px; height: 6px; margin: -3px 0 0 -3px; border-radius: 50%; background: #ffd60a; box-shadow: 0 0 0 1px rgb(0 0 0 / .5); pointer-events: auto; cursor: pointer; }
+.an-mk.note:not(:where(.tl-mk)) { width: 10px; height: 10px; margin: -5px 0 0 -5px; background: #ff453a; box-shadow: 0 0 0 1.5px #fff; }
+.an-mk.note.done:not(:where(.tl-mk)) { background: #34c759; }
+.an-mk.note.prog:not(:where(.tl-mk)) { background: #ff9f0a; }
+.an-mk:not(:where(.tl-mk)):hover { transform: scale(1.35); }
 .an-cmpb { border: 1px solid var(--an-border-strong, var(--border-strong, #444)); background: transparent; color: inherit; border-radius: 6px; padding: 2px 8px; font: inherit; cursor: pointer; }
 .an-cmpb:hover { border-color: var(--an-accent, var(--accent)); }
 .cmp.an-panel-on:where(:not(.an-narrow)) { padding-right: var(--an-pw, 320px); --an-right: var(--an-pw, 320px); }

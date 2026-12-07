@@ -239,6 +239,7 @@ export function mount2d(stage, a, src, opts, host, makeVideo){
   // 15° steps. On a video Alt-drag scrubs too (Ctrl held: snapped to the annotated frames, scrubSnap). Alt over a
   // drawing tool hands the press to the viewer (annotate.js altCam), so while annotating R + Alt-drag turns.
   stage._vinput?.destroy(); // (the viewer this stage held before: its window listeners, a held click)
+  let clickAt = null; // the frame a click's play started from (instantClick: a double-click puts it back)
   const input = attachViewerInput(wrap, {
     claim: (e) => {
       if (!(e.button === 0 && host.rotHeld() && !(e.ctrlKey || e.metaKey))) return null;
@@ -260,7 +261,14 @@ export function mount2d(stage, a, src, opts, host, makeVideo){
         },
       };
     },
-    click: isVid ? () => { if (!el.isConnected) return; if (el.paused) el.play(); else el.pause(); } : null,
+    // (undo: a double-click's second click — a play the first one started goes back to its frame)
+    click: isVid ? (undo) => {
+      if (!el.isConnected) return;
+      if (undo && clickAt){ const t = clickAt.t; clickAt = null; el.pause(); vid.transport.seek(t); return; }
+      clickAt = el.paused ? { t: el.currentTime } : null;
+      if (el.paused) el.play(); else el.pause();
+    } : null,
+    instantClick: true, // (play / pause on the release, not 250 ms later; a double-click undoes it, then fits)
     dblclick: (e) => { e.preventDefault(); if (unturnFit()) return; if (vs.mode === "fit") toOne(); else toFit(); },
     scrub: isVid ? vid.dragScrub : null,
     pan: (dx, dy) => {

@@ -52,6 +52,47 @@ Add new entries directly below this line.
   listener registered earlier on window still sees Escape behind the window; Later on site A also holds `/api/sg/…`
   calls whose primary site is B.
 
+## 0.176.0 — 2026-12-07 — One video bar in Single / Sequence / Compare: thin timeline, speed button, loop last, instant click
+- **What:** the video bar looks and works the same in every mode. Single and Sequence use the compare's thin timeline
+  (a lane per clip with the RAM in green, ticks for drawings, taller ticks for notes, in the lane's colour — the
+  lightbox's note-status dots are gone from the video bar). Clock / frame numbers are 13 px and brighter. Compare lost
+  its ▶ / ⏮ / ‹ › buttons, the sequence bar its ⏮ ⏭ ⟲: keys do it (touch: drag, tap a mark or a clip's segment). One
+  loop icon, always the last on the right; in a sequence it loops the whole sequence (one setting, `sight.vloop`),
+  `L` toggles it in the lightbox too. A speed button from the phone app at the left (fps × rate: drag up / down,
+  click = nearest common fps, wheel = next / previous common fps, right-click / long press = the clip's own) in the
+  lightbox and the compare. A click on the picture plays / pauses at once (was 250 ms late: the click / double-click
+  hold). Compare Stack + Swipe while annotating: Alt+left is a plain press (split within 10 px, else scrub) instead of
+  grabbing the nearest split from anywhere.
+- **Where:** new `app/static/video-timeline.js` (CSS + laneHtml / markHtml, loopIcon / paintLoop, pressGesture,
+  bindRate / paintRate / snapRate / stepRate, LANE_COLORS); `viewers/video-bar.js` (vgesture → pressGesture, `vrate`
+  applied in `vApplyLoop`, `vRatePaint`, loop button drives `host.seqLoopSet`, exports `vToggleLoop` / `vLoopOn`);
+  `index.html` (bar markup, CSS, `seqLoopSet` replaces `seqToggleLoop`, seq bar buttons gone, `L` key, help rows);
+  `compare.js` (timeline row rate · time · track · loop, `C.rate` in `tick` and every `playbackRate`, `splitNear` lost
+  `anyDistance`, `instantClick`); `viewer-input.js` (`instantClick`); `view2d.js`; `annotate.js` (marks as `.tl-mk`,
+  the old dot CSS scoped to `:not(.tl-mk)` — the audio waveform marks keep it); `labels.js`; tests `r0_vbar_e2e.cjs`
+  (new, `R0VideoBar`), `r0_lightbox_e2e.cjs`, `r0_compare_e2e.cjs`, `r5_compare_host_e2e.cjs`, `r0_ui_e2e.cjs`,
+  `r0_ui_snapshot.json` (rewritten); MANUAL, ARCHITECTURE.
+- **Notes:** compare.js imports `./video-timeline.js` — Coreline's vendoring (`tools/dev/sync-sight.mjs`) must take the
+  new file. Old selectors stay as extra classes (`.vtrack .vplay .vcaches .an-mk .cmp-track .cmp-mk .cmp-lane
+  .cmp-head`). The speed is not stored: 1 at each lightbox / compare open; it holds across files and clips while the
+  lightbox stays open. Compare with clips of different fps (asked by the owner): no retime — one wall clock in
+  seconds, each clip plays at its own rate; frame numbers, `,` / `.`, offsets and the speed button count in the first
+  video layer's fps (`loadFps`, read once at open). instantClick: a double-click toggles twice (a brief play / pause
+  blip) before it fits — accepted. Not done: the phone app keeps its own speed control (it copies only review-core /
+  review-draw from app/static; moving it onto video-timeline.js is a separate step); frame / clip stepping on a touch screen without keys is by dragging only.
+  instantClick passes `click(true)` for the undoing click: the viewer / compare put back the frame a play started
+  from, so a double-click on a paused video fits without moving. Compare's drift thresholds scale with the speed
+  (`slack()` = 0.3 s × max(1, rate)). `tests.test_r0_annotate` geometry golden (7.05 ≠ 7.03 rounding) fails on HEAD
+  too — not this change.
+  Review (fresh agent) found: the scoped `.an-mk:not(.tl-mk)` dot CSS outranked index.html's `.wave-marks` rules (the
+  audio waveform's note marks turned into dots) → `:not(:where(.tl-mk))`; a speed change while playing forced a
+  re-sync that seeked every clip and held the clock (each drag step) → no `syncNow` in `setRate`; ×1 thresholds at ×4
+  (tick jumps read as bridge restarts, play() lag as drift) → `slack()`; a double-click on a paused video moved the
+  frame → the undo restores it; fps reads in tests could see "≈25" → wait for it. All fixed. The speed-while-playing
+  smoke check does not catch the old re-sync on the tiny test clips (their seeks are instant).
+  The same reviewer confirmed every fix and found nothing new (noted, left: at ×4 clips may drift up to 1.2 s before a
+  re-seek; in the lightbox click → Space → click within 250 ms counts the last click as the undo).
+
 ## 0.175.1 — 2026-12-04 — CI: fewer Actions minutes (no automatic phone / Linux / branch builds)
 - **What:** GitHub warned the account's Actions quota is spent. The phone app workflow is now manual only (no push
   trigger; a manual run on master still deploys Pages). Release builds no longer run on branch pushes (the `changes`
@@ -367,33 +408,3 @@ Add new entries directly below this line.
   click / closing the panel, a picture text typed on another file could be saved hidden into an audio note, any
   mouse button on a mark seeked, the mark's hit area covered the top of the waveform. The same reviewer confirmed
   the fixes; the e2e test covers the first, second and fourth.
-
-## 0.166.0 — 2026-12-02 — Turntable filmstrips on 3D model tiles
-- **What:** a 3D model's tile scrubs like a video tile (mouse / pen hover, a finger dragged sideways): 8 views of the
-  model turning once round the vertical axis; frame 0 is the card thumbnail. Same switch, cache and Clear as the video
-  strips (Settings → Video). Gaussian splats get none.
-- **Where:** `app/static/index.html` (`thumbScene` factored out of `renderModelThumb`; `renderModelStrip` /
-  `makeModelStrip`, `MODEL_STRIP_BOX`; card binding and `.vstrip` via `hasModelStrip`), `app/static/filmstrip.js`
-  (`modelStrip`, `MODEL_STRIP_FRAMES`, `hasModelStrip`, `noStrip`, `lazy` loaders in `bindFilmstrip`), `app/library.py`
-  (`save_model_strip`, `_drop_strips`, `STRIP_EXTS`, `MODEL_STRIP_REQ`; `video_strip` looks a model's strip up;
-  `save_uploaded_thumb` drops a model's strip), `app/server.py` (`POST /api/vstrip/{id}?frames=&cap=&v=`, GET's media
-  type by suffix), tests `test_video_strip.ModelStripTest`, new `test_mstrip_ui.py` + `mstrip_e2e.cjs`, MANUAL,
-  ARCHITECTURE.
-- **Notes:** no GL on the server, so GET answers 404 until the page renders the strip (the thumbnail's scene, queued on
-  `modelThumbChain` — one GL context) and POSTs it; the tile then shows GET URL + `&m=1` (the 404 must not be the
-  browser's answer). The model turns, not the camera: light and environment stay put. 240 px frames on a transparent
-  background (WebP; PNG where the browser can't encode WebP), so the card's thumb-block colour shows through; the strip
-  files may now be `.jpg` / `.png` / `.webp` (`_STRIP_NAME`, prune / stats by `STRIP_EXTS`). The fixed 8 frames ignore
-  *Filmstrip frames* (the owner: 8 is enough). On touch a model strip starts only on a sideways drag, not a tap
-  (`lazy`): a finger scrolling a phone grid would otherwise download and render every model it lands on. The POST
-  carries the `thumb_v` the page had; the server refuses it if a new thumbnail (a turn) landed meanwhile.
-  `renderModelStrip` → false = never (splat .ply, load failure; remembered per key in `noStrip`), null = retry.
-  The video e2e (`test_vstrip_ui`) needs ffmpeg and was skipped on this machine; `bindFilmstrip`'s video path is
-  unchanged (non-lazy loaders).
-  Review (fresh agent): no high-severity bugs. Fixed what it found: splat tiles showing the loading mark on every
-  hover, a tap on a phone starting a model download, an old-turn strip outliving a new thumbnail, a blank strip
-  after a lost GL context, an obj leak when `applyCompanions` throws, ModelStripTest after the main guard, and a
-  transient failure blocking the tile for the session. Left: desktop renders queued by hover are not cancelled (one
-  per tile per key, kept on the server), a brand-new model's first hover before its thumbnail exists renders once and
-  is refused, two tabs saving at once, the model GET sharing `strip_pool`. The same reviewer confirmed the fixes.
-

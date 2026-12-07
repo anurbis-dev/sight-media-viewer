@@ -2,6 +2,35 @@
 
 Older entries moved out of RECENT.md; newest first. Append-only history.
 
+## 0.166.0 — 2026-12-02 — Turntable filmstrips on 3D model tiles
+- **What:** a 3D model's tile scrubs like a video tile (mouse / pen hover, a finger dragged sideways): 8 views of the
+  model turning once round the vertical axis; frame 0 is the card thumbnail. Same switch, cache and Clear as the video
+  strips (Settings → Video). Gaussian splats get none.
+- **Where:** `app/static/index.html` (`thumbScene` factored out of `renderModelThumb`; `renderModelStrip` /
+  `makeModelStrip`, `MODEL_STRIP_BOX`; card binding and `.vstrip` via `hasModelStrip`), `app/static/filmstrip.js`
+  (`modelStrip`, `MODEL_STRIP_FRAMES`, `hasModelStrip`, `noStrip`, `lazy` loaders in `bindFilmstrip`), `app/library.py`
+  (`save_model_strip`, `_drop_strips`, `STRIP_EXTS`, `MODEL_STRIP_REQ`; `video_strip` looks a model's strip up;
+  `save_uploaded_thumb` drops a model's strip), `app/server.py` (`POST /api/vstrip/{id}?frames=&cap=&v=`, GET's media
+  type by suffix), tests `test_video_strip.ModelStripTest`, new `test_mstrip_ui.py` + `mstrip_e2e.cjs`, MANUAL,
+  ARCHITECTURE.
+- **Notes:** no GL on the server, so GET answers 404 until the page renders the strip (the thumbnail's scene, queued on
+  `modelThumbChain` — one GL context) and POSTs it; the tile then shows GET URL + `&m=1` (the 404 must not be the
+  browser's answer). The model turns, not the camera: light and environment stay put. 240 px frames on a transparent
+  background (WebP; PNG where the browser can't encode WebP), so the card's thumb-block colour shows through; the strip
+  files may now be `.jpg` / `.png` / `.webp` (`_STRIP_NAME`, prune / stats by `STRIP_EXTS`). The fixed 8 frames ignore
+  *Filmstrip frames* (the owner: 8 is enough). On touch a model strip starts only on a sideways drag, not a tap
+  (`lazy`): a finger scrolling a phone grid would otherwise download and render every model it lands on. The POST
+  carries the `thumb_v` the page had; the server refuses it if a new thumbnail (a turn) landed meanwhile.
+  `renderModelStrip` → false = never (splat .ply, load failure; remembered per key in `noStrip`), null = retry.
+  The video e2e (`test_vstrip_ui`) needs ffmpeg and was skipped on this machine; `bindFilmstrip`'s video path is
+  unchanged (non-lazy loaders).
+  Review (fresh agent): no high-severity bugs. Fixed what it found: splat tiles showing the loading mark on every
+  hover, a tap on a phone starting a model download, an old-turn strip outliving a new thumbnail, a blank strip
+  after a lost GL context, an obj leak when `applyCompanions` throws, ModelStripTest after the main guard, and a
+  transient failure blocking the tile for the session. Left: desktop renders queued by hover are not cancelled (one
+  per tile per key, kept on the server), a brand-new model's first hover before its thumbnail exists renders once and
+  is refused, two tabs saving at once, the model GET sharing `strip_pool`. The same reviewer confirmed the fixes.
+
 ## 0.165.1 — 2026-12-02 — Loading mark on a tile while its filmstrip is being made
 - **What:** while a video tile's (or a tracker record's) filmstrip is being made, the turning Sight mark (`.ld`) sits
   in the top-right corner of its thumbnail; it goes when the strip arrives or the request fails.

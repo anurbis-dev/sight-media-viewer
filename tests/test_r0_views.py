@@ -68,6 +68,13 @@ class R0Compare(_Views):
 
 
 @needs(ffmpeg=True)
+class R0VideoBar(_Views):
+    """tests/r0_vbar_e2e.cjs: the video bar unified across Single / Sequence / Compare (0.176)."""
+    def test_video_bar(self) -> None:
+        self.assertReport(self.run_page("r0_vbar_e2e.cjs"), min_checks=14)
+
+
+@needs(ffmpeg=True)
 class R0Export(_Views):
     """Exports land in a folder of this test (never the user's Downloads) and open no file manager."""
     ui_settings = {**LiveCase.ui_settings, "sight.reviewer": "R0 Reviewer"}   # (the fake ShotGrid's login "bob")

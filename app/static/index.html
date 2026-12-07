@@ -684,19 +684,15 @@ body.light-split .cmp { left: var(--light-l, 0px); border-left: 1px solid var(--
 .font-loading { color: var(--subtle); font-size: 12px; }
 .vbar { display: flex; align-items: center; gap: 10px; padding: 10px 16px 14px; border-top: 1px solid var(--border); background: var(--bg); flex: none; }
 .vbar[hidden] { display: none; }
-.vtime { font-size: 11px; color: var(--subtle); font-variant-numeric: tabular-nums; min-width: 40px; }
+/* (the clock texts, the track, the icon and speed buttons look as in the compare: video-timeline.js .tl-*) */
+.vtime { min-width: 44px; }
 .vtime.dur { text-align: right; }
-.vtime.vmem { min-width: 96px; text-align: right; color: var(--muted); }
+.vtime.vmem { min-width: 96px; text-align: right; font-size: 11px; color: var(--subtle); }
 .vtime.vmem:empty { display: none; }
 .vtime.vcur { min-width: 40px; cursor: text; border-radius: 4px; touch-action: none; user-select: none; }
 .vtime.vcur:hover { color: var(--fg); background: var(--surface-3); }
-.vtime-in { width: 104px; height: 22px; padding: 0 6px; font: inherit; font-size: 11px; font-variant-numeric: tabular-nums; color: var(--fg); background: var(--surface-2); border: 1px solid var(--accent); border-radius: 4px; outline: none; }
+.vtime-in { width: 104px; height: 24px; padding: 0 6px; font: inherit; font-size: 13px; font-variant-numeric: tabular-nums; color: var(--fg); background: var(--surface-2); border: 1px solid var(--accent); border-radius: 4px; outline: none; }
 .vsndw { position: relative; flex: none; display: flex; }
-.vib { flex: none; width: 28px; height: 26px; padding: 0; display: grid; place-items: center; border: 0; border-radius: 6px; background: transparent; color: var(--subtle); cursor: pointer; touch-action: none; }
-.vib:hover { color: var(--fg); background: var(--surface-3); }
-.vib.on { color: var(--accent); }
-.vib[hidden] { display: none; }
-.vib svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
 .vib.scrub { color: var(--accent); }
 .vib.scrub::after { content: ""; position: absolute; right: 3px; top: 3px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
 .vpop { position: absolute; left: 50%; bottom: calc(100% + 8px); width: 30px; height: 112px; transform: translateX(-50%); border-radius: 8px; background: var(--surface-2); border: 1px solid var(--border); box-shadow: 0 8px 24px rgb(0 0 0 / .4); overflow: hidden; pointer-events: none; z-index: 5; }
@@ -705,17 +701,11 @@ body.light-split .cmp { left: var(--light-l, 0px); border-left: 1px solid var(--
 .vpop b { position: absolute; left: 0; right: 0; top: 4px; text-align: center; font-size: 10px; font-weight: 500; color: var(--fg); mix-blend-mode: difference; }
 .vctx .on::before { content: "✓  "; }
 .vctx button[disabled] { opacity: .4; cursor: default; }
-.vtrack { flex: 1; height: 12px; border-radius: 999px; background: var(--surface-3); position: relative; cursor: pointer; touch-action: none; }
-/* Green = bytes of this file actually in RAM (several runs when the cache has holes). Clipped to the pill. */
-.vcaches { position: absolute; inset: 0; border-radius: inherit; overflow: hidden; pointer-events: none; }
-.vcaches i { position: absolute; top: 0; bottom: 0; background: #2f9d5b; opacity: .85; }
-.vplay { position: absolute; top: -3px; bottom: -3px; left: 0; width: 2px; margin-left: -1px; background: var(--fg); border-radius: 1px; pointer-events: none; box-shadow: 0 0 0 1px rgb(0 0 0 / .35); }
+.vtrack { flex: 1; }
 /* Sequence (clips back to back): one segment per clip above the clip's own timeline. */
 .seqbar { display: flex; align-items: center; gap: 6px; padding: 8px 16px 0; border-top: 1px solid var(--border); background: var(--bg); flex: none; }
 .seqbar[hidden] { display: none; }
 .seqbar:not([hidden]) + .vbar { border-top: 0; }
-.seqbar .seq-b { width: 34px; padding: 0; flex: none; }
-.seqbar .seq-b.on { color: var(--accent); }
 .seq-track { flex: 1; min-width: 0; height: 18px; position: relative; border-radius: 4px; overflow: hidden; background: var(--surface-3); cursor: pointer; touch-action: none; }
 .seq-segs { position: absolute; inset: 0; display: flex; }
 .seq-seg { position: relative; flex: none; height: 100%; min-width: 2px; box-sizing: border-box; padding: 0 5px; border-right: 1px solid var(--bg); background: color-mix(in oklab, var(--accent) 34%, var(--surface-3)); color: var(--fg); font-size: 10px; line-height: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
@@ -1047,6 +1037,7 @@ import "/static/filter-core.js";    // globalThis.SightFilter (Filter ▾: the f
 import { mountImage } from "/static/viewers/image.js";
 import { mountVideo } from "/static/viewers/video.js";
 import { createVideoBar } from "/static/viewers/video-bar.js";
+import { LANE_COLORS, laneHtml } from "/static/video-timeline.js";
 import { createVideoCache, paintCacheBars } from "/static/viewers/video-cache.js";
 import { mountGuides } from "/static/guides.js";
 import { frameObject3d, buildEnvTexture, SPLAT_FILE_TYPE_BY_EXT, turnSplat, splatHome, splatBox, ENV_PRESETS,
@@ -6676,6 +6667,7 @@ const vbar = createVideoBar({
   seqLocate: (T) => seqLocate(T),
   seqGo: (k, t, play) => seqGo(k, t, play),
   paintSeqBar: (full) => paintSeqBar(full),
+  seqLoopSet: (on) => seqLoopSet(on),
   scrubSnapped: (e) => scrubSnapped(e),
   scrubSnap: (t, tol) => scrubSnap(t, tol),
   snapPx: () => snapPx(),
@@ -6688,7 +6680,7 @@ const vcache = createVideoCache({
   cacheGen: () => cacheGen,
   paintVBar: () => paintVBar(),
 });
-const { paintVBar, bindVBarUi, bindVBar, vApplySnd, vApplyLoop, vIsMuted, vClipFps, vMenuClose,
+const { paintVBar, bindVBarUi, bindVBar, vApplySnd, vApplyLoop, vIsMuted, vClipFps, vMenuClose, vToggleLoop, vLoopOn,
   scrubPrepare, scrubHear, scrubSilence, scrubAudioStop } = vbar;
 const { pushVideoFocus, startVideoCache, watchPlayable, releaseMedia } = vcache;
 const vCurAsset = () => (light.seq ? light.seq.list[light.seq.i] : (assetById(light.id) || canvasCtl?.assetOf?.(light.id)));
@@ -6767,7 +6759,7 @@ function openSequence(list){
   if (light) closeLight();
   toggleLight(list[0]);
   if (!light) return;
-  light.seq = { list, i: 0, durs: list.map((a) => Number(a.duration) || 0), loop: false, buf: null, pendT: null, pendPlay: null, marks: list.map(() => []) };
+  light.seq = { list, i: 0, durs: list.map((a) => Number(a.duration) || 0), loop: vLoopOn(), buf: null, pendT: null, pendPlay: null, marks: list.map(() => []) };
   light.seqSnaps = {};
   seqQueueMarks(light.seq, list.map((a, k) => k).slice(1)); // clip 0 is on screen: annotate reports its marks
   seqQueueDurs(light.seq, list.map((a, k) => k).slice(1));  // clip 0's length comes from its player
@@ -7039,7 +7031,6 @@ function paintSeqBar(segs){
   if (segs){
     bar.querySelector(".seq-segs").innerHTML = s.list.map((a, k) =>
       `<div class="seq-seg${k === s.i ? " cur" : ""}" style="width:${(d[k] / total * 100).toFixed(4)}%" title="${esc(`${k + 1}. ${a.name}`)}"><span class="seq-caches"></span>${esc(a.name)}</div>`).join("");
-    bar.querySelector("[data-seq=loop]").classList.toggle("on", s.loop);
     let acc = 0, mk = "";
     s.list.forEach((a, k) => {
       for (const m of s.marks?.[k] || []) if (m.t <= d[k]) mk += `<i class="seq-mk${m.note ? " note" : ""}" style="left:${((acc + m.t) / total * 100).toFixed(4)}%"></i>`;
@@ -7330,11 +7321,11 @@ function seqJump(dir){
   if (k < 0 || k >= s.list.length){ if (!s.loop) return; k = (k + s.list.length) % s.list.length; }
   seqGo(k, 0, !!light.video && !light.video.paused);
 }
-function seqToggleLoop(){
+// The sequence's loop follows the video bar's loop button (one setting: vbar.vToggleLoop, L / Shift+L).
+function seqLoopSet(on){
   const s = light?.seq;
-  if (!s) return;
-  s.loop = !s.loop;
-  paintSeqBar(true);
+  if (!s || s.loop === !!on) return;
+  s.loop = !!on;
   seqPreload(); // the last clip now preloads the first one
   if (light.video && s.list[s.i]) pushVideoFocus(light.video, s.list[s.i], 0); // the RAM window wraps (or stops) at the ends
 }
@@ -7428,15 +7419,8 @@ function seqDropBuf(){
   try { b.el.load(); } catch {}
   b.el.remove();
 }
-// The sequence bar: prev / next / loop buttons (touch) and a track to tap / drag across all clips.
+// The sequence bar: a track to tap / drag across all clips (a tap on a clip's segment goes there; ← / → step clips).
 function bindSeqBar(bar){
-  bar.addEventListener("click", (e) => {
-    const b = e.target.closest("[data-seq]");
-    if (!b || !light?.seq) return;
-    if (b.dataset.seq === "prev") seqJump(-1);
-    else if (b.dataset.seq === "next") seqJump(1);
-    else if (b.dataset.seq === "loop") seqToggleLoop();
-  });
   const track = bar.querySelector(".seq-track");
   let drag = null;
   const move = (e) => {
@@ -7537,19 +7521,17 @@ function toggleLight(a){
     <div class="v3d-panel" id="psdPanel" hidden></div>
     <div class="v3d-toast" id="v3dToast"></div>
     <div class="seqbar" hidden>
-      <button class="btn ghost seq-b" data-seq="prev" type="button" title="Previous clip (←)" aria-label="Previous clip">⏮</button>
-      <button class="btn ghost seq-b" data-seq="next" type="button" title="Next clip (→)" aria-label="Next clip">⏭</button>
       <div class="seq-track" title="The sequence — tap / drag to move through all clips"><div class="seq-segs"></div><div class="seq-marks"></div><i class="seq-head"></i></div>
-      <span class="vtime" data-gt>0:00</span>
-      <button class="btn ghost seq-b" data-seq="loop" type="button" title="Loop the whole sequence (Shift+L)" aria-label="Loop the sequence">⟲</button>
+      <span class="vtime tl-time" data-gt>0:00</span>
     </div>
     <div class="vbar" hidden>
-      <span class="vtime vcur" data-cur title="Position — click: type a frame to jump to · right-click / long-press: display">0:00</span>
-      <div class="vtrack" title="Green is the part of this file held in RAM"><span class="vcaches"></span><i class="vplay"></i></div>
-      <span class="vtime dur" data-dur>0:00</span>
-      <span class="vsndw"><button class="vib" data-snd type="button" aria-label="Sound"></button><div class="vpop" hidden><i></i><b></b></div></span>
-      <button class="vib" data-loop type="button" aria-label="Loop"></button>
+      <button class="tl-fps" data-rate type="button"></button>
+      <span class="vtime tl-time vcur" data-cur title="Position — click: type a frame to jump to · right-click / long-press: display">0:00</span>
+      <div class="vtrack tline" style="--mk:${LANE_COLORS[0]}" title="Green is the part of this file held in RAM">${laneHtml({ cachesCls: "vcaches" })}<i class="vplay tl-head"></i></div>
+      <span class="vtime tl-time dur" data-dur>0:00</span>
       <span class="vtime vmem" data-mem title="Video RAM cache: filled / limit (Settings → RAM cache; empty = Auto)"></span>
+      <span class="vsndw"><button class="vib tl-ib" data-snd type="button" aria-label="Sound"></button><div class="vpop" hidden><i></i><b></b></div></span>
+      <button class="vib tl-ib" data-loop type="button" aria-label="Loop"></button>
     </div>`;
   wrap.querySelector("#lightClose").onclick = () => closeLight();
   wrap.querySelector("#lightHelpBtn").onclick = () => openModeHelp("lightbox");
@@ -7691,12 +7673,13 @@ function lightHelpGroups(){
     [["Ctrl (held)"], "While scrubbing (the picture or the timeline): snap to the nearest drawing or note frame"],
     [["Ctrl+←", "Ctrl+→", "Shift+,", "Shift+."], "Previous / next drawing or note on the timeline (touch: tap its mark)"],
     [["Shift+F"], "Frame stamp on the video (drag it to a corner; the ▾ next to its icon: settings)"],
-    [["Click / drag the timeline"], "Seek / scrub"],
+    [["Click / drag the timeline"], "Seek / scrub (touch: tap a mark to land on it)"],
+    [["L", "Loop button"], seq ? "Loop the whole sequence / play it once" : "Loop / play once"],
+    [["fps button"], "Speed: drag up / down · click: the nearest common frame rate · right-click / long press: the clip's own"],
   ] });
   if (seq) groups.push({ group: "Sequence", rows: [
-    [["←", "→", "⏮", "⏭"], "Previous / next clip's start"],
+    [["←", "→"], "Previous / next clip's start (touch: tap the clip on the sequence bar)"],
     [["Home"], "Back to the first clip"],
-    [["Shift+L", "⟲"], "Loop the whole sequence"],
     [["Drag the sequence bar"], "Move through the whole sequence"],
   ] });
   groups.push({ group: "General", rows: lightGeneralRows({ d3, seq, still: !vid && !light.audio }) });
@@ -11293,6 +11276,13 @@ document.addEventListener("keydown", (e) => {
     if (light && set.length >= 2 && comparable(a)) lightShowSet(a, set);
     return;
   }
+  // L on a video: loop / play once (in a sequence: the whole sequence), as the bar's loop button and the compare's L.
+  // (While annotating L is the annotator's Lasso: annot.onKey has it first.)
+  if (lightKeys && light.video && !typing && !annot.isOn() && !cmp.isOpen() && hotkey(e, "KeyL")){
+    e.preventDefault();
+    if (!e.repeat) vToggleLoop();
+    return;
+  }
   // Shift+← / Shift+→ on a video: its first / last frame — the whole sequence's when a sequence plays.
   // (While annotating, the arrows stay the annotator's; plain ← / → are untouched.)
   if (lightKeys && light.video && !typing && !annot.isOn() && !cmp.isOpen() && (hotkey(e, "Shift+ArrowLeft") || hotkey(e, "Shift+ArrowRight"))){
@@ -11301,7 +11291,7 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   // Sequence: ← / → go to the previous / next clip (never out to the grid's neighbours), ↑ / ↓ do nothing,
-  // Home goes back to the first clip's start, Shift+L loops the whole sequence.
+  // Home goes back to the first clip's start, Shift+L (as L) loops the whole sequence.
   if (lightKeys && light.seq && !typing){
     // While annotating, the arrows stay the annotator's (nudge) even with nothing selected to move. Arrows with
     // any other modifiers are swallowed too: the grid-stepping branch below would leave the sequence.
@@ -11311,7 +11301,7 @@ document.addEventListener("keydown", (e) => {
     const sq = [
       ...arrows,
       ["Home", () => seqGo(0, 0, !!light.video && !light.video.paused)],
-      ["Shift+KeyL", () => { if (!e.repeat) seqToggleLoop(); }],
+      ["Shift+KeyL", () => { if (!e.repeat) vToggleLoop(); }],
     ];
     if (runHotkeys(e, sq)){ e.preventDefault(); return; }
   }

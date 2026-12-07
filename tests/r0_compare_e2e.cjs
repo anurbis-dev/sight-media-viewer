@@ -367,7 +367,8 @@ L.run(async (cfg, t) => {
   const seq = () => p.evaluate(() => {
     const b = document.querySelector(".light .seqbar");
     return { title: document.querySelector(".light .light-bar .t").textContent, segs: [...b.querySelectorAll(".seq-seg")].map((s) => s.textContent.trim()),
-      cur: [...b.querySelectorAll(".seq-seg")].findIndex((s) => s.classList.contains("cur")), loop: b.querySelector("[data-seq=loop]").classList.contains("on") };
+      cur: [...b.querySelectorAll(".seq-seg")].findIndex((s) => s.classList.contains("cur")), loop: document.querySelector(".light .vbar [data-loop]").classList.contains("on"),
+      loopBtn: !document.querySelector(".light .vbar [data-loop]").hidden, seqLoop: !!document.querySelector(".light .seqbar [data-seq]") };
   });
   let s = await seq();
   t.eq("the sequence bar: a segment per clip", s.segs, ["v_1.mp4", "v_2.mp4"]);
@@ -389,14 +390,17 @@ L.run(async (cfg, t) => {
   t.eq("…its segment is current", (await seq()).cur, 1);
   await p.keyboard.press("ArrowLeft");
   t.ok("←: back to the first", await until(async () => /^Clip 1\/2/.test((await seq()).title)), (await seq()).title);
-  await p.click('.light .seqbar [data-seq="next"]');
-  t.ok("the ⏭ button: the next clip", await until(async () => /^Clip 2\/2/.test((await seq()).title)));
-  await p.click('.light .seqbar [data-seq="prev"]');
-  t.ok("the ⏮ button: the previous one", await until(async () => /^Clip 1\/2/.test((await seq()).title)));
+  s = await seq();
+  t.ok("no clip / loop buttons on the sequence bar; the video bar's loop button stays in a sequence", !s.seqLoop && s.loopBtn, s);
+  const loop0 = s.loop;
   await p.keyboard.press("Shift+KeyL");
-  t.ok("Shift+L: the sequence loops", await until(async () => (await seq()).loop));
-  await p.click('.light .seqbar [data-seq="loop"]');
-  t.ok("…the loop button turns it off", await until(async () => !(await seq()).loop));
+  t.ok("Shift+L: the sequence's loop turns over (the video bar's button)", await until(async () => (await seq()).loop === !loop0));
+  t.eq("…the sequence follows it", await p.evaluate(() => { const b = document.querySelector(".light .vbar [data-loop]"); return b.title.includes("sequence"); }), true);
+  await p.click(".light .vbar [data-loop]");
+  t.ok("…the loop button turns it back", await until(async () => (await seq()).loop === loop0));
+  await p.keyboard.press("KeyL");
+  t.ok("…L too", await until(async () => (await seq()).loop === !loop0));
+  await p.keyboard.press("KeyL");
   const tr = await p.locator(".light .seqbar .seq-track").boundingBox();
   await p.mouse.click(tr.x + tr.width * 0.8, tr.y + tr.height / 2);   // (2 s + 3 s: 80 % is 4 s, in clip 2)
   t.ok("a click on the track lands in the clip under it", await until(async () => /^Clip 2\/2/.test((await seq()).title)), (await seq()).title);
@@ -478,8 +482,8 @@ L.run(async (cfg, t) => {
   t.ok("touch: two videos: Sequence in the touch bar", await until(async () => (await p.isVisible("#tsView")) && /Sequence/.test(await p.textContent("#tsView"))));
   await p.tap("#tsView");
   t.ok("touch: the sequence opens", !!(await p.waitForSelector(".light.on .seqbar:not([hidden])", { timeout: 10000 }).catch(() => null)));
-  await p.tap('.light .seqbar [data-seq="next"]');
-  t.ok("touch: ⏭ by tap", await until(async () => /^Clip 2\/2/.test(await L.lightTitle(p))), await L.lightTitle(p));
+  { const tr = await p.locator(".light .seqbar .seq-track").boundingBox(); await p.tap(".light .seqbar .seq-track", { position: { x: tr.width * 0.8, y: tr.height / 2 } }); }
+  t.ok("touch: a tap on the second clip's segment goes there", await until(async () => /^Clip 2\/2/.test(await L.lightTitle(p))), await L.lightTitle(p));
   // the touch way to add files to an open sequence (a finger cannot drag tiles): the library beside it, a selection,
   // "Add the N selected" in the mode menu
   if (!(await p.evaluate(() => document.body.classList.contains("light-split")))) await p.tap(".light #libBtn"); // (the layout may keep it on)

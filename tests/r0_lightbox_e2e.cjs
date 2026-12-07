@@ -215,14 +215,28 @@ L.run(async (cfg, t) => {
   t.ok("Space plays again", !(await L.vstate(p)).paused);
   const view = await p.$eval(".light .view", (e) => e.getBoundingClientRect().toJSON());
   await p.mouse.click(view.x + view.width / 2, view.y + view.height / 2);
-  await p.waitForTimeout(400);
-  t.ok("a click on the video pauses it (after the click hold)", (await L.vstate(p)).paused);
-  await p.mouse.click(view.x + view.width / 2, view.y + view.height / 2);
-  await p.waitForTimeout(80);
-  t.ok("…not before the 250 ms hold", (await L.vstate(p)).paused);
+  await p.waitForTimeout(40);
+  t.ok("a click on the video pauses it at once (no 250 ms click hold)", (await L.vstate(p)).paused);
   await p.waitForTimeout(350);
-  t.ok("a second click plays it", !(await L.vstate(p)).paused);
+  await p.mouse.click(view.x + view.width / 2, view.y + view.height / 2);
+  await p.waitForTimeout(40);
+  t.ok("a second click plays it at once", !(await L.vstate(p)).paused);
+  await p.waitForTimeout(350);
+  const z0 = await p.$eval(".light .view-media", (m) => m.getBoundingClientRect().width);
+  await p.mouse.dblclick(view.x + view.width / 2, view.y + view.height / 2);
+  await p.waitForTimeout(350);
+  t.ok("a double-click leaves it playing (its second click undoes the first) and zooms",
+    !(await L.vstate(p)).paused && Math.abs(await p.$eval(".light .view-media", (m) => m.getBoundingClientRect().width) - z0) > 2);
+  await p.mouse.dblclick(view.x + view.width / 2, view.y + view.height / 2);
+  await p.waitForTimeout(350);
   await p.keyboard.press("Space");
+  v = await L.vsettled(p);
+  await p.mouse.dblclick(view.x + view.width / 2, view.y + view.height / 2);
+  await p.waitForTimeout(400);
+  let v2 = await L.vsettled(p);
+  t.ok("a double-click on a paused video: still paused on the same frame", v2.paused && frame(v2) === frame(v), [frame(v), frame(v2), v2.paused]);
+  await p.mouse.dblclick(view.x + view.width / 2, view.y + view.height / 2);
+  await p.waitForTimeout(350);
 
   // ---- frame steps, edges -----------------------------------------------------------------------------
   await p.waitForFunction(() => document.querySelector(".light .vbar [data-dur]")); // (fps from the file's info)
@@ -338,6 +352,38 @@ L.run(async (cfg, t) => {
   await p.waitForFunction(() => document.querySelector(".light video.view-media").paused, null, { timeout: 8000 }).catch(() => {});
   v = await L.vstate(p);
   t.ok("loop off: stops at the end", v.paused && v.t > 3.9, v);
+  await p.keyboard.press("KeyL");
+  t.eq("L: loop on (as the button)", (await L.vstate(p)).loop, true);
+  await p.keyboard.press("KeyL");
+  t.eq("…L again: off", (await L.vstate(p)).loop, false);
+
+  // ---- the shared timeline look (video-timeline.js, as the compare's) and the speed button --------------------
+  await p.waitForFunction(() => !/≈/.test(document.querySelector(".light .vbar [data-rate]").textContent), null, { timeout: 8000 }).catch(() => {});
+  const look = await p.evaluate(() => {
+    const b = document.querySelector(".light .vbar"), tr = b.querySelector(".vtrack");
+    return { tline: tr.classList.contains("tline"), lane: !!tr.querySelector(".tl-lane .vcaches"), head: b.querySelector(".vplay").classList.contains("tl-head"),
+      order: [...b.children].map((c) => c.dataset.rate !== undefined ? "rate" : c.classList.contains("vtrack") ? "track" : c.matches("[data-loop]") ? "loop" : c.classList.contains("vsndw") ? "snd" : c.dataset.cur !== undefined ? "cur" : "").filter(Boolean),
+      fps: b.querySelector("[data-rate]").textContent };
+  });
+  t.eq("video bar: the compare's thin track (a lane with the RAM, the playhead), speed · position · track … sound · loop last",
+    [look.tline, look.lane, look.head, look.order], [true, true, true, ["rate", "cur", "track", "snd", "loop"]]);
+  t.eq("…the speed button shows the clip's frame rate", look.fps, `${FPS}fps`);
+  const rateNow = () => p.evaluate(() => { const v = document.querySelector(".light video.view-media"); return [v.playbackRate, document.querySelector(".light .vbar [data-rate]").textContent, document.querySelector(".light .vbar [data-rate]").classList.contains("on")]; });
+  const rb = await p.$eval(".light .vbar [data-rate]", (e) => e.getBoundingClientRect().toJSON());
+  await p.mouse.move(rb.x + rb.width / 2, rb.y + rb.height / 2);
+  await p.mouse.wheel(0, -100);
+  await p.waitForTimeout(80);
+  let rn = await rateNow();
+  t.ok("speed: the wheel up takes the next common frame rate (25 → 29.97 fps), accent on", Math.abs(rn[0] - 29.97 / FPS) < 1e-3 && rn[1] === "29.97fps" && rn[2], rn);
+  await p.mouse.down(); await p.mouse.move(rb.x + rb.width / 2, rb.y + rb.height / 2 - 110, { steps: 5 }); await p.mouse.up();
+  rn = await rateNow();
+  t.ok("speed: a drag up doubles it", Math.abs(rn[0] - 2 * 29.97 / FPS) < 0.02, rn);
+  await p.mouse.click(rb.x + rb.width / 2, rb.y + rb.height / 2);
+  rn = await rateNow();
+  t.ok("speed: a click snaps to the nearest common rate (59.94 fps)", Math.abs(rn[0] - 59.94 / FPS) < 1e-3 && rn[1] === "59.94fps", rn);
+  await p.mouse.click(rb.x + rb.width / 2, rb.y + rb.height / 2, { button: "right" });
+  rn = await rateNow();
+  t.ok("speed: right-click: the clip's own", rn[0] === 1 && rn[1] === `${FPS}fps` && !rn[2], rn);
 
   // ---- sound: mute, volume drag, scrub sound ----------------------------------------------------------
   const snd = () => p.evaluate(() => JSON.parse(localStorage.getItem("sight.vsnd") || "{}"));

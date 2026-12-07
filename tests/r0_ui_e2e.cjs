@@ -248,7 +248,8 @@ L.run(async (cfg, t) => {
   await p.keyboard.press("Shift+Slash");
   snap["help.board.annotator"] = await help();
   await p.click("#boardAnnoBtn");
-  for (const [k, v] of Object.entries(snap)) t.ok(`snapshot: ${k} read`, Array.isArray(v) && v.length > 1, v && v.length);
+  // (the sequence bar holds only its track since 0.176: its clip / loop buttons went, the video bar has the loop)
+  for (const [k, v] of Object.entries(snap)) t.ok(`snapshot: ${k} read`, Array.isArray(v) && v.length > (k === "sequence.bar" ? 0 : 1), v && v.length);
   t.data = { snapshot: snap };
   await p.context().close();
 

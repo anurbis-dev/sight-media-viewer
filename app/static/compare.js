@@ -58,13 +58,14 @@
 // (relative imports: Coreline vendors this file and its imports under /vendor/sight/, R5)
 import { hotkey, runHotkeys } from "./keys.js";
 import { cacheBarHtml } from "./video-cache-bar.js";
+import { LANE_COLORS, laneHtml, markHtml, paintLoop, bindRate, paintRate } from "./video-timeline.js";
 import { attachViewerInput, dragButtons, FINE_SCRUB } from "./viewer-input.js";
 import { setCursor } from "./cursors.js";
 import { makeLabels } from "./labels.js";
 import "./review-core.js";
 const RC = globalThis.SightReviewCore;
 
-const COLORS = ["#4c9aff", "#ff9f0a", "#34c759", "#ff453a", "#af52de", "#32ade6", "#ffd60a", "#ff6482"];
+const COLORS = LANE_COLORS; // (the lightbox's single clip takes the first: the same lane look, video-timeline.js)
 // [layout, its label key (compare.layout.<k>: the name, .title: the button's tooltip), its key]
 const LAYOUTS = [["stack", "compare.layout.stack", "Digit1"], ["grid", "compare.layout.grid", "Digit2"], ["row", "compare.layout.row", "Digit3"], ["col", "compare.layout.col", "Digit4"]];
 // The bar's icons (the layout and swipe drop-downs, Cycle, See-through, Over / Difference): the names are in the menus and tooltips.
@@ -221,13 +222,10 @@ export function createCompare(host){
       <div class="cmp-stage"></div>
       <div class="cmp-foot">
         <div class="cmp-tl" hidden>
-          <button type="button" class="cmp-b" data-a="start" title="${ea("compare.tl.start")}">⏮</button>
-          <button type="button" class="cmp-b" data-a="prev" title="${ea("compare.tl.prev")}">‹</button>
-          <button type="button" class="cmp-b cmp-play" data-a="play" title="${ea("compare.tl.play")}">▶</button>
-          <button type="button" class="cmp-b" data-a="next" title="${ea("compare.tl.next")}">›</button>
-          <button type="button" class="cmp-b" data-a="loop" title="${ea("compare.tl.loop")}">⟲</button>
-          <span class="cmp-time"></span>
-          <div class="cmp-track"><div class="cmp-spans"></div><i class="cmp-head"></i></div>
+          <button type="button" class="tl-fps" data-a="rate"></button>
+          <span class="cmp-time tl-time"></span>
+          <div class="cmp-track tline"><div class="cmp-spans"></div><i class="cmp-head tl-head"></i></div>
+          <button type="button" class="tl-ib" data-a="loop"></button>
         </div>
         <div class="cmp-layers"></div>
       </div>
@@ -251,7 +249,7 @@ export function createCompare(host){
     window.sightTrackBarH?.(el, el.querySelector(".cmp-bar")); // (--bar-h: the annotate toolbar sits under the zoomed bar)
     C = {
       el, stage: el.querySelector(".cmp-stage"), layers: [], sel: null, sound: null, splits: [],
-      view: { zoom: 1, cx: 0.5, cy: 0.5 }, T: 0, playing: false, last: 0, fps: 25, raf: 0,
+      view: { zoom: 1, cx: 0.5, cy: 0.5 }, T: 0, playing: false, last: 0, fps: 25, fpsKnown: false, rate: 1, raf: 0,
       candidates: [], built: "", viewWrap: null, viewMedia: null, viewLayer: null, snaps: {}, focusDirty: true, // post the split windows on the first tick, paused or not
     };
     C.cacheTimer = setInterval(pollCaches, 500);
@@ -348,9 +346,10 @@ export function createCompare(host){
     if (!v) return;
     try {
       const f = await host.store.fps(v.a); // (the video viewer's: the file's info rows)
-      if (C && f > 0) C.fps = f;
+      if (C && f > 0){ C.fps = f; C.fpsKnown = true; }
     } catch {}
     paintTime();
+    paintRateBtn();
   }
   // Versions of the focused asset that are not in the compare yet — the "+ Add" menu.
   async function loadCandidates(id){
@@ -859,12 +858,17 @@ export function createCompare(host){
     paintTime();
   }
   function step(n){ setT(snapT(C.T) + n / C.fps); }
-  // A click on the picture waiting out its 250 ms (a double-click may still come) is dropped by anything else
-  // that plays, pauses or seeks first (Space, ▶, a pinch, the annotator), or it would undo that a moment later.
+  // A click on the picture toggles at once and for 250 ms a second click undoes it (a double-click: viewer-input.js
+  // instantClick). Anything else that plays, pauses or seeks first (Space, a pinch, the annotator) ends that window,
+  // or the next click would undo it instead of toggling.
   function dropClick(){ C?.input?.dropClick(); }
-  function togglePlay(){
+  // undo: a double-click's second click (viewer-input.js instantClick) — a play the first one started goes back to
+  // the time it started from.
+  function togglePlay(undo){
     dropClick();
     if (!vids().length) return;
+    if (undo === true && C.clickT != null && C.playing){ const t = C.clickT; C.clickT = null; setT(t); return; }
+    C.clickT = !C.playing ? C.T : null;
     const [lo, hi] = range();
     if (!C.playing && C.T >= hi - 1.5 / C.fps) C.T = lo;
     C.playing = !C.playing;
@@ -881,14 +885,14 @@ export function createCompare(host){
     // The clock stands while a clip is still seeking / buffering (C.wait) or the playhead is being dragged.
     if (C.playing && !C.wait && !C.scrub){
       const dt = Math.min(0.25, (now - C.last) / 1000);
-      C.T += dt;
+      C.T += dt * C.rate;
       const [lo, hi] = range();
       if (C.T >= hi){
         if (P.loop) C.T = lo;
         else { C.T = snapT(hi - 1 / C.fps); C.playing = false; }
         C.syncNow = true;
       }
-      paintTime(true);
+      paintTime();
     }
     C.last = now;
     syncVideos(now);
@@ -910,6 +914,9 @@ export function createCompare(host){
   // there, paused; when the clock reaches that point the full file plays and the copy is hidden. If the clock
   // gets there first, the full file is aimed further ahead (the lead grows). l.br = {target, t0} while it runs.
   // Clips without a copy (under 3 s, still encoding) keep the old way: the clock waits for their seek.
+  // How far off (clip seconds) a playing clip may drift before it is seeked: 0.3 s at ×1, more when faster (a tick
+  // moves the clock dt × C.rate, a play() start lags the clock C.rate times as far).
+  const slack = () => 0.3 * Math.max(1, C.rate);
   const fullEnd = (l, m) => (Number.isFinite(m.duration) ? m.duration : l.dur) - 1e-3;
   function leadOf(l, miss){
     return Math.min(6, Math.max(0.3, (l.seekCost || 0.6) * 1.5 + 0.15) * 1.5 ** (miss || 0));
@@ -946,9 +953,9 @@ export function createCompare(host){
     // jumped (a click, the loop wrapping, a big offset change) — then it starts over from there. A tick moves the
     // clock at most 0.25 s, so a bigger step is a jump.
     if (l.br && (!sc || sc.error)){ m._want = null; endBridge(l, true); return null; }
-    if (l.br && Math.abs(local - l.br.last) > 0.3){ endBridge(l, false); l.brJumped = true; } // (the copy stays up for a new bridge)
+    if (l.br && Math.abs(local - l.br.last) > slack()){ endBridge(l, false); l.brJumped = true; } // (the copy stays up for a new bridge)
     if (!l.br){
-      const far = m.seeking || m._want != null || Math.abs(m.currentTime - local) > 0.3;
+      const far = m.seeking || m._want != null || Math.abs(m.currentTime - local) > slack();
       // (no bridge where the full file could not be parked ahead of the clock before the clip's end)
       if (!far || !sc || !l.scrubReady || sc.error || !(fullEnd(l, m) - local > leadOf(l, 0) + 0.3)) return giveBack();
       if (!sc.getAttribute("src")) sc.src = host.store.video.scrubUrl(l.id);
@@ -974,7 +981,7 @@ export function createCompare(host){
         b.miss++; aimFull(l, m, local, now);
       } else if (local >= b.target - 0.5 / C.fps){
         if (C.wait){ if (!m.paused) m.pause(); }
-        else if (m.paused){ m.playbackRate = 1; m.play().catch(() => {}); }
+        else if (m.paused){ m.playbackRate = C.rate; m.play().catch(() => {}); }
         // Playing near the clock: it presents its own frames now — hand over (the normal path trims the drift).
         else if (m.currentTime > b.target + 0.5 / C.fps && Math.abs(m.currentTime - local) < 0.15){ endBridge(l, true); return "go"; }
         // Playing but late (a slow start after a paused seek): a bigger lead would not help — hand over, the normal
@@ -989,11 +996,11 @@ export function createCompare(host){
     sc = l.scrub;
     if (sc.readyState < 1 || sc.seeking) return "wait";
     const ds = sc.currentTime - local;
-    if (Math.abs(ds) > 0.3){ sc.currentTime = local; return "wait"; }
+    if (Math.abs(ds) > slack()){ sc.currentTime = local; return "wait"; }
     if (!canGo(sc, l, local)) return "wait";
     sc.hidden = false;
     if (C.wait){ if (!sc.paused) sc.pause(); return "go"; }
-    sc.playbackRate = clamp(1 - ds * 2, 0.85, 1.15);
+    sc.playbackRate = C.rate * clamp(1 - ds * 2, 0.85, 1.15);
     if (sc.paused) sc.play().catch(() => {});
     return "go";
   }
@@ -1105,9 +1112,9 @@ export function createCompare(host){
         }
         m._stuck = 0;
         const d = m.currentTime - local;
-        if (force || catchUp || Math.abs(d) > 0.3){
+        if (force || catchUp || Math.abs(d) > slack()){
           if (Math.abs(d) > 0.5 / C.fps){ m.currentTime = local; m._low = 0; waiting = true; }
-          m.playbackRate = 1;
+          m.playbackRate = C.rate;
           catchUp = false;
           if (waiting) continue;
         } else catchUp = false;
@@ -1130,7 +1137,7 @@ export function createCompare(host){
         }
         m._low = 0;
         if (C.wait){ if (!m.paused) m.pause(); continue; } // ready: waits for the others
-        m.playbackRate = clamp(1 - d * 2, 0.85, 1.15);
+        m.playbackRate = C.rate * clamp(1 - d * 2, 0.85, 1.15);
         if (m.paused) m.play().catch(() => {});
       }
       if (catchUp) l._catch = true;
@@ -1327,14 +1334,15 @@ export function createCompare(host){
         if (l.dur > 0 && m.t > l.dur + 1e-3) continue;
         const x = (l.start / C.fps + m.t - lo) / span * 100;
         if (x < -0.01 || x > 100.01) continue;
-        mks += `<i class="cmp-mk${m.note ? " note" : ""}" data-id="${l.id}" data-t="${m.t}" style="left:${x.toFixed(4)}%;--mk:${l.color}" title="${ea(m.note ? "compare.mark.note" : "compare.mark.drawing", { name: l.a.name, time: fmtT(m.t, C.fps) })}"></i>`;
+        mks += markHtml({ x, note: m.note, color: l.color, cls: "cmp-mk", attrs: `data-id="${l.id}" data-t="${m.t}"`, title: T(m.note ? "compare.mark.note" : "compare.mark.drawing", { name: l.a.name, time: fmtT(m.t, C.fps) }) });
       }
     }
     C.el.querySelector(".cmp-spans").innerHTML = shown.map((l) => {
       const a = (l.start / C.fps - lo) / span * 100, w = (l.dur || 0) / span * 100;
-      return `<span class="cmp-lane" data-id="${l.id}" style="left:${a}%;width:${Math.max(0, w)}%" title="${ea("compare.lane", { name: l.a.name })}"><i style="background:${l.color}"></i><span class="cmp-caches"></span></span>`;
+      return laneHtml({ left: a, width: w, color: l.color, cls: "cmp-lane", cachesCls: "cmp-caches", attrs: `data-id="${l.id}"`, title: T("compare.lane", { name: l.a.name }) });
     }).join("") + mks; // (marks after the lanes: the lanes' nth-child rows count from the first child)
-    C.el.querySelector("[data-a=loop]").classList.toggle("on", P.loop);
+    paintLoop(C.el.querySelector("[data-a=loop]"), P.loop, T(P.loop ? "compare.tl.loop" : "compare.tl.once"));
+    paintRateBtn();
     paintCmpCaches();
     paintTime();
   }
@@ -1475,7 +1483,7 @@ export function createCompare(host){
       svg.innerHTML = html;
     }
   }
-  function paintTime(fast){
+  function paintTime(){
     if (!C) return;
     const [lo, hi] = range(), span = Math.max(1e-6, hi - lo);
     const head = C.el.querySelector(".cmp-head");
@@ -1484,8 +1492,18 @@ export function createCompare(host){
     if (t) t.textContent = T(C.wait ? "compare.timeLoading" : "compare.time", { time: fmtT(C.T, C.fps), frame: Math.round(C.T * C.fps) });
     host.onTime?.();
     paintDraws();
-    if (fast) return;
-    C.el.querySelector(".cmp-play").textContent = C.playing ? "❚❚" : "▶";
+  }
+  // The speed button (video-timeline.js): the first clip's frame rate × the speed every clip plays at.
+  function paintRateBtn(){
+    if (!C) return;
+    paintRate(C.el.querySelector("[data-a=rate]"), C.fps, C.fpsKnown, C.rate,
+      (r) => T("compare.tl.rate", { x: r === 1 ? T("compare.tl.rateOwn") : "×" + Math.round(r * 100) / 100 }));
+  }
+  function setRate(r){
+    if (!C) return;
+    C.rate = r; // (the playing clips take it on the next tick: syncVideos sets every playbackRate; no forced sync —
+    // that would seek every clip a frame off and hold the clock at each step of a drag)
+    paintRateBtn();
   }
   let toastT = 0;
   function toast(text, ms = 1600){
@@ -1825,14 +1843,8 @@ export function createCompare(host){
     el.querySelector("[data-a=flip]").addEventListener("contextmenu", (e) => { e.preventDefault(); if (!e.target.closest("button").disabled) flip(true); });
     el.querySelector("#mirBtn").onclick = () => toggleMir("x");
     el.querySelector("#mirVBtn").onclick = () => toggleMir("y");
-    el.querySelector(".cmp-tl").addEventListener("click", (e) => {
-      const a = e.target.closest("button")?.dataset.a;
-      if (a === "play") togglePlay();
-      else if (a === "prev") step(-1);
-      else if (a === "next") step(1);
-      else if (a === "start") setT(range()[0]);
-      else if (a === "loop") setPref("loop", !P.loop);
-    });
+    el.querySelector("[data-a=loop]").addEventListener("click", () => setPref("loop", !P.loop));
+    bindRate(el.querySelector("[data-a=rate]"), { fps: () => C?.fps || 25, rate: () => C?.rate || 1, set: (r) => setRate(r) });
     const track = el.querySelector(".cmp-track");
     // The timeline: the playhead goes where the pointer is; with Shift held it moves a tenth as fast from there.
     track.addEventListener("pointerdown", (e) => {
@@ -2040,19 +2052,20 @@ export function createCompare(host){
   function boxOf(e){ return e.target.closest(".cmp-box, .cmp-cell"); }
   // The split a press grabs: only one within reach of the pointer (a mouse needs to be close, a finger less so).
   // -1: none, the press is the picture's (scrub / play).
-  function splitNear(e, anyDistance){
+  function splitNear(e){
     if (!C || !swiping() || !C.splits.length) return -1;
     const box = C.stage.querySelector(".cmp-box");
     if (!box) return -1;
     const r = box.getBoundingClientRect(), horiz = P.dir === "x";
     const px = horiz ? e.clientX - r.left : e.clientY - r.top, span = horiz ? r.width : r.height;
-    const reach = anyDistance ? Infinity : e.pointerType === "touch" || e.pointerType === "pen" ? 24 : 10;
+    const reach = e.pointerType === "touch" || e.pointerType === "pen" ? 24 : 10;
     let k = -1, best = reach;
     C.splits.forEach((p, i) => { const d = Math.abs(p * span - px); if (d <= best){ best = d; k = i; } });
     return k;
   }
-  // While annotating (the annotator asks first, host.passThrough): in swipe a mouse moves the nearest split with
-  // Alt held (as Alt scrubs a video in the viewer), a finger or pen moves the split it lands on — drawing is
+  // While annotating (the annotator asks first, host.passThrough): in swipe Alt+left is the viewer's own press (as
+  // Alt scrubs a video in the lightbox while drawing) — the same as a plain press outside annotating: a split right
+  // under it moves, anywhere else it scrubs / plays; a finger or pen moves the split it lands on — drawing is
   // skipped then.
   function wantsPress(e){
     if (!C || !swiping() || !C.splits.length || e.button !== 0) return false;
@@ -2102,14 +2115,14 @@ export function createCompare(host){
           scrubEnd();
         }
         if (C.scrub) return {};
-        // (Alt+left pans, except while annotating: there Alt+left moves a split, see wantsPress.)
+        // (Alt+left pans, except while annotating: there Alt+left is a plain press, see wantsPress.)
         if (e.button === 0 && e.altKey && !host.annotating?.()) return "pan";
         if (e.button !== 0) return null;
-        // (annotating, Alt+left is the nearest split's wherever it is: the annotator let the press through for it)
-        const k = splitNear(e, e.altKey && !!host.annotating?.());
+        const k = splitNear(e);
         return k >= 0 ? splitDrag(e, box, k) : null;
       },
-      click: () => { if (C) togglePlay(); },
+      click: (undo) => { if (C) togglePlay(undo); },
+      instantClick: true, // (at once; a double-click's second click undoes it, then fits)
       dblclick: () => { if (C) fit(); },
       scrub: {
         begin: (e) => {
@@ -2425,7 +2438,8 @@ export function createCompare(host){
         [[",", "."], h("step")],
         [["Shift+,", "Shift+."], h("step10")],
         [["Home", "End"], h("ends")],
-        [["L"], h("loop")],
+        [["L", k("loopBtn")], h("loop")],
+        [[k("fpsBtn")], h("rate")],
         [["[", "]"], h("offset")],
         [[k("dragOffset")], h("dragOffset")],
         [[k("clickTick")], h("tick")],
@@ -2523,21 +2537,13 @@ function injectStyles(){
 .cmp-split.y b { top: -8px; left: calc(50% - 15px); width: 30px; height: 14px; }
 .cmp-stage.lay-stack { grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
 .cmp-empty { display: grid; place-items: center; color: var(--subtle); }
-.cmp-foot { flex: none; border-top: 1px solid var(--border); background: var(--surface, #1b1c20); padding: 8px 12px; display: flex; flex-direction: column; gap: 8px; }
-.cmp-tl { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; } /* (a narrow frame, e.g. a phone: the track wraps onto a row of its own) */
+.cmp-foot { flex: none; border-top: 1px solid var(--border); background: var(--surface, #1b1c20); padding: 8px 16px; display: flex; flex-direction: column; gap: 8px; }
+.cmp-tl { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; } /* (a narrow frame, e.g. a phone: the track wraps onto a row of its own) */
 .cmp-tl[hidden] { display: none; }
-.cmp-time { min-width: 150px; font-variant-numeric: tabular-nums; color: var(--muted); text-align: center; }
-.cmp-track { flex: 1 1 240px; min-width: 0; position: relative; height: 26px; border-radius: 6px; background: var(--surface-2); cursor: pointer; overflow: hidden; touch-action: none; }
-.cmp-spans .cmp-mk { position: absolute; top: 0; bottom: 0; width: 11px; margin-left: -5.5px; cursor: pointer; z-index: 1; }
-.cmp-spans .cmp-mk::after { content: ""; position: absolute; left: 4.5px; width: 2px; top: 14px; bottom: 2px; border-radius: 1px; background: var(--mk, #f5c542); }
-.cmp-spans .cmp-mk.note::after { top: 8px; }
-.cmp-spans .cmp-lane { position: absolute; height: 4px; border-radius: 2px; overflow: hidden; pointer-events: none; }
-.cmp-spans .cmp-lane:nth-child(1) { top: 3px; } .cmp-spans .cmp-lane:nth-child(2) { top: 8px; } .cmp-spans .cmp-lane:nth-child(3) { top: 13px; } .cmp-spans .cmp-lane:nth-child(4) { top: 18px; }
-.cmp-spans .cmp-lane:nth-child(n+5) { top: 21px; height: 2px; }
-.cmp-spans .cmp-lane > i { position: absolute; inset: 0; opacity: .35; }
-.cmp-spans .cmp-caches { position: absolute; inset: 0; }
-.cmp-spans .cmp-caches i { position: absolute; top: 0; bottom: 0; background: #2f9d5b; }
-.cmp-head { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: #fff; box-shadow: 0 0 3px rgb(0 0 0 / .8); }
+.cmp-time { min-width: 150px; text-align: center; }
+/* The track, its lanes / marks / playhead, the clock text and the loop / speed buttons: video-timeline.js (.tline,
+   .tl-*), the same as the lightbox's video bar. */
+.cmp-track { flex: 1 1 240px; }
 .cmp-layers { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
 .cmp-chip { display: inline-flex; align-items: center; gap: 4px; height: 30px; padding: 0 6px 0 9px; border-radius: 8px; background: var(--surface-2); border: 1px solid transparent; cursor: pointer; max-width: 420px; }
 .cmp-chip.sel { border-color: var(--accent); }

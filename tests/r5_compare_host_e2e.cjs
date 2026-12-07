@@ -150,7 +150,7 @@ L.run(async (cfg, t) => {
     await p.waitForTimeout(200);
     const t1 = await clock();
     const box = await p.$eval(".cmp-stage", (x) => { const r = x.getBoundingClientRect(); return [r.left + r.width / 4, r.top + r.height / 2, r.width]; }); // (not on the swipe split at ½)
-    if (touch){ await p.tap(".cmp-play"); await p.waitForTimeout(400); await p.tap(".cmp-play"); }
+    if (touch){ await p.tap(".cmp-stage", { position: { x: box[2] / 4, y: 40 } }); await p.waitForTimeout(400); await p.tap(".cmp-stage", { position: { x: box[2] / 4, y: 40 } }); }
     else { await p.mouse.move(box[0], box[1]); await p.mouse.down(); await p.mouse.move(box[0] + box[2] / 5, box[1], { steps: 6 }); await p.mouse.up(); }
     await p.waitForTimeout(300);
     t.ok(`${tag}: …played: the clock moved`, /[1-9]/.test(t1.replace(/^0:00:00/, "")), t1);

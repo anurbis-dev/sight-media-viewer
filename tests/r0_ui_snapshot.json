@@ -191,36 +191,31 @@
   "text: ✕"
  ],
  "video.bar": [
+  "title: Speed: the clip's own — drag up / down: speed · click: the nearest common frame rate · right-click / long press: the clip's own",
+  "aria-label: Speed: the clip's own — drag up / down: speed · click: the nearest common frame rate · right-click / long press: the clip's own",
+  "text: 25",
+  "text: fps",
   "title: Green is the part of this file held in RAM",
   "title: Sound 100 % — click: mute · drag up / down: volume · right-click / long press: sound while scrubbing (now off)",
   "aria-label: Sound 100 % — click: mute · drag up / down: volume · right-click / long press: sound while scrubbing (now off)",
-  "title: Play once and stop (click: loop)",
-  "aria-label: Play once and stop (click: loop)"
+  "title: Play once and stop (L; click: loop)",
+  "aria-label: Play once and stop (L; click: loop)"
  ],
  "help.lightbox.video": [
   "Video — controls",
   "Picture | Wheel / Right-drag = Zoom around the cursor (touch: pinch) | Middle-drag = Pan (touch: two fingers) | Double-click = Fit to the frame / 100 % (turned: upright + fit) | F = Fit to the frame (turned: upright + fit) | 1–9 = Zoom to that multiple of the native size (1 = 100 %) | Shift+R = Turn 90° | R (held) + drag = Turn to any angle (Shift during the drag: 15° steps; while drawing: R + Alt+drag) | Shift+M = Mirror — the mirror button | Shift+V = Flip upside down — the flip button | Guides = Grid rulers, or perspective with 1, 2 or 3 vanishing points — the guides button in the top bar; Ctrl+click a guide (long-press with a finger) deletes it | Shift (held) = Slower pan / zoom / scrub",
-  "Video | Space / Click = Play / pause (touch: tap) | Drag / Alt+drag = Scrub: the window's width is the clip (Shift fine; touch: one finger; Alt+drag also while drawing) | , / . = Previous / next frame | Shift+← / Shift+→ = First / last frame | Ctrl (held) = While scrubbing (the picture or the timeline): snap to the nearest drawing or note frame | Ctrl+← / Ctrl+→ / Shift+, / Shift+. = Previous / next drawing or note on the timeline (touch: tap its mark) | Shift+F = Frame stamp on the video (drag it to a corner; the ▾ next to its icon: settings) | Click / drag the timeline = Seek / scrub",
+  "Video | Space / Click = Play / pause (touch: tap) | Drag / Alt+drag = Scrub: the window's width is the clip (Shift fine; touch: one finger; Alt+drag also while drawing) | , / . = Previous / next frame | Shift+← / Shift+→ = First / last frame | Ctrl (held) = While scrubbing (the picture or the timeline): snap to the nearest drawing or note frame | Ctrl+← / Ctrl+→ / Shift+, / Shift+. = Previous / next drawing or note on the timeline (touch: tap its mark) | Shift+F = Frame stamp on the video (drag it to a corner; the ▾ next to its icon: settings) | Click / drag the timeline = Seek / scrub (touch: tap a mark to land on it) | L / Loop button = Loop / play once | fps button = Speed: drag up / down · click: the nearest common frame rate · right-click / long press: the clip's own",
   "General | ? = Show / hide this list | Esc = Close the viewer | ← / → = Previous / next file in the library | ↑ / ↓ = The file a row up / down in the library grid | Tab / ◧ = Library beside the viewer (drag files from it onto the viewer: they join the set, the sequence or the comparison; while drawing, pictures on the frame are references) | K = Compare: the set in the viewer, else this file's versions (also Compare in the mode menu) | A = Draw and write notes — the pencil button (its own ? lists the drawing keys) | C = Read the notes — the speech-bubble button (click a picture to go there) | Shift+H = Hide / show the drawings and the guides — the eye button | I = File info overlay — the round i button | ◱ = Mask and corner radius of the frame | Mode ▾ = The viewer's mode, top bar: Single / Sequence (videos back to back) / Compare (side by side) — a greyed item says what it needs | Ctrl+K = Command palette",
   "On a touch screen the buttons in the top bar do what the keys do; tap, one-finger drag and pinch work on the picture."
  ],
  "sequence.bar": [
-  "title: Previous clip (←)",
-  "aria-label: Previous clip",
-  "text: ⏮",
-  "title: Next clip (→)",
-  "aria-label: Next clip",
-  "text: ⏭",
-  "title: The sequence — tap / drag to move through all clips",
-  "title: Loop the whole sequence (Shift+L)",
-  "aria-label: Loop the sequence",
-  "text: ⟲"
+  "title: The sequence — tap / drag to move through all clips"
  ],
  "help.sequence": [
   "Sequence — controls",
   "Picture | Wheel / Right-drag = Zoom around the cursor (touch: pinch) | Middle-drag = Pan (touch: two fingers) | Double-click = Fit to the frame / 100 % (turned: upright + fit) | F = Fit to the frame (turned: upright + fit) | 1–9 = Zoom to that multiple of the native size (1 = 100 %) | Shift+R = Turn 90° | R (held) + drag = Turn to any angle (Shift during the drag: 15° steps; while drawing: R + Alt+drag) | Shift+M = Mirror — the mirror button | Shift+V = Flip upside down — the flip button | Guides = Grid rulers, or perspective with 1, 2 or 3 vanishing points — the guides button in the top bar; Ctrl+click a guide (long-press with a finger) deletes it | Shift (held) = Slower pan / zoom / scrub",
-  "Video | Space / Click = Play / pause (touch: tap) | Drag / Alt+drag = Scrub: the window's width is the clip (Shift fine; touch: one finger; Alt+drag also while drawing) | , / . = Previous / next frame | Shift+← / Shift+→ = First / last frame of the whole sequence | Ctrl (held) = While scrubbing (the picture or the timeline): snap to the nearest drawing or note frame | Ctrl+← / Ctrl+→ / Shift+, / Shift+. = Previous / next drawing or note on the timeline (touch: tap its mark) | Shift+F = Frame stamp on the video (drag it to a corner; the ▾ next to its icon: settings) | Click / drag the timeline = Seek / scrub",
-  "Sequence | ← / → / ⏮ / ⏭ = Previous / next clip's start | Home = Back to the first clip | Shift+L / ⟲ = Loop the whole sequence | Drag the sequence bar = Move through the whole sequence",
+  "Video | Space / Click = Play / pause (touch: tap) | Drag / Alt+drag = Scrub: the window's width is the clip (Shift fine; touch: one finger; Alt+drag also while drawing) | , / . = Previous / next frame | Shift+← / Shift+→ = First / last frame of the whole sequence | Ctrl (held) = While scrubbing (the picture or the timeline): snap to the nearest drawing or note frame | Ctrl+← / Ctrl+→ / Shift+, / Shift+. = Previous / next drawing or note on the timeline (touch: tap its mark) | Shift+F = Frame stamp on the video (drag it to a corner; the ▾ next to its icon: settings) | Click / drag the timeline = Seek / scrub (touch: tap a mark to land on it) | L / Loop button = Loop the whole sequence / play it once | fps button = Speed: drag up / down · click: the nearest common frame rate · right-click / long press: the clip's own",
+  "Sequence | ← / → = Previous / next clip's start (touch: tap the clip on the sequence bar) | Home = Back to the first clip | Drag the sequence bar = Move through the whole sequence",
   "General | ? = Show / hide this list | Esc = Close the viewer | ← / → = Previous / next clip | Tab / ◧ = Library beside the viewer (drag files from it onto the viewer: they join the set, the sequence or the comparison; while drawing, pictures on the frame are references) | K = Compare: the set in the viewer, else this file's versions (also Compare in the mode menu) | A = Draw and write notes — the pencil button (its own ? lists the drawing keys) | C = Read the notes — the speech-bubble button (click a picture to go there) | Shift+H = Hide / show the drawings and the guides — the eye button | I = File info overlay — the round i button | ◱ = Mask and corner radius of the frame | Mode ▾ = The viewer's mode, top bar: Single / Sequence (videos back to back) / Compare (side by side) — a greyed item says what it needs | Ctrl+K = Command palette",
   "On a touch screen the buttons in the top bar do what the keys do; tap, one-finger drag and pinch work on the picture."
  ],

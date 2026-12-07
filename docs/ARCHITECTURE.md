@@ -42,10 +42,18 @@ app/static/viewer-input.js shared pointer / gesture layer for the viewers (attac
                          zoomFactorWheel, pinchTracker — the last three also used by canvas.js and bind3dZoom): Compare's
                          stage and the lightbox 2D viewer (`attachViewer`, kept as `stage._vinput`, destroyed by
                          the next attachViewer / `fillStage` / `closeLight`) — see Compare
+app/static/video-timeline.js  the video timeline's one look and controls, shared by the lightbox's video bar (video-bar.js,
+                         annotate.js marks) and compare.js: `.tline` track with a thin `.tl-lane` per clip (LANE_COLORS,
+                         RAM in `.tl-caches`), `.tl-mk[.note]` ticks (colour `--mk`), `.tl-head`, `.tl-time`, `.tl-ib`;
+                         loopIcon / paintLoop; the speed button (bindRate / paintRate / snapRate / stepRate, COMMON_FPS,
+                         ×0.1 … ×4; pressGesture = the press / drag / right-click control). Injects its CSS once.
+                         Relative imports only (Coreline vendors it with compare.js)
 app/static/viewers/      the viewer modules (PLAN-coreline decision 8): viewer.js = the interface (kind, surface, media,
                          docBox, geom, unturn, place / goTo, capture, fit / zoom, transport, destroy) + viewerFor(asset);
                          view2d.js = the 2D core (element, doc box, zoom / pan / fit, turn / mirror, placeholder);
-                         image.js (mountImage) and video.js (mountVideo: seek pump, scrub copy, transport).                          The video module's other parts: video-bar.js (createVideoBar: sound, loop, position field, fps,
+                         image.js (mountImage) and video.js (mountVideo: seek pump, scrub copy, transport).                          The video module's other parts: video-bar.js (createVideoBar: sound, loop — in a sequence the same
+                         button loops the sequence (`seqLoopSet`) —, speed (in memory, 1 at each lightbox open, applied
+                         in `vApplyLoop` to every element incl. an adopted clip), position field, fps,
                          playhead, the track's scrub; keys sight.vsnd / .vpos / .vloop), scrub-audio.js, video-cache.js
                          (RAM window posts and polls, the playback copy); their server calls go through the store's
                          `video` namespace (sight-store.js). index.html's
@@ -689,7 +697,8 @@ host's overlay title; key combos like `Shift+M` stay as they are), Sight passing
   (`.cmp-in > …` absolute; without one both stay fixed on the window, as Sight's split view needs); the chip drag
   ghost stays `position: fixed` (a container under a CSS transform would offset it). `flash()` (module-level) is
   Sight's, always on body.
-- the timeline row (`.cmp-tl`) wraps: the track is `flex: 1 1 240px`, so when the buttons and the clock leave it less
+- the timeline row (`.cmp-tl`: speed · clock · track · loop) is drawn with `video-timeline.js` (a new relative import:
+  Coreline's sync must take it too); it wraps: the track is `flex: 1 1 240px`, so when the buttons and the clock leave it less
   than 240 px (a phone, a narrow host frame — no media query, it follows the frame) it takes a row of its own.
 Tests: `tests/test_r5_compare_host.py` (`tests/r5_compare_host.html` served under `/vendor/sight/`, `/static/` blocked).
 
@@ -1439,7 +1448,9 @@ its clip mark reads go through `seqQueueMarks` (4 at a time) and `seqProbe` resu
 note session does — the library's one `#viewSelBtn` / `#tsView` (`selViewMode`, `viewSelection`: 2+ videos → Sequence,
 else 2+ stills → Compare as Tiles) uses it.
 `host.passThrough(e)` (→ `cmp.wantsPress`: Stack with Swipe on, Alt+left or a touch / pen press within 24 px of a split) makes
-the annotator's capture `onDown` leave the press to compare (whose Alt+left pans only when not annotating).
+the annotator's capture `onDown` leave the press to compare (whose Alt+left pans only when not annotating). While
+annotating an Alt+left press is a plain press there (a split within 10 px moves, elsewhere a scrub / click) — there is no
+"nearest split at any distance" any more (0.176).
 `host.captureView(dpr)` (→ `cmp.captureView`) paints the screenshot: the Stack box or whole stage from the media
 elements' boxes, the layers' `clip-path: inset()` regions, `mix-blend-mode: difference` as canvas
 `difference`, an opaque Stack layer as a black fill under it, a See-through `.out` layer skipped, split lines and labels; `{cv, ox, oy}` places the annotated surface in it
@@ -1479,8 +1490,9 @@ use `clip-path: inset(0)` so Windows does not promote them to hardware overlays.
 each visible clip's scrub proxy when that copy can; a hidden clip is not armed, and while it stays hidden its proxy is marked `hidden` and drops `src` (a decoding proxy under `display: none` holds a hardware decoder, and an empty proxy left visible would cover the file when the layer is shown). Until a proxy can show, that clip's full file is still seeked (one in flight); the release seeks every visible clip once (a clip the playhead has left goes to its last frame, one it has not reached goes to its first). A hidden clip is not seeked and does not hold the clock. On a visible layer the proxy stays until that frame is presented. `SlidingVideoCache` holds one RAM window per file, budget split evenly (`focus_many`). Keys go through `cmp.onKey` first while it is
 open and do not reach the library / lightbox. The stage's layout class is `lay-<layout>` (a bare `row` is the
 sidebar's menu-row class and collapses the stage). Stage input goes through `viewer-input.js` `attachViewerInput(stage, …)`
-(`C.input`, destroyed in `close`): the module owns the press / click / drag decision (4 px, the 250 ms click hold —
-`dropClick()` cancels it), Shift-fine, pointer capture (retaken ≤ 3× on `lostpointercapture`), window up / cancel
+(`C.input`, destroyed in `close`): the module owns the press / click / drag decision (4 px; the click: `instantClick`
+— play / pause on the release, a second click within 250 ms calls it again to undo, then the dblclick fits; the video
+viewer uses it too — `dropClick()` ends that window), Shift-fine, pointer capture (retaken ≤ 3× on `lostpointercapture`), window up / cancel
 fallbacks, the touch map and the pinch (its only capture-phase listeners: a second finger stops propagation, ends the
 first finger's gesture and calls `abortOthers` — the annotator's `abortGesture`, a timeline scrub). Callbacks are
 incremental: `pan(dx, dy)` CSS px, `zoom(factor, clientX, clientY)` about a point; `scrub.to(frac)` is cumulative from

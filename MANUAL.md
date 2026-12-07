@@ -304,11 +304,21 @@
     budget turns the whole line green while seeks can still be slow until the copy is ready. Sight keeps
     the newest 20 scrub copies, 1 GB at most, and makes one again when needed); press
     Shift during the drag to snap to absolute 15° steps (0, 15, 30 …). Sight remembers the angle per file.
-  - **Video bar** — right of the timeline: the *sound* icon (click = mute / unmute; press and drag up / down,
+  - **Video bar** — the same in *Single*, *Sequence* and *Compare*: the speed, the position, the timeline (a thin
+    line per clip with the RAM cache in green; ticks for frames with drawings, taller ones for notes, in the clip's
+    colour — click or tap one to go there), then the *sound* and, always last, the *loop* button. A click on the
+    picture plays / pauses at once (a double-click undoes it and fits). There are no frame / clip / start buttons:
+    `,` `.` `Home` `←` `→` do that (touch: drag the picture or the timeline, tap a mark or a clip's segment).
+    The *speed* button at the left shows the frame rate it plays at (`25 fps`; `≈` while the clip's rate is a
+    guess): drag it up / down for faster / slower (×0.1 … ×4, shown as the resulting fps, in the accent colour
+    while it is not the clip's own), click = the nearest common frame rate (24, 25, 29.97, 30, 50, 60 …), the
+    wheel = the next / previous common rate, right-click or long press = back to the clip's own. It holds while
+    the viewer stays open (other files, every clip of a sequence) and starts at the clip's own each time.
+    Right of the timeline: the *sound* icon (click = mute / unmute; press and drag up / down,
     or the mouse wheel = volume, with a slider above the icon; right-click or long press = *sound while
     scrubbing* on / off, shown by a dot on the icon — the clip's sound is cached once, then a drag
-    plays it from that cache, following the playhead) and the *loop* button (replay at the end; inside a
-    sequence the sequence bar's loop applies). The position field left of the timeline: click and type a
+    plays it from that cache, following the playhead) and the *loop* button or `L` (replay at the end; inside a
+    sequence it loops the whole sequence). The position field left of the timeline: click and type a
     frame number (or a time such as 1:05) + Enter to jump, Esc cancels; right-click or long press picks
     *Frame / Time / Frame + time* and, with a sequence of 2+ clips, *local* or *global* counting.
     Shift+← / Shift+→ jump to the first / last frame (of the whole sequence while one plays). All kept per device.
@@ -818,8 +828,11 @@
     with a note written in the comparison. The first visible chip's picture sets the frame every layer is fitted
     to. A new comparison puts the file it was opened from first.
     ⤢ opens the file in the viewer, *+ Add* brings in another version.
-  - Video: one timeline for all clips, played in sync (`Space`, `,` / `.` frame, `Shift` ×10,
-    `Home`, `L` loop). Frames with drawings or a note's picture show as ticks in the clip's colour (a taller one for a note); click or tap one to go to that frame. A clip that is still loading or seeking holds the others on their frame ("loading" next to
+  - Video: one timeline for all clips, played in sync (`Space` or a click on the picture, `,` / `.` frame,
+    `Shift` ×10, `Home`, `L` or the loop button at the right end). The speed button at the left (as in the viewer)
+    plays every clip faster or slower together; it shows the first clip's frame rate × the speed. Clips with
+    different frame rates are not retimed: each plays at its own rate in real time on one clock in seconds; the
+    frame numbers, `,` / `.` and the offsets count in the first video's frames. Frames with drawings or a note's picture show as ticks in the clip's colour (a taller one for a note); click or tap one to go to that frame. A clip that is still loading or seeking holds the others on their frame ("loading" next to
     the time) and they go on together. Drag the timeline (mouse or finger) to scrub every clip at once; playback
     goes on from where you let go. A click or drag while playing starts again almost at once: each clip
     plays from its small scrub copy for a moment while the full file catches up, then the full file takes over. Each clip gets a small scrub copy (a keyframe every few frames) as soon as
@@ -844,9 +857,10 @@
     time). While annotating, a click on a layer chip picks that layer (showing it if hidden) instead of hiding it — that is how you annotate another file. Ctrl+click still solos. A note written here remembers the
     comparison — the files, their order, layout (with Swipe on / off) and offsets: its card in the viewer has
     *⧉ Compare · N files*, which opens it again on the note's frame, and `K` on that file brings the same
-    files back (the newest such note wins) instead of its versions. While annotating, the left button draws: `Alt`+drag
-    moves the nearest split (as it scrubs a video in the viewer), and a finger or stylus that lands on a split
-    moves it instead of drawing. The tools' keys (`[` `]` brush size, `R` `V` `L` tools, `S` screenshot, `Shift+,` / `.`
+    files back (the newest such note wins) instead of its versions. While annotating, the left button draws; with `Alt`
+    held a press is the comparison's own, as without annotating (as Alt scrubs a video in the viewer): right on a
+    split it moves that split, anywhere else a drag scrubs. A finger or stylus that lands on a split moves it
+    instead of drawing. The tools' keys (`[` `]` brush size, `R` `V` `L` tools, `S` screenshot, `Shift+,` / `.`
     markers) win over the compare's; leave annotating (`A` / Esc) to shift layers by key. The screenshot (`S` / the camera, or an area with `Shift+S`) is the comparison as shown — every
     layer in its split, stack or tile, Difference, the split lines and names — with the drawings on top. Adding the note stores that same picture (not only the file the note belongs to).
   - Wheel zooms around the cursor (`Shift` slower), double-click (double-tap) or `F` fits (there is no Fit button), `0` shows the first visible layer at 100 %. `Esc` / `K` closes.
@@ -872,8 +886,8 @@
   sequence, the timeline under it is the current clip's own. A green strip along the bottom of a segment is
   that clip's RAM cache (only the bytes already in memory). Dragging on the picture scrubs the whole sequence
   too: it runs on past a clip's start or end into the neighbouring clip (the last frame stays on screen until
-  the next clip's frame is ready — no black flash). ⏮ / ⏭ or `←` / `→` go to the previous /
-  next clip's start, `Home` to the first clip, ⟲ or `Shift+L` loops the whole sequence; `,` / `.` step
+  the next clip's frame is ready — no black flash). `←` / `→` (touch: a tap on a clip's segment) go to the previous /
+  next clip's start, `Home` to the first clip, the video bar's loop button, `L` or `Shift+L` loops the whole sequence; `,` / `.` step
   frames across the cuts. Ticks on the sequence bar mark every clip's drawings and notes (the taller ones
   are notes); `Shift+,` / `Shift+.` (or `Ctrl+←` / `Ctrl+→`) jump to the previous / next one, on into the other clips, and a scrub with
   `Ctrl` held snaps to them. A clip the
