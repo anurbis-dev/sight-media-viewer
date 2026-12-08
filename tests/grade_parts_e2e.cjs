@@ -47,6 +47,9 @@ const summary = (r) => { const d = r.data, all = (d.rings || [d.pts]).flatMap((g
   await p.keyboard.press("KeyG");
   await p.waitForTimeout(150);
   await loop(p, rect(200, 200, 500, 500));
+  // the new area stays selected for its bar but shows only its marching outline: no transform frame with this tool
+  const frame = () => p.evaluate(() => ({ ui: document.querySelectorAll(".an-layer .an-ui rect, .an-layer .an-ui circle:not(.an-cursor)").length, marching: document.querySelectorAll(".an-layer .an-gline.on").length, props: !!document.querySelector('.an-props .an-num[data-k="hue"]') }));
+  res.drawnFrame = await frame();
   // tune it: hue +60 (typed into the selected area's bar)
   await p.click('.an-props .an-num[data-k="hue"]');
   await p.fill(".an-props .an-numedit", "60");
@@ -81,6 +84,53 @@ const summary = (r) => { const d = r.data, all = (d.rings || [d.pts]).flatMap((g
   await p.click(".an-props [data-cmd=gsub]");
   await loop(p, rect(600, 280, 700, 420));
   res.barCut = (await rows()).map(summary);
+  // the select tool: the picked area gets its transform frame
+  await p.keyboard.press("KeyV");
+  await p.waitForTimeout(150);
+  const at = await toPage(p, 450, 350);
+  await p.mouse.click(at[0], at[1]);
+  await p.waitForTimeout(300);
+  res.selectFrame = await frame();
+  // cursors (0.178.2): the lasso with + / − over an area while Shift / Ctrl would add / cut (the keys alone update it)
+  const cursorAt = (q) => p.evaluate(([x, y]) => {
+    for (let el = document.elementFromPoint(x, y); el; el = el.parentElement) if (el.style && el.style.cursor) return el.style.cursor;
+    return "";
+  }, q);
+  const kind = (c) => /^url/.test(c) ? (decodeURIComponent(c).includes("M16.5 19h6M19.5 16v6") ? "lasso+" : decodeURIComponent(c).includes("M16.5 19h6") ? "lasso-" : "lasso") : c;
+  await p.keyboard.press("KeyG");
+  await p.waitForTimeout(150);
+  await p.click(".an-props [data-cmd=gsub]");  // (still on from the bar cut above)
+  const inA = await toPage(p, 450, 350), outA = await toPage(p, 1100, 150);
+  await p.mouse.move(inA[0], inA[1]);
+  await p.waitForTimeout(100);
+  res.cur = { plain: kind(await cursorAt(inA)) };
+  await p.keyboard.down("Shift"); await p.waitForTimeout(80); res.cur.shift = kind(await cursorAt(inA)); await p.keyboard.up("Shift");
+  await p.keyboard.down("Control"); await p.waitForTimeout(80); res.cur.ctrl = kind(await cursorAt(inA)); await p.keyboard.up("Control");
+  await p.click(".an-props [data-cmd=gadd]"); await p.mouse.move(inA[0], inA[1]); await p.waitForTimeout(80); res.cur.barAdd = kind(await cursorAt(inA));
+  await p.mouse.move(outA[0], outA[1]); await p.waitForTimeout(80); res.cur.barAddOut = kind(await cursorAt(outA));
+  await p.click(".an-props [data-cmd=gadd]");
+  // the brush: + / − in the brush circle
+  await p.click('.an-props [data-k=mode][data-v=brush]');
+  await p.waitForTimeout(150);
+  const signs = () => p.evaluate(() => [...document.querySelectorAll(".an-layer .an-ui .an-gsign")].map((e) => e.getAttribute("d").includes("v8") ? "+" : "-"));
+  await p.mouse.move(inA[0], inA[1]);
+  await p.waitForTimeout(80);
+  res.brush = { plain: await signs() };
+  await p.keyboard.down("Shift"); await p.waitForTimeout(80); res.brush.shift = await signs(); await p.keyboard.up("Shift");
+  // a Ctrl brush cut through the area, crossing itself: the cut's outline only shows its half inside the area
+  await p.keyboard.down("Control");
+  await p.waitForTimeout(80);
+  res.brush.ctrl = await signs();
+  await p.mouse.down();
+  for (const [x, y] of [[480, 330], [520, 360], [470, 380], [430, 340], [500, 320], [540, 370], [460, 390]]){ const q = await toPage(p, x, y); await p.mouse.move(q[0], q[1], { steps: 6 }); }
+  res.brush.drag = await signs();
+  res.brush.subMask = await p.evaluate(() => { const m = document.querySelector(".an-layer .an-doc mask[id^=angs-]"); return m ? [...m.children].map((c) => c.getAttribute("fill")) : null; });
+  await shot(p, "grade-brush-cut-drag.png");
+  await p.mouse.up();
+  await p.keyboard.up("Control");
+  await p.waitForTimeout(900);
+  await shot(p, "grade-brush-cut-done.png");
+  res.brushCut = (await rows()).map(summary);
   await b.close();
   console.log(JSON.stringify(res));
 })().catch((e) => { console.log(JSON.stringify({ ...res, fatal: String(e && e.stack || e) })); process.exit(1); });

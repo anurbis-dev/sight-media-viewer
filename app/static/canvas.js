@@ -1134,8 +1134,12 @@ export function createCanvasView({ mount, getZoomSettings, combineSelection, mar
   async function placeAssetsAt(ids, anchor){
     const created = [];
     let i = 0;
+    // Each pass awaits: a board switched meanwhile must not get the rest of the items.
+    const bid = boardId;
     for (const aid of ids){
+      if (boardId !== bid) break;
       const a = await getAsset(aid);
+      if (boardId !== bid) break;
       let w = DEFAULT_SIZE, h = DEFAULT_SIZE;
       if (a && a.width && a.height){
         const ar = a.width / a.height;
@@ -1145,13 +1149,15 @@ export function createCanvasView({ mount, getZoomSettings, combineSelection, mar
       const x = anchor.x - w / 2 + i * 24, y = anchor.y - h / 2 + i * 24;
       const maxZ = Math.max(0, ...[...items.values()].map((it) => it.z_index || 0));
       try {
-        const item = await api(`/api/boards/${boardId}/items`, jsonOpts("POST", { asset_id: aid, x, y, w, h, z_index: maxZ + 1 }));
+        const item = await api(`/api/boards/${bid}/items`, jsonOpts("POST", { asset_id: aid, x, y, w, h, z_index: maxZ + 1 }));
+        if (boardId !== bid) break;  // saved on its board; this view shows another one now
         addItemLocal(item);
         created.push(item);
       } catch {}
       i++;
     }
-    if (created.length) pushUndo({ type: "add", items: created });
+    // Undo acts on the board on screen: no step for items left on a board that was switched away from.
+    if (created.length && boardId === bid) pushUndo({ type: "add", items: created });
     return created;
   }
   viewportEl.addEventListener("dragover", (e) => {
@@ -1593,6 +1599,10 @@ export function createCanvasView({ mount, getZoomSettings, combineSelection, mar
   return {
     open, close, selectAll, assetOf, selectedAssetIds, refreshMissing,
     // For index.html and the annotator's host (see createAnnotator's `board` host): camera hook, mode state.
+    // Files dropped from outside (index.html adds them to the library first). The drop point is taken in board
+    // coordinates at drop time (toWorld), so a pan / zoom while the files are added does not move it.
+    toWorld: (clientX, clientY) => screenToWorld(clientX, clientY),
+    dropAssets: (ids, world) => (boardId && world ? placeAssetsAt(ids, world) : Promise.resolve([])),
     frameRect, viewRect, syncAnnotUi, annotating: () => !!annot?.isOn(), annotModal: () => !!annot?.modal(), toggleAnnotHelp: () => annot?.toggleHelp?.(),
   };
 }

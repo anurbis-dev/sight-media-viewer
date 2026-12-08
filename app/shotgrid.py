@@ -194,8 +194,9 @@ class ShotGridService:
     def status(self) -> dict:
         c = self._load()
         site, user = c.get("site", ""), c.get("auth") == "user"
-        # (a new site, nothing set up yet: the form offers the user's own account first)
-        shown = "user" if user or not (c.get("script") or c.get("key")) else "script"
+        # (the stored choice wins; with none stored — set up before 0.177.1 — only a saved key means the script: a
+        # leftover script name without its key offers the user's own account, the name stays for switching back)
+        shown = c.get("auth") if c.get("auth") in ("user", "script") else ("script" if c.get("key") else "user")
         return {
             "configured": self._connected(c),
             "site": site, "script": c.get("script", ""), "hasKey": bool(c.get("key")),
@@ -285,8 +286,8 @@ class ShotGridService:
                 key = ""
             if limit is None:
                 limit = old.get("cacheLimitGB") or 0
-            if auth is None:
-                auth = "user" if old.get("auth") == "user" else "script"
+            if auth is None:   # (kept as stored: "user", "script" or none made — status() then decides by the key)
+                auth = old.get("auth") if old.get("auth") in ("user", "script") else ""
             moved = not site or canonical_site(old.get("site", "")) != site
             to_script = auth == "script" and old.get("auth") == "user"
             if session is None and (sess_in == "" or moved or to_script):
@@ -294,15 +295,16 @@ class ShotGridService:
                 self._gen += 1
             if session is not None:
                 tok, login = session
-            elif sess_in == "" or moved or auth == "script":
+            elif sess_in == "" or moved or auth != "user":
                 tok, login = "", ""   # (signing out, another site, or the script picked: the session goes)
             else:
                 tok, login = old.get("session", ""), old.get("login", "")
             new = {"site": site, "script": script, "key": key, "statusMap": smap, "logins": logins, "sudo": bool(sudo), "cacheLimitGB": limit,
-                   "auth": "user" if auth == "user" else "", "session": tok, "login": login if tok else ""}
+                   # (0.177.1: the script choice is stored too — status() offers the account only when none was made)
+                   "auth": auth if auth in ("user", "script") else "", "session": tok, "login": login if tok else ""}
             new = {k: v for k, v in new.items() if v}
             self._tokens = {}
-            if not new:
+            if not new or new == {"auth": "script"}:   # (the script choice alone is nothing set up: the file goes, as before 0.177.1)
                 try:
                     self.path.unlink()
                 except FileNotFoundError:

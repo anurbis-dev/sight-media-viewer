@@ -74,6 +74,7 @@ const ICON = {
   annotate: ico(`<path d="M4 20l1-4.5L16 4.5a2.1 2.1 0 0 1 3 3L8 18.5z"/><path d="M14 20h6"/>`),
   help: ico(`<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.6 2.2c-.8.4-1.1 1-1.1 1.8"/><path d="M12 17h.01"/>`),
   close: ico(`<path d="M6 6l12 12M18 6 6 18"/>`),
+  plus: ico(`<path d="M12 5v14M5 12h14"/>`),
   check: ico(`<path d="m5 12.5 4.5 4.5L19 7.5"/>`),
   prog: ico(`<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>`),
   trash: ico(`<path d="M4 7h16M9 7V4h6v3M6.5 7l1 13h9l1-13"/>`),
@@ -636,6 +637,9 @@ export function createAnnotator(host){
     fps: 25, raf: 0, lastSig: "", dirty: new Set(), saveTimer: 0, views: new Map(), curVk: null,
     status: "", versions: [], prevOpen: null, filter: readJSON("sight.annotate.filter", "all"),
     plate: null, shotView: null, shotFit: null, adopt: new Set(), dict: null, dictTa: null,
+    editId: null,  // the note card in edit mode (editNote): its text field, × on its pictures, the + block
+    curPg: null,   // picture / PSD: the drawing sheet of the picked note on screen (curSheet; FORMAT ctx.pg)
+    pgNew: null,   // the empty sheet the + block of the note in edit mode just opened (shown on its card until drawn on)
   };
 
   // Board mode: the Canvas view's annotator (see the header). Every board-specific branch below goes through this.
@@ -851,7 +855,11 @@ export function createAnnotator(host){
   // old copy back over the new one. Unused by Sight (no live updates; reload() re-reads instead).
   function applyBusy(){
     if (S.loading || S.drag || S.edit || S.pinEdit || S.statusBusy) return true;
-    return !!(S.ui?.querySelector(".an-list textarea, .an-list input") || S.light?.querySelector(".scp.editing"));
+    // (a note card in edit mode only while its text field has the focus: left, the field has saved, and edit mode may
+    // last a long while — editNote)
+    const ned = S.ui?.querySelector(".an-list textarea[data-ned]");
+    if (ned && document.activeElement === ned) return true;
+    return !!(S.ui?.querySelector(".an-list textarea:not([data-ned]), .an-list input") || S.light?.querySelector(".scp.editing"));
   }
   function applyRows(rows){
     const a = S.asset;
@@ -1140,7 +1148,7 @@ export function createAnnotator(host){
   // a: {text, cap, shots} of a note made by addNote. back = true: into the composer (a field already typed in
   // gets it on a new line, so nothing is lost); false (redo): out of it again when the field still holds it.
   function composerBack(a, back){
-    const fields = [[S.ui?.querySelector(".an-input"), a.text || ""], [S.ui?.querySelector(".an-cin"), a.cap || ""]];
+    const fields = [[S.ui?.querySelector(".an-compose .an-input"), a.text || ""], [S.ui?.querySelector(".an-cin"), a.cap || ""]];
     if (back){
       for (const sid of a.shots) if (!S.pending.some((p) => p.id === sid)) S.pending.push({ id: sid, url: store.shotUrl(sid) });
       for (const [f, v] of fields) if (f && v){ f.value = f.value.trim() ? f.value.trimEnd() + "\n" + v : v; f.style.height = "auto"; f.style.height = Math.min(160, f.scrollHeight + 2) + "px"; }
@@ -1383,7 +1391,10 @@ export function createAnnotator(host){
       if (forNote) c.v3d = live;
       return c;
     }
-    return null;
+    // A picture: a drawing on another sheet than the main one carries it (a note keeps none: its sheets are its drawings').
+    // (Only in edit mode: outside it a new drawing is for a new note, on the main sheet — leaveSheet.)
+    const pg = forNote || !(S.editId && S.pinFocus === S.editId) ? null : curSheet();
+    return pg ? { pg } : null;
   }
   // A drawing made on a reply (data.reply, FORMAT.md) goes with that reply: it disappears when the
   // reply is deleted (here or in a merged review file) and while its eye toggle is off.
@@ -1409,7 +1420,7 @@ export function createAnnotator(host){
   let modeCache = null;
   function viewMode(){
     if (modeCache) return modeCache;
-    const inp = S.ui && !S.ui.hidden ? S.ui.querySelector(".an-input") : null, D = S.drag;
+    const inp = S.ui && !S.ui.hidden ? S.ui.querySelector(".an-compose .an-input") : null, D = S.drag;
     const cin = S.ui && !S.ui.hidden ? S.ui.querySelector(".an-cin") : null;
     // Loose drawings from before (never attached to a note) do not count: only the ones drawn since
     // this file was opened are a new note in the making.
@@ -1451,7 +1462,47 @@ export function createAnnotator(host){
   function frameNow(){
     if (S.kind === "video"){ return video() || host.videoTime ? { t: frameStart(vidNow()), fps: S.fps } : null; }
     if (S.kind === "model3d") return { vk: S.curVk || null };
+    if (isPic()) return { pg: curSheet() };
     return null;
+  }
+  // Drawing sheets (picture / PSD, FORMAT ctx.pg, 0.179): a note on a still picture may hold several drawings, each on
+  // a sheet of its own — the picture's video frames / 3D views. The main sheet (null) holds every drawing with no pg,
+  // the loose ones and older files' included; another sheet shows only while its note is picked (S.curPg, set by
+  // goNote / a click on the note's picture), so outside a pick the picture shows the main sheet as before.
+  const isPic = () => !isBoard() && (S.kind === "image" || S.kind === "psd");
+  const pgOf = (it) => it.data.ctx?.pg || null;
+  const curSheet = () => isPic() && S.curPg && S.pinFocus && S.items.get(S.pinFocus)?.kind === "note" ? S.curPg : null;
+  // Note n's sheets, in order: the main one (when it has drawings there), then the others by their first drawing, the
+  // ones with only a picture text, and the empty one its + block just opened (edit mode).
+  function noteSheets(n){
+    const own = [...S.items.values()].filter((it) => isDrawing(it) && it.data.note === n.id && !it.data.reply)
+      .sort((a, b) => (a.data.created || 0) - (b.data.created || 0));
+    const out = [];
+    if (own.some((it) => !pgOf(it))) out.push(null);
+    for (const it of own){ const pg = pgOf(it); if (pg && !out.includes(pg)) out.push(pg); }
+    for (const k of Object.keys(n.data.captions || {})) if (k.startsWith("pg:") && RC.captionOf(n.data, { pg: k.slice(3) }) && !out.includes(k.slice(3))) out.push(k.slice(3));
+    if (S.editId === n.id && S.pgNew && S.curPg === S.pgNew && !out.includes(S.pgNew)) out.push(S.pgNew);
+    return out;
+  }
+  // A drawing made while a picture's note is in edit mode goes straight into that note (on the sheet on screen): the
+  // + block opens an empty sheet to draw on, and a drawing left loose there would vanish with the pick.
+  // 3D (0.179.4) the same: a drawing made in edit mode joins the note on the view on screen (ctxNow's, made when none matches), so its
+  // card's pictures follow the drawing as it goes (before, it stayed loose until the + block).
+  // A drawing made outside edit mode while another sheet of a picked note is on screen: the pick lets go first (the
+  // drawing is for a new note, on the main sheet), as a stroke does (beginMark).
+  function leaveSheet(){
+    if (curSheet() && S.pinFocus !== S.editId){ S.pinFocus = null; paintVisibility(); renderPanel(); }
+  }
+  // A picture's drawing sheet on screen (the picked note's; null = the main one).
+  function showSheet(pg){
+    if (!isPic()) return;
+    S.curPg = pg || null;
+    S.sel = new Set();
+    renderSel(); renderProps(); paintVisibility(); renderPanel();
+  }
+  function sheetAttach(d){
+    if ((isPic() || (S.kind === "model3d" && d.ctx?.vk)) && S.editId && S.pinFocus === S.editId && S.items.get(S.editId)?.kind === "note"){ d.note = S.editId; d.reply = null; }
+    return d;
   }
   // Onion skin (video; toggled on the eye — right-click / long-press — kept with the settings): between two frames that carry drawings, the last one's drawings fade out and
   // the next one's fade in as the playhead moves from one to the other (a cross-fade over the gap). Before the first /
@@ -1646,17 +1697,20 @@ export function createAnnotator(host){
   // half and the lines where a brush stroke crosses itself, so the dashes run along the area's edge).
   function gradeSvg(it){
     // (The margin holds the outer half of the 4 px outline at 1/8 of today's zoom too: zooming does not re-render.)
-    // Added / cut parts (data.parts): the outline mask is "outside the final area" (shapes in order, an added one black,
-    // a cut white), so every visible line is a real edge; a cut's lines are also kept to the added shapes (a cut
-    // reaching past the area draws no line out there).
+    // Added / cut parts (data.parts, while one is drawn): every visible line is a real edge (masks below); a cut
+    // reaching past the area draws no line out there.
     const d = it.data, sh = RC.gradeShapes(d), ps = sh.map((s) => RC.gradePath(s)), b = boundsOf(it), m = 32 * k() + 2;
     const sel = S.sel.has(it.id) ? " on" : "";
     const mb = `maskUnits="userSpaceOnUse" x="${r2(b[0] - m)}" y="${r2(b[1] - m)}" width="${r2(b[2] - b[0] + 2 * m)}" height="${r2(b[3] - b[1] + 2 * m)}"`;
     const lines = (p) => `<path d="${p}" fill="none" stroke="#000" stroke-opacity=".6" stroke-width="4" stroke-linejoin="round" vector-effect="non-scaling-stroke"/><path class="an-ants" d="${p}" fill="none" stroke="#fff" stroke-width="2.4" stroke-dasharray="5 4" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>`;
-    const outer = sh.map((s, i) => `<path d="${ps[i]}" fill="${s.op === "sub" ? "#fff" : "#000"}"/>`).join("");
+    // (These masks assume one part at a time — beginGradePart / finishGradePart bake each on release.)
+    // An added shape's lines show their outer half (outside every shape: inside a cut they are no edge any more); a
+    // cut's lines show their half inside the final area — so a brush cut's own overlapping outlines, which lie inside
+    // the cut, stay hidden while it is drawn.
+    const outer = ps.map((p) => `<path d="${p}" fill="#000"/>`).join("");
     const addP = ps.filter((_, i) => sh[i].op !== "sub").join(" "), subP = ps.filter((_, i) => sh[i].op === "sub").join(" ");
-    const subMask = subP ? `<mask id="angs-${it.id}" ${mb}>${sh.map((s, i) => s.op === "sub" ? "" : `<path d="${ps[i]}" fill="#fff"/>`).join("")}</mask>` : "";
-    return `<g class="an-gline${sel}"><mask id="angm-${it.id}" ${mb}><rect x="${r2(b[0] - m)}" y="${r2(b[1] - m)}" width="${r2(b[2] - b[0] + 2 * m)}" height="${r2(b[3] - b[1] + 2 * m)}" fill="#fff"/>${outer}</mask>${subMask}<g mask="url(#angm-${it.id})">${lines(addP)}${subP ? `<g mask="url(#angs-${it.id})">${lines(subP)}</g>` : ""}</g></g>`;
+    const subMask = subP ? `<mask id="angs-${it.id}" ${mb}>${sh.map((s, i) => `<path d="${ps[i]}" fill="${s.op === "sub" ? "#000" : "#fff"}"/>`).join("")}</mask>` : "";
+    return `<g class="an-gline${sel}"><mask id="angm-${it.id}" ${mb}><rect x="${r2(b[0] - m)}" y="${r2(b[1] - m)}" width="${r2(b[2] - b[0] + 2 * m)}" height="${r2(b[3] - b[1] + 2 * m)}" fill="#fff"/>${outer}</mask>${subMask}<g mask="url(#angm-${it.id})">${lines(addP)}</g>${subP ? `<g mask="url(#angs-${it.id})">${lines(subP)}</g>` : ""}</g>`;
   }
   function renderGrade(it){
     const L = S.layer;
@@ -1768,10 +1822,13 @@ export function createAnnotator(host){
   const selVisible = () => [...S.sel].map((id) => S.items.get(id)).filter((it) => it && visibleNow(it));
   // The selected drawings that may be edited (no handles on a baked one).
   const editSel = () => selVisible().filter(editable);
+  // The ones that get the transform frame: with the colour correction tool its areas only show their marching outline
+  // (the frame's handles work only with the select tool; the grade tool keeps the new area selected for its bar).
+  const xfSel = () => S.tool === "grade" ? editSel().filter((it) => typeOf(it) !== "grade") : editSel();
   // Handles in screen px: [id, x, y] (review-core xfHandles, mapped from doc units).
   function handles(){
     if (cropItem()) return [];  // a reference image being cropped has the crop grips instead (cropHandles)
-    return RC.xfHandles(editSel(), k(), S.drag?.xf).map(([id, x, y]) => [id, ...toScreen(x, y)]);
+    return RC.xfHandles(xfSel(), k(), S.drag?.xf).map(([id, x, y]) => [id, ...toScreen(x, y)]);
   }
   function renderSel(){
     const L = S.layer;
@@ -1779,7 +1836,7 @@ export function createAnnotator(host){
     syncViewBox();
     // Handles and the box are for the editable selection; a baked drawing (selected for Delete) gets a dashed outline.
     const ci = cropItem();
-    let html = ci ? cropSvg(ci) : RC.xfSvg(editSel(), { px: k(), u: 1, map: toScreen, D: S.drag?.xf });
+    let html = ci ? cropSvg(ci) : RC.xfSvg(xfSel(), { px: k(), u: 1, map: toScreen, D: S.drag?.xf });
     for (const it of selVisible()){
       if (!baked(it)) continue;
       const b = boundsOf(it), a = toScreen(b[0], b[1]), c = toScreen(b[2], b[3]);
@@ -1801,6 +1858,12 @@ export function createAnnotator(host){
       if (!S.drag?.eraser && (freehand(t) || t === "eraser" || (t === "grade" && st.mode === "brush"))){
         const r = Math.max(1, (st.size ?? st.width ?? 2) / 2);
         html += `<circle class="an-cursor${t === "eraser" ? " er" : ""}" cx="${r2(S.hover[0])}" cy="${r2(S.hover[1])}" r="${r2(r)}"/>`;
+        // Colour correction brush adding to / cutting from an area: a + / − in the middle (as Photoshop's brush).
+        const op = t === "grade" ? gradeOpNow() : "";
+        if (op){
+          const [hx, hy] = S.hover, dd = `M${r2(hx - 4)} ${r2(hy)}h8${op === "add" ? `M${r2(hx)} ${r2(hy - 4)}v8` : ""}`;
+          html += `<path class="an-gsign" d="${dd}" fill="none" stroke="#000" stroke-width="3.6" stroke-linecap="round"/><path class="an-gsign" d="${dd}" fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/>`;
+        }
       }
     }
     if (S.drag?.eraser && S.hover && !altCam()){
@@ -1825,7 +1888,7 @@ export function createAnnotator(host){
   const nextZ = () => Math.max(0, ...[...S.items.values()].map((it) => it.z || 0)) + 1;
 
   function newItem(kind, sub, data){
-    return { id: uid(), kind, sub, z: nextZ(), data: { ...data, ctx: ctxNow(false, true), note: null, created: Date.now() } };
+    return { id: uid(), kind, sub, z: nextZ(), data: sheetAttach({ ...data, ctx: ctxNow(false, true), note: null, created: Date.now() }) };
   }
   function styleDoc(t){
     // Tool style converted to doc units.
@@ -1952,6 +2015,7 @@ export function createAnnotator(host){
     finishEdit();
     if (S.kind === "video"){ const v = video(); if (v) vidPause(v); }  // they belong to the frame they were dropped on
     if (S.b3) S.b3.pauseAnim?.();
+    leaveSheet();
     const aid = S.asset?.id, ctx = ctxNow(false, true);  // the frame / view they were dropped on, whatever happens meanwhile
     toast(srcs.length > 1 ? TH("ref.adding", { count: srcs.length }) : TH("ref.addingOne"), 8000);
     const made = [];
@@ -1967,7 +2031,7 @@ export function createAnnotator(host){
       cx += 24 * k(); cy += 24 * k();
     }
     for (const it of its) it.data.ctx = ctx && typeof ctx === "object" ? structuredClone(ctx) : ctx;
-    if (S.pinFocus){ S.pinFocus = null; renderPanel(); }
+    if (S.pinFocus && S.pinFocus !== S.editId){ S.pinFocus = null; renderPanel(); }   // (a note in edit mode stays picked: + adds these)
     if (!commit(its.map((it) => it.id), () => { for (const it of its) S.items.set(it.id, it); })) return;
     setTool("select");
     S.sel = new Set(its.map((it) => it.id));
@@ -2010,7 +2074,9 @@ export function createAnnotator(host){
     }
     if (!S.on){
       if (ids.length && host.dropForCompare){ e.preventDefault(); if (!hasDir) e.stopPropagation(); host.dropForCompare(ids); return; }
-      if (files.length){ e.preventDefault(); if (!hasDir) e.stopPropagation(); toast(TH(can("write") ? "ref.turnOn" : "msg.notAllowed")); }
+      // Files from outside: with a host viewer (dropForCompare) the page's window drop handler already handed them to
+      // the viewer (Compare / Sequence), so no "turn annotating on" hint; hosts without one (review page) keep it.
+      if (files.length){ e.preventDefault(); if (!hasDir) e.stopPropagation(); if (!host.dropForCompare) toast(TH(can("write") ? "ref.turnOn" : "msg.notAllowed")); }
       return;
     }
     const srcs = files.length ? files.map((f) => ({ src: f, alpha: refAlpha(f.type || f.name) })) : ids.length ? host.pictureSources?.(ids) || [] : [];
@@ -2203,8 +2269,10 @@ export function createAnnotator(host){
       eraseAt(x, y);
       return;
     }
-    // Drawing starts a new note: a note picked in the panel lets go (the media shows the new one).
-    if (S.pinFocus){ S.pinFocus = null; renderPanel(); }
+    // Drawing starts a new note: a note picked in the panel lets go (the media shows the new one). Not a note in edit
+    // mode: what is drawn now joins it on a picture / 3D model (sheetAttach), on a video it is for its + block (editNote)
+    // and the loose drawings show beside its own.
+    if (S.pinFocus && S.pinFocus !== S.editId){ S.pinFocus = null; renderPanel(); if (isPic()) paintVisibility(); }   // (a picture: back to its main sheet)
     if (tool === "arrows"){
       // Arrows along a freehand stroke: drawn like a brush stroke, the arrows follow it (review-core arrowsPrims).
       const st = styleDoc(tool);
@@ -2298,6 +2366,7 @@ export function createAnnotator(host){
     const [sx, sy] = local(e);
     S.hover = [sx, sy];
     if (S.ctrlHeld !== e.ctrlKey && !S.drag) S.ctrlHeld = e.ctrlKey;
+    if (!S.drag){ S.shiftHeld = e.shiftKey; S.metaHeld = e.metaKey; }
     const D = S.drag;
     if (!D){ updateCursor(sx, sy); renderSel(); return; }
     // Still a Shift+click until the pointer actually moves: then the usual drag from the press (H/V, square).
@@ -2399,6 +2468,8 @@ export function createAnnotator(host){
     if (D.marquee && D.pid !== e.pointerId) return;  // another finger lifting: the box goes on
     if (D.sizeOp && D.sizeOp.pid !== e.pointerId) return;  // the same for an Ctrl + right-drag
     S.drag = null;
+    // (Ctrl / Shift released during the drag were not followed: the cursor / brush sign catch up now.)
+    if (e.pointerType === "mouse"){ S.ctrlHeld = e.ctrlKey; S.shiftHeld = e.shiftKey; S.metaHeld = e.metaKey; if (S.hover) updateCursor(...S.hover); }
     try { surfaceEl()?.releasePointerCapture(e.pointerId); } catch {}
     if (D.shiftClick){
       if (e.type === "pointercancel" || e.type === "lostpointercapture") return;
@@ -2660,6 +2731,7 @@ export function createAnnotator(host){
       return;
     }
     if (hyp(x1 - x0, y1 - y0) / k() < 3) return;
+    leaveSheet();
     if (tool === "line" || tool === "arrow"){
       const st = styleDoc(tool);
       const it = newItem("shape", tool, { color: st.color, width: st.width, opacity: st.opacity, dash: st.dash, head0: st.head0, head1: st.head1, body: st.body, headSize: st.headSize, pts: [x0, y0, x1, y1] });
@@ -2762,7 +2834,12 @@ export function createAnnotator(host){
         c = S.ctrlHeld ? "default" : hitAt(x, y) ? "move" : S.kind === "model3d" && !S.box3d ? "" : "default";
       }
     } else if (freehand(effTool()) || effTool() === "eraser" || (effTool() === "grade" && S.styles.grade.mode === "brush")) c = "none";
-    else if (S.tool === "grade"){ const [x, y] = toDocS(sx, sy); c = !S.ctrlHeld && !S.gradeOp && visibleDrawings().some((g) => typeOf(g) === "grade" && hitTest(g, x, y, 4 * k())) ? "pointer" : "crosshair"; }
+    else if (S.tool === "grade"){
+      // The lasso (with + / − while a press adds to / cuts from the area under it); a plain hover over an area: a
+      // click picks it.
+      const [x, y] = toDocS(sx, sy), op = gradeOpNow();
+      c = !op && !S.ctrlHeld && !S.shiftHeld && !S.gradeOp && visibleDrawings().some((g) => typeOf(g) === "grade" && hitTest(g, x, y, 4 * k())) ? "pointer" : lassoCursor(op);
+    }
     else if (S.tool === "text") c = "text";
     else if (S.tool === "image") c = "copy";
     // The "tool" layer (cursors.js): a running view gesture (pan / zoom / turn) still shows its own cursor over it.
@@ -2772,15 +2849,37 @@ export function createAnnotator(host){
   // (Not with the colour correction tool over an area, or while a part of one is drawn: Ctrl there cuts the area.)
   const effTool = () => {
     if (S.drag?.part) return S.tool;
-    if (S.tool === "grade" && !S.region && (S.ctrlHeld || S.gradeOp === "sub")){
+    if (S.tool === "grade" && !S.region && ((S.ctrlHeld && !S.metaHeld) || (S.gradeOp === "sub" && !S.shiftHeld))){
       if (S.hover && gradeTargetAt(...toDocS(...S.hover))) return S.tool;
       return "eraser";
     }
-    return S.ctrlHeld && S.tool !== "select" && !S.region ? "eraser" : S.tool;
+    return S.ctrlHeld && !S.metaHeld && S.tool !== "select" && !S.region ? "eraser" : S.tool;
   };
+  // What a colour correction press at the pointer would do to an area: "add" / "sub" (Shift / Ctrl or the bar's + / −,
+  // over an area: as onDown), or "" (a new area; Ctrl / − outside every area is the eraser). While a part is drawn: its op.
+  function gradeOpNow(){
+    if (S.drag?.part) return S.drag.stroke.data.op || "";
+    if (S.tool !== "grade" || S.region || !S.hover || altCam() || S.drag) return "";
+    const op = S.ctrlHeld && !S.metaHeld ? "sub" : S.shiftHeld ? "add" : S.gradeOp || "";
+    return op && gradeTargetAt(...toDocS(...S.hover), op) ? op : "";
+  }
+  // The colour correction lasso cursor (white over black, hotspot at the tail's tip), with a + / − badge.
+  const LASSO_CUR = {};
+  function lassoCursor(op){
+    if (LASSO_CUR[op]) return LASSO_CUR[op];
+    const d = "M5.6 11.2A8.5 5.5 0 1 1 8.8 13.3M8.8 13.3C7 15 9 16.5 7 18S3.5 20.5 2 22" + (op === "add" ? "M16.5 19h6M19.5 16v6" : op === "sub" ? "M16.5 19h6" : "");
+    const svg = `<svg xmlns="${SVGNS}" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="${d}" stroke="#000" stroke-width="3.6"/><path d="${d}" stroke="#fff" stroke-width="1.6"/></svg>`;
+    return (LASSO_CUR[op] = `url("data:image/svg+xml,${encodeURIComponent(svg)}") 2 22, crosshair`);
+  }
   function ctrlChanged(on){
     if (S.ctrlHeld === on) return;
     S.ctrlHeld = on;
+    if (S.on && S.hover && !S.drag){ updateCursor(...S.hover); renderSel(); }
+  }
+  // Shift held: the colour correction tool's add (its cursor shows it before the press).
+  function shiftChanged(on){
+    if (!!S.shiftHeld === on) return;
+    S.shiftHeld = on;
     if (S.on && S.hover && !S.drag){ updateCursor(...S.hover); renderSel(); }
   }
   // Alt held over a drawing tool (altCam): the press goes to the viewer (orbit, video scrub on the picture)
@@ -2797,9 +2896,16 @@ export function createAnnotator(host){
     S.altHeld = on;
     paintAlt();
   }
-  document.addEventListener("keydown", (e) => { if (e.key === "Alt") altChanged(true); }, true);
-  document.addEventListener("keyup", (e) => { if (e.key === "Alt") altChanged(false); }, true);
-  window.addEventListener("blur", () => { ctrlChanged(false); altChanged(false); });
+  // (Ctrl / Shift: not during a drag — onMove leaves S.ctrlHeld alone then too, the press already decided.)
+  const modKey = (e, on) => {
+    if (e.key === "Alt") altChanged(on);
+    else if (S.drag) return;
+    else if (e.key === "Control") ctrlChanged(on);
+    else if (e.key === "Shift") shiftChanged(on);
+  };
+  document.addEventListener("keydown", (e) => modKey(e, true), true);
+  document.addEventListener("keyup", (e) => modKey(e, false), true);
+  window.addEventListener("blur", () => { ctrlChanged(false); shiftChanged(false); altChanged(false); });
 
   // ---- text editing ---------------------------------------------------------------------------
   function editText(it, isNew){
@@ -2983,12 +3089,14 @@ export function createAnnotator(host){
   function duplicateSelection(offset = 16, inPlace){
     const src = [...S.sel].map((id) => S.items.get(id)).filter(Boolean);
     if (!src.length) return false;
+    leaveSheet();
     const off = offset * k();
     const fresh = src.map((it) => {
       const n = structuredClone(it);
       n.id = uid(); n.z = nextZ() + src.indexOf(it);
       transformItem(n, it, (x, y) => [x + off, y + off]);
-      n.data.note = null; n.data.reply = null; n.data.created = Date.now(); n.data.ctx = ctxNow(false, true) || n.data.ctx;
+      n.data.note = null; n.data.reply = null; n.data.created = Date.now(); n.data.ctx = ctxNow(false, true) || (isPic() ? null : n.data.ctx);
+      sheetAttach(n.data);
       return n;
     });
     if (!commit(fresh.map((n) => n.id), () => { for (const n of fresh) S.items.set(n.id, n); })) return true;
@@ -3018,6 +3126,7 @@ export function createAnnotator(host){
   }
   function paste(){
     if (!S.clip?.length) return false;
+    leaveSheet();
     // In place after a cut — unless an undo brought the cut drawings back (the clip keeps their ids).
     const off = S.clipCut && !S.clip.some((it) => S.items.has(it.id)) ? 0 : 20 * k();
     S.clipCut = false;
@@ -3026,6 +3135,7 @@ export function createAnnotator(host){
       n.id = uid(); n.z = nextZ() + i;
       transformItem(n, it, (x, y) => [x + off, y + off]);
       n.data.note = null; n.data.reply = null; n.data.ctx = ctxNow(false, true); n.data.created = Date.now();
+      sheetAttach(n.data);
       return n;
     });
     const clip = fresh.map(snap);
@@ -3709,8 +3819,8 @@ export function createAnnotator(host){
     el.querySelector("[data-act=add]").onclick = () => addNote();
     // Dictation: the mic dictates into the composer field that was focused last (the note by default).
     el.addEventListener("focusin", (e) => { if (e.target.matches?.(".an-compose textarea")) S.dictTa = e.target; });
-    S.dict?.mic(el.querySelector("[data-act=dict]"), () => { const t = S.dictTa; return t && t.isConnected ? t : el.querySelector(".an-input"); });
-    const inp = el.querySelector(".an-input");
+    S.dict?.mic(el.querySelector("[data-act=dict]"), () => { const t = S.dictTa; return t && t.isConnected ? t : el.querySelector(".an-compose .an-input"); });
+    const inp = el.querySelector(".an-compose .an-input");
     inp.addEventListener("keydown", (e) => {
       e.stopPropagation();
       if (hotkey(e, "Ctrl+KeyC") && inp.selectionStart === inp.selectionEnd && copyHoveredText()){ e.preventDefault(); return; }  // nothing selected here: the hovered text
@@ -3744,6 +3854,11 @@ export function createAnnotator(host){
     host.panScroll?.(el.querySelector(".an-list"));
     el.querySelector(".an-list").addEventListener("click", onListClick);
     el.querySelector(".an-list").addEventListener("dblclick", onListDblClick);
+    // A button on a card in edit mode keeps the text field focused: its blur would save and rebuild the list between
+    // the press and the click, and the click would land on a node no longer there.
+    el.querySelector(".an-list").addEventListener("mousedown", (e) => {
+      if (e.button === 0 && e.target.closest?.(".an-note.editing button, [data-edit]")) e.preventDefault();
+    });
     bindThumbZoom(el, el.querySelector(".an-list"));
     el.querySelector(".an-pend").addEventListener("click", (e) => {
       const x = e.target.closest?.("[data-rm]");
@@ -3757,11 +3872,11 @@ export function createAnnotator(host){
   }
   function focusComposer(){
     if (!panelShown()) togglePanel(true);
-    requestAnimationFrame(() => S.ui?.querySelector(".an-input")?.focus());
+    requestAnimationFrame(() => S.ui?.querySelector(".an-compose .an-input")?.focus());
   }
   function dictateNote(){
     if (!panelShown()) togglePanel(true);
-    requestAnimationFrame(() => { const t = S.dictTa?.isConnected ? S.dictTa : S.ui?.querySelector(".an-input"); if (t) S.dict?.toggle(t); });
+    requestAnimationFrame(() => { const t = S.dictTa?.isConnected ? S.dictTa : S.ui?.querySelector(".an-compose .an-input"); if (t) S.dict?.toggle(t); });
   }
   // The notes panel is one switch (S.readOn: the notes button, C), whether drawing or not — the drawing mode
   // neither opens nor closes it. A host without a reading panel (the version compare, host.readPanel false) shows
@@ -4160,19 +4275,34 @@ export function createAnnotator(host){
     const W = can("write"), NS = can("noteState") ? "" : " disabled";
     const list = el.querySelector(".an-list");
     const scroll = list.scrollTop;
+    // Edit mode (editNote) lasts while its note is picked and writable. The live text field is carried over into the
+    // new card (caret and focus kept), so a change made meanwhile (a × here, a drawing added) does not end the typing.
+    const ned = list.querySelector("textarea.an-nedit[data-ned]");
+    if (S.editId && (!W || S.pinFocus !== S.editId || S.items.get(S.editId)?.kind !== "note")){
+      // (a text typed and not saved yet is saved after this render: the field still has the focus, so its blur has
+      // not saved it; an unfocused field saved on its blur — saving it again could undo a live update)
+      if (ned && ned.dataset.ned === S.editId && !ned.dataset.ended && document.activeElement === ned){ const id = S.editId, v = ned.value; ned.dataset.ended = "1"; queueMicrotask(() => saveNoteText(id, v)); }
+      S.editId = null;
+    }
+    // (only while it has the focus: left, it saved on its blur, and a new one shows the note's text as it is now —
+    // a live update may have changed it)
+    const nedKeep = ned && S.editId && ned.dataset.ned === S.editId && !ned.dataset.ended && document.activeElement === ned ? ned : null;
+    const nedFocus = !!nedKeep, nedSel = nedKeep ? [nedKeep.selectionStart, nedKeep.selectionEnd] : null;
+    NED.rendering = true;   // (removing a focused field may fire its blur: not a save, not the end of editing)
+    try {
     list.innerHTML = !all.length ? "" : !notes.length ? `<div class="an-hint"><p>${TH(S.filter === "done" ? "notes.noneDone" : S.filter === "progress" ? "notes.noneProgress" : "notes.noneOpen")}</p></div>` : notes.map((n) => {
       const i = num.get(n.id) - 1;
       const d = n.data, done = d.status === "done", prog = d.status === "progress";
       const shots = (d.shots || []).map((sid) => { const ct = RC.captionOf(d, { shot: sid }); return `<span class="an-shotw${ct ? " an-hascap" : ""}" data-src="${store.shotUrl(sid)}" data-shot="${sid}" title="${ct ? esc(ct) : TH("note.shot.title")}"><img src="${store.shotUrl(sid)}" alt="" loading="lazy" draggable="false"></span>`; }).join("");
       const ctx = ctxLabel(noteCtx(n));
-      return `<div class="an-note${done ? " done" : prog ? " prog" : ""}${S.pinFocus === n.id ? " on" : ""}" data-id="${n.id}">
+      return `<div class="an-note${done ? " done" : prog ? " prog" : ""}${S.pinFocus === n.id ? " on" : ""}${S.editId === n.id ? " editing" : ""}" data-id="${n.id}">
         <div class="an-nh"><span class="an-nn">${i + 1}</span>${ctx ? `<button type="button" class="an-nctx" data-go="${n.id}" title="${TH("note.goTo")}">${S.kind === "model3d" ? ICON.view : ""}${esc(ctx)}</button>` : ""}<span class="an-nwho">${esc(d.author || "")}${d.author ? " · " : ""}${esc(fmtDate(d.created))}</span>
-          ${W ? `<button type="button" class="an-ib sm an-nedb" data-edit="${n.id}" title="${TH("note.edit.title")}">${ICON.pencil}</button>
+          ${W ? `<button type="button" class="an-ib sm an-nedb${S.editId === n.id ? " on" : ""}" data-edit="${n.id}" title="${TH(S.editId === n.id ? "note.editDone.title" : "note.edit.title")}">${ICON.pencil}</button>
           <button type="button" class="an-ib sm" data-reply="${n.id}" title="${TH("note.reply.title")}">${ICON.reply}</button>` : ""}
           <button type="button" class="an-ib sm${prog ? " on" : ""}" data-prog="${n.id}" title="${TH(prog ? "note.unprog.title" : "note.prog.title")}"${NS}>${ICON.prog}</button>
           <button type="button" class="an-ib sm${done ? " on" : ""}" data-done="${n.id}" title="${TH(done ? "note.reopen.title" : "note.resolve.title")}"${NS}>${ICON.check}</button>
           ${W ? `<button type="button" class="an-ib sm" data-del="${n.id}" title="${TH("note.del.title")}">${ICON.trash}</button>` : ""}</div>
-        <div class="an-nt" title="${TH("note.text.title")}">${esc(d.text || "") || `<i class="an-empty">${TH("note.empty")}</i>`}</div>
+        ${S.editId === n.id ? `<div class="an-ned-slot"></div>` : `<div class="an-nt" title="${TH("note.text.title")}">${esc(d.text || "") || `<i class="an-empty">${TH("note.empty")}</i>`}</div>`}
         ${picGrid(notePreview(n) + shots)}
         ${captionsHtml(n)}
         ${d.from ? `<div class="an-nmeta">${TH("note.from", { name: esc(d.from.name || T("note.prevVersion")) })}</div>` : ""}
@@ -4182,6 +4312,8 @@ export function createAnnotator(host){
     }).join("");
     if (!all.length && isBoard()) list.innerHTML = `<div class="an-hint"><p>${TH("notes.none")}</p><p>${TH("notes.hintBoard")}</p><p>${TH("notes.hintKeys", { key: "<b>?</b>" })}</p></div>`;
     else if (!all.length) list.innerHTML = `<div class="an-hint"><p>${TH("notes.none")}</p><p>${TH(S.kind === "model3d" ? "notes.hint3d" : S.kind === "video" ? "notes.hintVideo" : S.kind === "audio" ? "notes.hintAudio" : "notes.hintPicture")}</p><p>${TH("notes.hintKeys", { key: "<b>?</b>" })}</p></div>`;
+    paintNoteEdit(list, nedKeep, nedFocus, nedSel);
+    } finally { NED.rendering = false; }
     list.scrollTop = scroll;
     renderViews();
     renderPending();
@@ -4238,13 +4370,22 @@ export function createAnnotator(host){
     if (url) PIC3.set(id, url);
     return url;
   }
+  // A 3D note's views: its own view (vk0, the big picture, the export's main frame) first when it has a drawing, the rest in the order they
+  // got their drawings (each view by the note's first drawing there), so a view added later (the + block, a drawing in
+  // edit mode) comes last (0.179.4; was view-number order, which put a lower-numbered view first). Views with no drawing
+  // of the note (a picture text only) follow, by view number. Sorts in place.
+  function viewsByDrawn(vks, own, vk0){
+    const first = new Map();
+    for (const it of own){ const k = it.data.ctx?.vk || vk0, c = it.data.created || 0; if (k && !(first.get(k) <= c)) first.set(k, c); }
+    const at = (k) => (k === vk0 && first.has(k) ? -Infinity : first.has(k) ? first.get(k) : Infinity);
+    return vks.sort((a, b) => (at(a) === at(b) ? 0 : at(a) - at(b)) || viewNumber(a) - viewNumber(b));
+  }
   function view3dPreviews(n){
     if (!S.b3) return "";
     const own = [...S.items.values()].filter((it) => isDrawing(it) && it.data.note === n.id && !it.data.reply);
     const vk0 = n.data.ctx?.vk || null, vks = [];
     own.forEach((it) => { const k = it.data.ctx?.vk || vk0; if (k && !vks.includes(k)) vks.push(k); });
-    // In view-number order (the chips' and the report's), the note's own view among them.
-    vks.sort((a, b) => viewNumber(a) - viewNumber(b));
+    viewsByDrawn(vks, own, vk0);
     return vks.map((vk) => view3dBox(n, own.filter((it) => (it.data.ctx?.vk || vk0) === vk), vk === vk0 ? "" : " sm", vk === vk0 ? null : vk)).join("");
   }
   // One picture: the render from `vk`, drawn over in the 3D host's units (1000 high, origin at the
@@ -4266,9 +4407,15 @@ export function createAnnotator(host){
     if (isBoard()) return boardPreview(n);
     if (!S.b2 || (S.kind !== "image" && S.kind !== "psd" && S.kind !== "video")) return "";
     const own = [...S.items.values()].filter((it) => isDrawing(it) && it.data.note === n.id && !it.data.reply);
-    if (S.kind !== "video") return previewBox(n, own, "");
-    // (A frame with only a picture text, and a text-only note's frame, show too: keep.)
-    return noteFrames(n, !(n.data.shots || []).length).map((t) => previewBox(n, own.filter((it) => it.data.ctx?.t != null && sameFrame(it.data.ctx.t, t)), "", t, true)).join("");
+    // A picture: one per drawing sheet of the note (the main one, the ones its + block added).
+    if (S.kind !== "video"){
+      const cur = S.pinFocus === n.id ? curSheet() : undefined;
+      return noteSheets(n).map((pg) => previewBox(n, own.filter((it) => pgOf(it) === pg), pg === cur ? " an-curpg" : "", null, !!pg, pg)).join("");
+    }
+    // (A frame with only a picture text shows too: keep.) No fallback frame (0.178): a note whose drawings are all
+    // gone, or a text-only one, shows no clean frame — as a picture note without drawings shows nothing, and as each
+    // other frame's picture goes with its last drawing. Its place on the timeline still comes from noteFrames().
+    return noteFrames(n, false).map((t) => previewBox(n, own.filter((it) => it.data.ctx?.t != null && sameFrame(it.data.ctx.t, t)), "", t, true)).join("");
   }
   // A note's / reply's pictures (its frames with the drawings, attached pictures): one grid of equal
   // squares, each cut to fill (as the phone app shows them), as many to a row as fit at the size
@@ -4341,7 +4488,8 @@ export function createAnnotator(host){
     return ts.sort((a, b) => a - b).map((t) => previewBox(n, list.filter((it) => sameFrame(tOf(it), t)), " sm", t)).join("");
   }
   // keep: shown with no drawings too (a note's frame that has only a picture text).
-  function previewBox(n, list, cls, at, keep){
+  // pg: a note's own picture of a still picture, its drawing sheet (null: the main one; data-pg, a click shows it).
+  function previewBox(n, list, cls, at, keep, pg){
     if (!S.b2 || (S.kind !== "image" && S.kind !== "psd" && S.kind !== "video")) return "";
     const g = geom();
     if ((!list.length && !keep) || !g?.nw || !g?.nh) return "";
@@ -4352,11 +4500,14 @@ export function createAnnotator(host){
       if (at != null) pt = ` data-pt="${t}"`;
       const url = previewFrame(t);
       img = (url ? `<img src="${url}"${npAttr(url)} alt="">` : `<img data-ft="${Number(t).toFixed(3)}" alt="">`) + (at != null ? `<span class="an-fno">f${frameNo(t)}</span>` : "");
-    } else img = `<img src="${esc(stillPic())}" data-still alt="">`;
+    } else {
+      img = `<img src="${esc(stillPic())}" data-still alt="">`;
+      if (pg !== undefined) pt = ` data-pg="${esc(pg || "")}"`;
+    }
     // A note's own picture with a text of its own gets a mark (a reply's picture: list = its drawings, at = null).
     const tt = S.kind === "video" ? at ?? n.data.ctx?.t : null;
-    const ct = list.some((it) => it.data.reply) ? "" : RC.captionOf(n.data, tt != null ? { t: tt } : {}, sameFrame);
-    return `<div class="an-nprev${cls}${ct ? " an-hascap" : ""}"${pt} style="aspect-ratio:${g.nw} / ${g.nh}" title="${ct ? esc(ct) : TH(pt ? "prev.goFrame" : "prev.show")}">${img}<svg viewBox="0 0 ${g.nw} ${g.nh}" preserveAspectRatio="xMidYMid slice">${RC.svgMarkup(list, numOf)}</svg></div>`;
+    const ct = list.some((it) => it.data.reply) ? "" : RC.captionOf(n.data, tt != null ? { t: tt } : pg ? { pg } : {}, sameFrame);
+    return `<div class="an-nprev${cls}${ct ? " an-hascap" : ""}"${pt} style="aspect-ratio:${g.nw} / ${g.nh}" title="${ct ? esc(ct) : TH(pt && S.kind === "video" ? "prev.goFrame" : "prev.show")}">${img}<svg viewBox="0 0 ${g.nw} ${g.nh}" preserveAspectRatio="xMidYMid slice">${RC.svgMarkup(list, numOf)}</svg></div>`;
   }
   // A still picture's previews: one copy of the open picture, scaled down (short side STILL_SIDE, long side at most
   // STILL_MAX), shared by every card. Before, each card's <img> was the full file, so a large picture (6 MB, 8K) was
@@ -4724,23 +4875,26 @@ export function createAnnotator(host){
     el.querySelector(".an-ctx").textContent = [c, n ? T("compose.drawings", { count: n }) + (away ? T(S.kind === "model3d" ? "compose.awayViews" : "compose.awayFrames", { count: away }) : "") : ""].filter(Boolean).join("  ·  ");
     renderViews();
   }
-  // 3D view numbers: only while a note is being made, right above its field — the views the future note will
-  // hold (those of the drawings waiting for it, and the camera on screen, where the note itself goes; a camera
-  // that is no view yet shows as the next number, dimmed: the view the note will make). A chip restores its view.
-  // Added notes show their views on their cards (the previews), so the chips are not needed then.
+  // 3D view numbers, right above the composer's field: the views holding drawings not added to a note yet — always
+  // (0.179.2: before, only while a note was being made, so an earlier sketch's views were out of sight until the next
+  // stroke), the 3D counterpart of a video's loose-drawing marks on the timeline. While a note is being made also the
+  // camera on screen, where the note itself goes (a camera that is no view yet shows as the next number, dimmed: the
+  // view the note will make). A chip restores its view, turning drawing on as a timeline mark does (renderMarks).
+  // Added notes show their views on their cards (the previews), so they get no chips.
   function renderViews(){
     const el = S.ui?.querySelector(".an-views");
     if (!el) return;
-    const show = S.kind === "model3d" && !!S.b3 && viewMode().compose;
     let html = "";
-    if (show){
-      const vks = [];
+    if (S.kind === "model3d" && S.b3){
+      const compose = viewMode().compose, vks = [];
       for (const it of pendingDrawings()){ const k = it.data.ctx?.vk; if (k && S.views.has(k) && !vks.includes(k)) vks.push(k); }
-      const here = ctxNow(false)?.vk || null;
-      if (here && !vks.includes(here)) vks.push(here);
+      const cur = ctxNow(false)?.vk || null, here = compose ? cur : (vks.includes(S.curVk) ? S.curVk : null);
+      if (compose && here && !vks.includes(here)) vks.push(here);
       vks.sort((a, b) => viewNumber(a) - viewNumber(b));
-      html = vks.map((vk) => { const v = S.views.get(vk); return `<button type="button" class="an-vchip${vk === here ? " on" : ""}" data-vk="${vk}" title="${TH(v.v3d ? (v.hidden?.length ? "views.restoreAllHidden" : "views.restoreAll") : v.hidden?.length ? "views.restoreHidden" : "views.restore")}">${viewNumber(vk)}</button>`; }).join("")
-        + (here ? "" : `<span class="an-vchip new" title="${TH("views.new.title", { n: S.views.size + 1 })}">${S.views.size + 1}</span>`);
+      if (vks.length || compose){
+        html = `<span>${TH(compose ? "views.label" : "views.loose")}</span>` + vks.map((vk) => { const v = S.views.get(vk); return `<button type="button" class="an-vchip${vk === here ? " on" : ""}" data-vk="${vk}" title="${TH(v.v3d ? (v.hidden?.length ? "views.restoreAllHidden" : "views.restoreAll") : v.hidden?.length ? "views.restoreHidden" : "views.restore")}">${viewNumber(vk)}</button>`; }).join("")
+          + (!compose || here ? "" : `<span class="an-vchip new" title="${TH("views.new.title", { n: S.views.size + 1 })}">${S.views.size + 1}</span>`);
+      }
     }
     // The chips' markup is kept on the element (a new panel starts empty), rebuilt only on a change: a chip
     // under the pointer stays clickable.
@@ -4748,13 +4902,21 @@ export function createAnnotator(host){
     el.hidden = false;
     if (html === el.dataset.sig) return;
     el.dataset.sig = html;
-    el.innerHTML = `<span>${TH("views.label")}</span>` + html;
+    el.innerHTML = html;
     el.querySelectorAll("[data-vk]").forEach((b) => {
       b.onmousedown = (e) => e.preventDefault();  // the note's field keeps the focus (and the compose mode)
-      b.onclick = () => goView(b.dataset.vk);
+      b.onclick = () => { const vk = b.dataset.vk; if (!S.on) toggle(true); goView(vk); };
     });
   }
   function onListClick(e){
+    // A note in edit mode: × on a picture, the + block (before the picture's own click: enlarge / go to its frame).
+    const xb = e.target.closest?.("[data-xpic],[data-addf]");
+    if (xb){
+      const id = xb.closest(".an-note")?.dataset.id;
+      if (!id || id !== S.editId || !allowed("write")) return;
+      if (xb.dataset.xpic) removeNotePic(id, xb.dataset.xpic); else addFrameToNote(id);
+      return;
+    }
     const t = e.target.closest?.("[data-cmp],[data-go],[data-done],[data-prog],[data-del],[data-reply],[data-edit],[data-rdel],[data-rdraw],[data-shot],img[data-rshot],.an-rep,.an-cap,.an-note");
     if (!t){
       // A click on the empty list drops the picked note (as Esc does). Not when it ends a text selection
@@ -4776,9 +4938,23 @@ export function createAnnotator(host){
       paintVisibility(); renderSel(); renderPanel();
       return;
     }
+    if (t.dataset.go && t.dataset.go === S.editId){
+      // "Go to" on the card in edit mode: to its first frame / its view, the pick (and edit mode) kept.
+      const n = S.items.get(t.dataset.go), c = n?.data.ctx, t0 = n && S.kind === "video" ? noteFrames(n)[0] : null;
+      if (t0 != null){ const v = video(); if (v){ vidPause(v); vidSeek(v, landAt(t0)); } }
+      if (S.kind === "audio" && c?.t != null){ const a = audioEl(); if (a) a.currentTime = Math.max(0, Number(c.t) || 0); }
+      if (c?.vk) goView(c.vk, c.v3d, c.explode);
+      return;
+    }
     if (t.dataset.cmp){ const n = S.items.get(t.dataset.cmp); if (n?.data.compare) host.openCompareSession?.(n.data.compare, n); return; }
     if ((t.dataset.reply || t.dataset.edit || t.dataset.rdel || t.dataset.del) && !allowed("write")) return;
-    if (t.dataset.reply){ startReply(t.dataset.reply); return; }
+    if (t.dataset.reply){
+      // From a card in edit mode: the typing is saved first (its blur would rebuild the list under the new reply field).
+      const ae = document.activeElement;
+      if (ae?.matches?.("textarea.an-nedit[data-ned]")) ae.blur();
+      startReply(t.dataset.reply);
+      return;
+    }
     if (t.dataset.edit){ editNote(t.dataset.edit); return; }
     if (t.dataset.rdel){ deleteReply(t.closest(".an-note").dataset.id, t.dataset.rdel); return; }
     if (t.dataset.rshot){ showShot(t.dataset.rshot); return; }
@@ -4799,6 +4975,7 @@ export function createAnnotator(host){
       if (p.shot != null){ showShot(store.shotUrl(p.shot), { note: id, shot: p.shot }); return; }
       if (p.t != null){ const v = video(); if (v){ vidPause(v); vidSeek(v, landAt(p.t)); } }
       else if (p.vk && S.views.has(p.vk) && p.vk !== S.curVk) goView(p.vk);
+      else if (isPic()) showSheet(p.pg || null);
       return;
     }
     if (t.dataset.done || t.dataset.prog){
@@ -4837,6 +5014,16 @@ export function createAnnotator(host){
       if (S.pinFocus !== card.dataset.id) goNote(card.dataset.id); else flyToNote(card.dataset.id);
       return;
     }
+    const sp = e.target.closest?.(".an-nprev[data-pg]");
+    if (card && sp && isPic()){
+      // A drawing sheet of a picture's note: the note picked, that sheet on screen (a click on the sheet already shown
+      // lets go of the note, as a click on the card does — not in edit mode).
+      const id = card.dataset.id, pg = sp.dataset.pg || null;
+      if (S.pinFocus === id && curSheet() === pg && S.editId !== id){ goNote(id); return; }
+      if (S.pinFocus !== id) goNote(id);
+      showSheet(pg);
+      return;
+    }
     const pv = e.target.closest?.(".an-nprev[data-pt], .an-nprev[data-vk]");
     if (card && pv?.dataset.vk){
       // Another view the note was drawn from: the note picked, the camera on that view.
@@ -4844,13 +5031,29 @@ export function createAnnotator(host){
       goView(pv.dataset.vk);
       return;
     }
+    // 3D: the picture of the note's own view while the note is picked but the camera has moved off that view: back to the
+    // view, the note stays picked (goNote would toggle it off — the view came back without its drawings).
+    const own3 = S.kind === "model3d" && card && e.target.closest?.(".an-nprev:not([data-vk])") ? S.items.get(card.dataset.id)?.data.ctx : null;
+    if (own3?.vk && S.views.has(own3.vk) && S.pinFocus === card.dataset.id && S.curVk !== own3.vk){
+      goView(own3.vk, own3.v3d, own3.explode);
+      renderSel(); renderPanel(); paintVisibility();
+      return;
+    }
     if (card && pv){
       if (S.pinFocus !== card.dataset.id) goNote(card.dataset.id);
       const v = video(); if (v){ vidPause(v); vidSeek(v, landAt(Number(pv.dataset.pt))); }
       return;
     }
-    // The second click of a double-click (which edits the text) keeps the note picked.
-    if (card && !(e.detail > 1 && S.pinFocus === card.dataset.id)) goNote(card.dataset.id);
+    // A double-click on the text of the note already picked: its first click let go of it and rebuilt the list, so the
+    // dblclick event goes to a detached node — the second click edits instead (it lands on the rebuilt card).
+    if (card && e.detail === 2 && e.target.closest?.(".an-nt") && S.editId !== card.dataset.id && can("write")){
+      if (S.pinFocus !== card.dataset.id) goNote(card.dataset.id);
+      editNote(card.dataset.id);
+      return;
+    }
+    // The second click of a double-click (which edits the text) keeps the note picked; so does a click on the card in
+    // edit mode (dropping the pick would end it: the pencil, Enter or Esc do).
+    if (card && !(e.detail > 1 && S.pinFocus === card.dataset.id) && S.editId !== card.dataset.id) goNote(card.dataset.id);
   }
   function onListDblClick(e){
     if (!can("write")) return;  // read-only: a double-click only selects the word
@@ -4858,40 +5061,190 @@ export function createAnnotator(host){
     if (cp){ editCaption(cp); return; }
     const rt = e.target.closest?.(".an-rt");
     if (rt){ editReply(rt.closest(".an-note").dataset.id, rt.closest(".an-rep").dataset.rid, rt); return; }
-    const nt = e.target.closest?.(".an-nt");
-    if (nt) editNote(nt.closest(".an-note").dataset.id);
+    const nt = e.target.closest?.(".an-nt"), nid = nt?.closest(".an-note")?.dataset.id;
+    if (nid && S.editId !== nid) editNote(nid);   // (the second click may have opened it already: onListClick)
   }
-  // A note's text edited in place (double-click on it, or the card's pencil): Enter saves, Esc cancels. The card
-  // is looked up afresh — a click before it may have rebuilt the list, leaving the clicked node detached.
+  // A note card in edit mode (double-click on its text, or the card's pencil; the pencil again leaves it): its text is
+  // a field (Enter saves and leaves, Esc drops the unsaved typing and leaves, leaving the field saves and stays), each
+  // of its own pictures has a × (a frame / view / the picture: its drawings and its text go; an attached picture: off
+  // the note), and a + block adds the frame / view on screen (addFrameToNote). The mode lasts while the note is picked
+  // (picking another note or Esc on the list ends it, renderPanel) — so the clip can be moved and drawn on meanwhile.
+  // The card is rebuilt by renderPanel (S.editId), the live field carried over (paintNoteEdit).
+  const NED = { rendering: false };
   function editNote(id){
     const it = S.items.get(id);
-    if (!it || !can("write")) return;
+    if (!it || it.kind !== "note" || !can("write")) return;
+    if (S.editId === id){ endNoteEdit(true); return; }
+    if (S.editId) endNoteEdit(true);
     if (S.pinFocus !== id) goNote(id);
-    const nt = S.ui?.querySelector(`.an-note[data-id="${id}"] .an-nt`);
-    if (!nt) return;
+    S.editId = id;
+    renderPanel();
+    const ta = S.ui?.querySelector(`.an-note[data-id="${id}"] textarea.an-nedit`);
+    if (ta){ ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }
+  }
+  // edited_at: the note's content stamp — merging a review file compares it, not the row's updated_at (which replies
+  // and resolving also move; see Library._content_at). True when it committed (the panel is repainted then).
+  function saveNoteText(id, value){
+    const it = S.items.get(id);
+    const v = String(value ?? "").trim();
+    if (!it || it.kind !== "note" || v === (it.data.text || "")) return false;
+    return commit([id], () => { const d = S.items.get(id).data; d.text = v; d.edited_at = Date.now(); });
+  }
+  function endNoteEdit(save){
+    const id = S.editId;
+    if (!id) return;
+    const ta = S.ui?.querySelector(`textarea.an-nedit[data-ned="${id}"]`);
+    S.editId = null;
+    if (ta) ta.dataset.ended = "1";
+    if (!(save && ta && saveNoteText(id, ta.value))) renderPanel();
+  }
+  function noteEditor(n){
     const ta = document.createElement("textarea");
-    ta.className = "an-input an-nedit";
-    ta.value = it.data.text || "";
-    nt.replaceWith(ta);
-    ta.style.height = Math.min(220, ta.scrollHeight + 4) + "px";
-    ta.focus();
-    let ended = false;
-    const end = (ok) => {
-      if (ended || !ta.isConnected) return;
-      ended = true;
-      const v = ta.value.trim();
-      ta.remove();
-      // edited_at: the note's content stamp — merging a review file compares it, not the row's
-      // updated_at (which replies and resolving also move; see Library._content_at).
-      if (ok && v !== (it.data.text || "")) commit([id], () => { const d = S.items.get(id).data; d.text = v; d.edited_at = Date.now(); });
-      else renderPanel();
-    };
+    ta.className = "an-nedit";   // (not .an-input: that is the composer's field, looked up by that class)
+    ta.dataset.ned = n.id;
+    ta.value = n.data.text || "";
+    const fit = () => { ta.style.height = "auto"; ta.style.height = Math.min(220, ta.scrollHeight + 4) + "px"; };
+    ta.addEventListener("input", fit);
+    ta.addEventListener("click", (e) => e.stopPropagation());   // (the card's click would drop the pick)
+    ta.addEventListener("dblclick", (e) => e.stopPropagation());
     ta.addEventListener("keydown", (ev) => {
       ev.stopPropagation();
-      if (hotkey(ev, "Enter")){ ev.preventDefault(); end(true); }
-      else if (hotkey(ev, "Escape")){ ev.preventDefault(); end(false); }
+      if (hotkey(ev, "Enter")){ ev.preventDefault(); if (S.editId === n.id) endNoteEdit(true); }
+      else if (hotkey(ev, "Escape")){ ev.preventDefault(); if (S.editId === n.id) endNoteEdit(false); }
     });
-    ta.addEventListener("blur", () => end(true));
+    ta.addEventListener("blur", () => {
+      if (NED.rendering || ta.dataset.ended || S.editId !== n.id) return;
+      saveNoteText(n.id, ta.value);
+    });
+    ta._fit = fit;
+    return ta;
+  }
+  // After the list is built: the editing card's text field (the live one carried over, or a new one), a × on each of
+  // its own pictures, the + block.
+  function paintNoteEdit(list, keep, focus, sel){
+    const slot = S.editId ? list.querySelector(".an-ned-slot") : null;
+    if (!slot){
+      // The card is not listed (the status filter hides it now): the typing is saved, edit mode ends.
+      if (keep && !keep.dataset.ended){ const id = keep.dataset.ned, v = keep.value; keep.dataset.ended = "1"; queueMicrotask(() => saveNoteText(id, v)); }
+      S.editId = null;
+      return;
+    }
+    const card = slot.closest(".an-note"), n = S.items.get(S.editId);
+    if (!card || !n) return;
+    const ta = keep || noteEditor(n);
+    slot.replaceWith(ta);
+    ta._fit?.();
+    if (focus){ ta.focus({ preventScroll: true }); if (sel) try { ta.setSelectionRange(sel[0], sel[1]); } catch {} }
+    let grid = card.querySelector(":scope > .an-pics");
+    const xb = (key) => `<button type="button" class="an-xpic" data-xpic="${esc(key)}" title="${TH(key.startsWith("shot:") ? "note.xshot.title" : "note.xpic.title")}">${ICON.close}</button>`;
+    for (const box of grid ? grid.children : []){
+      let key = null;
+      if (box.dataset.shot) key = "shot:" + box.dataset.shot;
+      else if (box.classList.contains("an-nprev") && !box.dataset.bv){
+        if (box.dataset.pg != null) key = box.dataset.pg ? "pg:" + box.dataset.pg : "pic";
+        else if (box.dataset.pt != null) key = "t:" + box.dataset.pt;
+        else if (S.kind === "model3d"){ const vk = box.dataset.vk || n.data.ctx?.vk; if (vk) key = "vk:" + vk; }
+        else if (S.kind !== "video") key = "pic";
+      }
+      if (key) box.insertAdjacentHTML("beforeend", xb(key));
+    }
+    if (!addFrameKind()) return;
+    if (!grid){
+      grid = document.createElement("div");
+      grid.className = "an-pics";
+      ta.after(grid);
+    }
+    grid.insertAdjacentHTML("beforeend", `<button type="button" class="an-addf" data-addf="${esc(n.id)}" title="${TH(S.kind === "model3d" ? "note.addView.title" : S.kind === "video" ? "note.addFrame.title" : "note.addPic.title")}">${ICON.plus}</button>`);
+  }
+  // Where the + block is offered: a picture / PSD / video / 3D model on screen (a board's notes are places on the board,
+  // audio has no picture).
+  const addFrameKind = () => !isBoard() && ((S.b2 && (S.kind === "image" || S.kind === "psd" || S.kind === "video")) || (S.b3 && S.kind === "model3d"));
+  // A × on a picture of a note in edit mode: an attached picture leaves the note (its text with it); a frame / view /
+  // the picture itself loses the note's own drawings there (not replies') and its text — the picture goes with them.
+  function removeNotePic(id, key){
+    const n = S.items.get(id);
+    if (!n || n.kind !== "note" || !allowed("write")) return;
+    const pic = key === "pic" ? {} : picOfKey(key);
+    const dropCap = (d) => {
+      if (!RC.captionOf(d, pic, sameFrame)) return false;
+      const caps = RC.withCaption(d, pic, "", sameFrame);
+      if (caps) d.captions = caps; else delete d.captions;
+      return true;
+    };
+    if (pic.shot != null){
+      commit([id], () => { const d = S.items.get(id).data; d.shots = (d.shots || []).filter((x) => x !== pic.shot); dropCap(d); d.edited_at = Date.now(); });
+      return;
+    }
+    if (key !== "pic" && pic.t == null && !pic.vk && !pic.pg) return;
+    const vk0 = n.data.ctx?.vk || null;
+    // (a picture: "pic" is its main sheet, "pg:<key>" another sheet)
+    const ids = [...S.items.values()].filter((it) => isDrawing(it) && it.data.note === id && !it.data.reply
+      && (pic.t != null ? it.data.ctx?.t != null && sameFrame(it.data.ctx.t, pic.t) : pic.vk ? (it.data.ctx?.vk || vk0) === pic.vk
+        : isPic() ? pgOf(it) === (pic.pg || null) : true)).map((it) => it.id);
+    const gone = pic.pg || null, wasCur = isPic() && curSheet() === gone;
+    if (gone && gone === S.pgNew) S.pgNew = null;   // (the empty sheet just opened: it only leaves the card)
+    if (ids.length || RC.captionOf(n.data, pic, sameFrame)){
+      commit([id, ...ids], () => {
+        for (const x of ids) S.items.delete(x);
+        const d = S.items.get(id).data;
+        if (dropCap(d)) d.edited_at = Date.now();   // (the drawings are rows of their own; the text is the note's content)
+      });
+    }
+    for (const x of ids) S.sel.delete(x);
+    // The sheet on screen went: the note's first sheet left shows instead.
+    if (wasCur && S.items.get(id)?.kind === "note"){ S.curPg = noteSheets(S.items.get(id))[0] ?? null; paintVisibility(); renderPanel(); }
+    renderSel(); renderProps();
+    schedulePrune();
+  }
+  // The + block of a note in edit mode: the loose drawings on the frame / view on screen go into the note (vector, as a
+  // new note takes them); with none drawn there, the frame / view as shown is attached as a picture.
+  async function addFrameToNote(id){
+    const n = S.items.get(id);
+    if (!n || n.kind !== "note" || !allowed("write") || !addFrameKind()) return;
+    const here = pendingDrawings().filter(ctxShown);
+    if (here.length){
+      // 3D: the drawings go on the view on screen (a new one is made when the camera is on none), as in addNote.
+      const ctx = S.kind === "model3d" ? ctxNow(true, true) : null;
+      commit([id, ...here.map((it) => it.id)], () => {
+        for (const it of here){
+          it.data.note = id;
+          if (!ctx?.vk) continue;
+          const pv = it.data.ctx?.vk ? S.views.get(it.data.ctx.vk) : null;
+          if (!it.data.ctx?.vk || (pv && camMatch(pv.cam, ctx.cam) && sameHidden(pv.hidden, ctx.hidden ?? null) && explodeSame(pv, ctx.explode) && RC.animMatch(pv.anim, ctx.anim ?? null))){
+            it.data.ctx = { ...(it.data.ctx || {}), vk: ctx.vk };
+            if (ctx.explode != null) it.data.ctx.explode = ctx.explode;
+          }
+        }
+      });
+      for (const it of here) S.adopt.delete(it.id);
+      if (!isPic()) return;
+    }
+    // A picture: the + opens an empty drawing sheet of the note (what is drawn now goes into it, sheetAttach) — the
+    // current drawing leaves the screen and stays on its own picture in the card.
+    if (isPic()){
+      S.curPg = S.pgNew = uid();
+      S.sel = new Set();
+      renderSel(); renderProps(); paintVisibility(); renderPanel();
+      return;
+    }
+    // Nothing drawn here and the note already has this frame / view / picture: a capture would only be a flat copy of
+    // its own drawings.
+    const own = [...S.items.values()].filter((it) => isDrawing(it) && it.data.note === id && !it.data.reply);
+    const f = frameNow();
+    const have = S.kind === "video" ? !!f && noteFrames(n, false).some((t) => sameFrame(t, f.t))
+      : S.kind === "model3d" ? !!S.curVk && own.some((it) => (it.data.ctx?.vk || n.data.ctx?.vk) === S.curVk)
+      : own.length > 0;
+    if (have){ toast(TH("note.addFrame.have")); return; }
+    if (!surfaceEl()){ toast(TH("shot.nothing")); return; }
+    const aid = S.asset?.id;
+    try {
+      const res = await composeView();
+      if (!res) return;
+      const r = await uploadCanvas(res.cv);
+      if (S.asset?.id !== aid || S.items.get(id)?.kind !== "note"){ toast(TH("note.addFrame.gone")); return; }
+      commit([id], () => { const d = S.items.get(id).data; d.shots = [...(d.shots || []), r.id]; d.edited_at = Date.now(); });
+      toast(TH("shot.added"));
+    } catch (e){ console.warn(e); toast(TH("shot.failed")); }
   }
   // A picture's text in a note card, edited in place (Enter saves, Esc cancels, an empty text removes it).
   function editCaption(row){
@@ -4929,6 +5282,8 @@ export function createAnnotator(host){
     if (t0 != null){ const v = video(); if (v){ vidPause(v); vidSeek(v, landAt(t0)); } }
     if (S.kind === "audio" && c?.t != null){ const a = audioEl(); if (a) a.currentTime = Math.max(0, Number(c.t) || 0); }
     if (c?.vk) goView(c.vk, c.v3d, c.explode);
+    // A picture: the note's first drawing sheet (the main one when it has drawings there).
+    if (isPic()) S.curPg = S.pinFocus ? noteSheets(n)[0] ?? null : null;
     S.sel = new Set();
     renderSel(); renderProps(); renderPanel(); paintVisibility();
     if (S.kind === "audio") renderAudioMarks();
@@ -5100,12 +5455,14 @@ export function createAnnotator(host){
   function picOfKey(k){
     if (k.startsWith("shot:")) return { shot: k.slice(5) };
     if (k.startsWith("vk:")) return { vk: k.slice(3) };
+    if (k.startsWith("pg:") && k.length > 3) return { pg: k.slice(3) };
     if (k.startsWith("t:") && Number.isFinite(Number(k.slice(2)))) return { t: Number(k.slice(2)) };
     return {};
   }
   function picLabel(n, pic){
     if (pic.shot != null){ const sh = n.data.shots || [], k = sh.indexOf(pic.shot); return k >= 0 && sh.length > 1 ? T("pic.attachedN", { n: k + 1 }) : T("pic.attached"); }
     if (pic.vk) return T("ctx.view", { n: viewNumber(pic.vk) || "?" });
+    if (pic.pg) return T("pic.sheet", { n: noteSheets(n).indexOf(pic.pg) + 1 || "?" });
     if (pic.t != null) return fmtTime(pic.t, S.fps);
     return T(S.kind === "video" ? "pic.frame" : S.kind === "model3d" ? "pic.view" : "pic.picture");
   }
@@ -5115,7 +5472,8 @@ export function createAnnotator(host){
     const caps = n.data.captions;
     if (!caps || typeof caps !== "object") return "";
     const shots = n.data.shots || [];
-    const rank = (p) => p.shot != null ? [3, shots.indexOf(p.shot)] : p.vk ? [2, viewNumber(p.vk) || 1e9] : p.t != null ? [1, p.t] : [0, 0];
+    const sheets = isPic() ? noteSheets(n) : [];
+    const rank = (p) => p.shot != null ? [3, shots.indexOf(p.shot)] : p.vk ? [2, viewNumber(p.vk) || 1e9] : p.t != null ? [1, p.t] : p.pg ? [0, sheets.indexOf(p.pg) + 1 || 1e9] : [0, 0];
     const list = Object.entries(caps).filter(([, v]) => typeof v === "string" && v.trim()).map(([k, v]) => ({ k, v, p: picOfKey(k) }))
       .sort((a, b) => { const x = rank(a.p), y = rank(b.p); return x[0] - y[0] || x[1] - y[1]; });
     if (!list.length) return "";
@@ -5125,7 +5483,10 @@ export function createAnnotator(host){
   // is on (a frame it drew on, a frame with a text; a text-only note: the frame it was written on); a
   // 3D view of it.
   function platePic(n){
-    if (S.kind === "image" || S.kind === "psd") return { pic: {}, label: T("pic.picture") };
+    if (S.kind === "image" || S.kind === "psd"){
+      const pg = S.pinFocus === n.id ? curSheet() : null;
+      return pg ? { pic: { pg }, label: picLabel(n, { pg }) } : { pic: {}, label: T("pic.picture") };
+    }
     const own = [...S.items.values()].filter((it) => isDrawing(it) && it.data.note === n.id && !it.data.reply);
     const keys = Object.keys(n.data.captions || {}).map(picOfKey);
     if (S.kind === "video"){
@@ -5196,7 +5557,7 @@ export function createAnnotator(host){
 
   async function addNote(){
     if (!allowed("write")) return;
-    const inp = S.ui?.querySelector(".an-input"), cin = S.ui?.querySelector(".an-cin");
+    const inp = S.ui?.querySelector(".an-compose .an-input"), cin = S.ui?.querySelector(".an-cin");
     // (audio has no picture text: its field is hidden, a text left in it from another file is not taken)
     const text = (inp?.value || "").trim(), capText = S.kind === "audio" ? "" : (cin?.value || "").trim();
     // Something of this note must be here: words, a screenshot, or a drawing on screen / just made. Old sketches on
@@ -5846,7 +6207,8 @@ export function createAnnotator(host){
     let cover = null, coverSize = null;
     try {
       const pick = (f) => forPage ? () => false : f;
-      let cv = S.b2 && !S.b2.isVid ? composeNative(pick((it) => !replyGone(it))) : null;
+      // (a picture's cover: its main sheet — the drawings on other sheets are on their notes' pictures)
+      let cv = S.b2 && !S.b2.isVid ? composeNative(pick((it) => !replyGone(it) && !pgOf(it))) : null;
       cover = toJpeg(cv);
       if (cv) coverSize = [cv.width, cv.height];
       for (const [i, n] of notes.entries()){
@@ -5864,8 +6226,17 @@ export function createAnnotator(host){
         const pics = [];  // {cv, caption, title, text, ctx, pic}
         const picOf = (cv, title, p, ctx, file) => { const text = RC.captionOf(d, p, sameFrame); return { cv, caption: [title, text].filter(Boolean).join(" — "), title, text, file: RC.picFileName(file || title), ctx, pic: p }; };
         if (S.b2 && !S.b2.isVid){
-          // One note on a picture: its frame would just repeat the cover.
-          if (!forPage && (everyNote || notes.length > 1) && [...S.items.values()].some(own)){ const cv0 = composeNative(own, 1600); if (cv0) pics.push(picOf(cv0, a.name, ownPic, null, T("report.notePic", { name: a.name, n: i + 1 }))); }
+          // One picture per drawing sheet (0.179). The main one: one note on a picture — its frame would just repeat
+          // the cover. Another sheet always; the page (forPage) draws it over its cover by ctx {pg} (no copy here).
+          for (const pg of noteSheets(n)){
+            const on = (it) => own(it) && pgOf(it) === pg, has = mine.some((it) => pgOf(it) === pg);
+            const title = pg ? `${a.name} · ${picLabel(n, { pg })}` : a.name, file = T("report.notePic", { name: a.name, n: i + 1 }) + (pg ? ` · ${picLabel(n, { pg })}` : "");
+            if (!pg){ if (!forPage && (everyNote || notes.length > 1) && has){ const cv0 = composeNative(on, 1600); if (cv0) pics.push(picOf(cv0, title, {}, null, file)); } continue; }
+            if (!has && !RC.captionOf(d, { pg })) continue;   // (the empty sheet the + just opened)
+            if (forPage){ pics.push(picOf(null, title, { pg }, { pg }, file)); continue; }
+            const cv1 = composeNative(on, 1600);
+            if (cv1) pics.push(picOf(cv1, title, { pg }, { pg }, file));
+          }
         } else if (v && c?.t != null){
           const fb = !(d.shots || []).length;
           for (const t of RC.noteTimes(d, mine.filter((it) => !it.data.reply).map((it) => it.data.ctx?.t), sameFrame, fb)){
@@ -5879,7 +6250,7 @@ export function createAnnotator(host){
           mine.forEach((it) => { if (!it.data.reply) addVk(it.data.ctx?.vk || c.vk); });
           Object.keys(d.captions || {}).forEach((k) => { const p = picOfKey(k); if (p.vk && RC.captionOf(d, p)) addVk(p.vk); });
           if (!vks.length && !(d.shots || []).length) addVk(c.vk);
-          vks.sort((x, y) => viewNumber(x) - viewNumber(y));
+          viewsByDrawn(vks, mine.filter((it) => !it.data.reply), c.vk);   // (the card's order)
           for (const vk of vks){
             const view = S.views.get(vk);
             const look = vk === c.vk ? c.v3d || view.v3d : view.v3d || keep.v3d, ex = explodeOf(vk, vk === c.vk ? [n] : mine) ?? view.explode;
@@ -5894,8 +6265,10 @@ export function createAnnotator(host){
         }
         let own1 = null;
         pics.forEach((p, k) => {
-          if (k){ more.push({ frame: toJpeg(p.cv), size: [p.cv.width, p.cv.height], caption: p.caption, title: p.title, text: p.text, file: p.file, ctx: p.ctx }); return; }
-          frame = toJpeg(p.cv); size = [p.cv.width, p.cv.height]; cap = p.caption; frameCtx = p.ctx; ownPic = p.pic; own1 = p;
+          // (cv null: a picture's sheet for the page, which draws it over its cover)
+          const sz = p.cv ? [p.cv.width, p.cv.height] : coverSize;
+          if (k){ more.push({ frame: toJpeg(p.cv), size: sz, caption: p.caption, title: p.title, text: p.text, file: p.file, ctx: p.ctx }); return; }
+          frame = toJpeg(p.cv); size = sz; cap = p.caption; frameCtx = p.ctx; ownPic = p.pic; own1 = p;
         });
         // Picture texts (FORMAT.md captions): under each picture, after which picture it is; a note with no
         // picture of its own (one note on an image: the cover is it) shows its picture's text under its words.
@@ -6457,8 +6830,8 @@ export function createAnnotator(host){
     S.anchors = {};
     S.items.clear(); S.saved.clear(); S.createdAt.clear(); S.seenAt.clear(); S.sel.clear(); S.crop = null;
     S.undo = []; S.redo = []; S.pending = [];
-    S.views.clear(); S.curVk = null;
-    S.pinFocus = null; S.cleanPic = false; S.hiddenReplies.clear(); S.adopt.clear();
+    S.views.clear(); S.curVk = null; S.curPg = S.pgNew = null;
+    S.pinFocus = null; S.editId = null; S.cleanPic = false; S.hiddenReplies.clear(); S.adopt.clear();
     S.openedAt = S.composeSince = Date.now();
     resetPF();
     S.status = ""; S.statusHist = []; S.versions = []; S.prevOpen = null;
@@ -6883,7 +7256,10 @@ function injectStyles(){
 .an-rt { white-space: pre-wrap; word-break: break-word; line-height: 1.4; user-select: text; }
 .an-redit { margin-top: 6px; min-height: 30px; }
 .an-compose { border-top: 1px solid var(--an-border, var(--border)); padding: 8px 10px 10px; display: flex; flex-direction: column; gap: 6px; }
-.an-panel.an-read .an-compose { display: none; }
+/* Drawing off: no composer, but a 3D model's views with drawings not added stay listed (renderViews). */
+.an-panel.an-read .an-compose:not(:has(> .an-views:not([hidden]))) { display: none; }
+.an-panel.an-read .an-compose > :not(.an-views) { display: none; }
+.an-panel.an-read .an-views { padding: 0; }
 .an-lock { padding: 10px 12px; border-bottom: 1px solid var(--an-border, var(--border)); background: var(--an-surface2, rgba(127,127,127,.12)); line-height: 1.4; }
 .an-lock[hidden] { display: none; }
 .an-lock p { margin: 0; }
@@ -6896,9 +7272,21 @@ function injectStyles(){
 .an-pshot { position: relative; }
 .an-pshot img { width: 46px; height: 46px; object-fit: cover; border-radius: 5px; border: 1px solid var(--an-border, var(--border)); display: block; cursor: zoom-in; }
 .an-pshot button { position: absolute; right: -5px; top: -5px; width: 16px; height: 16px; border-radius: 50%; background: #000; color: #fff; font-size: 11px; line-height: 1; border: 1px solid var(--an-border-strong, var(--border-strong)); }
-.an-input { width: 100%; box-sizing: border-box; resize: none; font: 12px/1.45 var(--an-font, var(--font, system-ui)); color: var(--an-fg, var(--fg)); background: var(--an-surface-2, var(--surface-2)); border: 1px solid var(--an-border, var(--border)); border-radius: 8px; padding: 7px 9px; outline: none; min-height: 40px; }
-.an-input:focus { border-color: var(--an-border-strong, var(--border-strong)); }
+.an-input, .an-nedit[data-ned] { width: 100%; box-sizing: border-box; resize: none; font: 12px/1.45 var(--an-font, var(--font, system-ui)); color: var(--an-fg, var(--fg)); background: var(--an-surface-2, var(--surface-2)); border: 1px solid var(--an-border, var(--border)); border-radius: 8px; padding: 7px 9px; outline: none; min-height: 40px; }
+.an-input:focus, .an-nedit[data-ned]:focus { border-color: var(--an-border-strong, var(--border-strong)); }
 .an-nedit { margin: 2px 0; }
+.an-note.editing { border-color: var(--an-accent, var(--accent)); border-style: dashed; cursor: default; }
+.an-pics > .an-shotw:has(.an-xpic), .an-pics > .an-nprev:has(.an-xpic) { cursor: pointer; }
+/* Just the cross, no badge under it: a dark shadow keeps it readable on a light picture; the box stays 22px to tap. */
+.an-xpic { position: absolute; right: 2px; top: 2px; z-index: 3; width: 22px; height: 22px; padding: 0; display: grid; place-items: center; background: none; color: #fff; border: 0; cursor: pointer; }
+.an-xpic svg { position: static; width: 15px; height: 15px; stroke-width: 2.6; filter: drop-shadow(0 0 1px rgb(0 0 0 / .9)) drop-shadow(0 0 2px rgb(0 0 0 / .7)); }
+.an-xpic:hover, .an-xpic:focus-visible { color: #ff4b3e; outline: none; }
+.an-pics > .an-nprev.an-curpg { outline: 2px solid var(--an-accent, var(--accent)); outline-offset: -2px; }
+.an-addf { display: grid; place-items: center; width: 100%; aspect-ratio: 1 / 1; padding: 0; border-radius: 5px; border: 1.5px dashed rgb(255 255 255 / .38); background: transparent; color: var(--an-muted, var(--muted)); cursor: pointer; }
+.an-addf svg { width: 22px; height: 22px; }
+.an-addf:hover, .an-addf:focus-visible { border-color: var(--an-accent, var(--accent)); color: var(--an-accent, var(--accent)); }
+/* (a mouse: the + block while the pointer is over the card; touch has no hover: always) */
+@media (hover: hover) and (pointer: fine) { .an-note.editing:not(:hover) .an-addf { visibility: hidden; } }
 .an-crow { display: flex; align-items: center; gap: 4px; }
 .an-ctx { flex: 1; min-width: 0; color: var(--an-subtle, var(--subtle)); font-size: 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .an-add { height: 28px; padding: 0 14px; }

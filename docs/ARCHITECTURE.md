@@ -1037,11 +1037,31 @@ Export past the frame (0.113): `composeNative` (2D) widens the picture to `expor
 for the HTML page (`forPage`) draw no drawings, so their pictures stay the bare frame the page maps rows onto.
 A note may hold drawings on several frames / views (each row keeps its own ctx): `pendingDrawings`
 = loose drawings shown now + every loose one created since `S.openedAt` (any frame / view);
+**Note edit mode (0.178):** `S.editId` is the card in edit mode (`editNote` toggles it; it ends when the note is no
+longer picked, not writable or gone — checked in `renderPanel`). `renderPanel` rebuilds the list by `innerHTML`, so
+`paintNoteEdit` puts the text field back afterwards: the live `textarea.an-nedit[data-ned]` only while it has the focus
+(caret kept; `NED.rendering` makes its blur during the rebuild a no-op), else a new one from the note's text. It then
+adds `.an-xpic` (× → `removeNotePic(id, picKey)`: `t:` / `vk:` / `pic` delete the note's own non-reply drawings there
+plus that caption, `shot:` drops the shot) and the `.an-addf` block (`addFrameToNote`: loose drawings shown now are
+attached, 3D ones moved onto the view on screen as `addNote` does; none → `composeView` uploaded into `shots`). A list
+`mousedown` keeps the field focused for buttons on the editing card (else its blur-save rebuilds the list between press
+and click). Drawing does not drop the pick of the card in edit mode (`beginMark`, reference images). `applyBusy` waits
+on the field only while focused.
+**Drawing sheets on a still picture (0.179, FORMAT `ctx.pg`):** `S.curPg` is the sheet on screen, honoured only while a
+note is picked (`curSheet()`; no pick = main sheet, `null`). `frameNow()` is `{pg: curSheet()}` for image / PSD, so
+`ctxShown` / `RC.ctxVisible` hide the other sheets. `noteSheets(n)` lists a note's sheets (main first when it has
+drawings there, then by first drawing, caption-only ones, and `S.pgNew` — the empty sheet the edit-mode + just opened,
+shown while on screen). `goNote` puts the note's first sheet on; a `.an-nprev[data-pg]` click / its caption row calls
+`showSheet`. `ctxNow` gives `{pg}` only in edit mode, and `sheetAttach` (newItem, paste, duplicate) puts drawings made
+in a picture's edit mode straight into that note — a loose drawing on a sheet would vanish with the pick. Outside edit
+mode, `leaveSheet()` (paste, duplicate, reference images, Shift-lines; `beginMark` unpicks anyway) drops the pick first,
+so new drawings land on the main sheet. Export: the cover is the main sheet; each other sheet is a note picture
+(`more`, ctx `{pg}`; for the HTML page with no copy — `frameOf` draws it over `R.cover`). compare.js shows main sheets.
 **No "note's own frame" (0.47+):** a video note stands on the frames its own drawings are on plus
 those with a picture text of it — `RC.noteTimes(data, times, same, fallback)` (shared by annotate.js
 `noteFrames`, the phone's `noteTimes`, report.js); the frame it was written on (`ctx.t`, still stored
 and still the merge / hold anchor) counts only for a note with neither (`fallback`: markers,
-selecting it; reports and card previews drop it when the note has attached pictures). Timeline marks
+selecting it; reports drop it when the note has attached pictures; Sight's card previews never show it, 0.178). Timeline marks
 (annotate `marks()`, phone `markerList`), the card's time, a click on the card, and the reports all
 follow it. `notePreview` makes one box per frame in time order (`data-pt`: a click goes there; `.an-fno`
 the frame number); `gatherReport` gives the note's first picture as `frame` + `frameCtx` and the rest

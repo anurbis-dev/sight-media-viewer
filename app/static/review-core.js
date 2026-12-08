@@ -1442,7 +1442,10 @@ var SightReviewCore = (function(){
   // Whether a drawing with context `c` (data.ctx) shows on a frame `at`: {t, fps} = the video frame
   // at t seconds, {vk} = the 3D view vk (null vk: no saved view), null = a picture / no frame
   // context (always shown). Video: from t for max(hold, one frame), hold -1 = the whole clip.
+  // {pg} (0.179+) = a drawing sheet of a picture (null pg: the picture's main sheet, the drawings with no
+  // ctx / no pg): a drawing shows only on its own sheet.
   function ctxVisible(c, at){
+    if (at && Object.prototype.hasOwnProperty.call(at, "pg")) return ((c && c.pg) || null) === (at.pg || null);
     if (!c || !at) return true;
     if (at.t != null){
       if (c.t == null || c.hold === -1) return true;
@@ -1475,12 +1478,13 @@ var SightReviewCore = (function(){
   // ---- picture texts (FORMAT.md "note", `captions`) -------------------------------------------
   // A note's text is the topic; each of its pictures may carry a text of its own, kept in the note's
   // data.captions = {key: text}. A picture is {} (the image / PSD itself), {t} (a video frame),
-  // {vk} (a 3D view) or {shot: id} (an attached picture). Keys: "pic", "t:<seconds, 3 dp>",
-  // "vk:<view key>", "shot:<id>". A frame matches by `same(a, b)` (the client's own frame rule;
+  // {vk} (a 3D view), {pg} (a drawing sheet of a picture, 0.179+) or {shot: id} (an attached picture).
+  // Keys: "pic", "t:<seconds, 3 dp>", "vk:<view key>", "pg:<sheet key>", "shot:<id>". A frame matches by `same(a, b)` (the client's own frame rule;
   // default: within half a millisecond), so a frame time written by another client still finds it.
   function picKey(p){
     if (!p) return "pic";
     if (p.shot != null) return "shot:" + String(p.shot);
+    if (p.pg) return "pg:" + p.pg;
     if (p.vk) return "vk:" + p.vk;
     if (p.t != null && Number.isFinite(Number(p.t))) return "t:" + Number(p.t).toFixed(3);
     return "pic";
@@ -1490,7 +1494,7 @@ var SightReviewCore = (function(){
   function capKeys(caps, p, same){
     var k = picKey(p), out = [];
     if (!isObj(caps)) return out;
-    var isT = p && p.shot == null && !p.vk && p.t != null && Number.isFinite(Number(p.t));
+    var isT = p && p.shot == null && !p.vk && !p.pg && p.t != null && Number.isFinite(Number(p.t));
     Object.keys(caps).forEach(function(x){
       if (x === k) out.push(x);
       else if (isT && x.indexOf("t:") === 0 && Number.isFinite(Number(x.slice(2))) && (same || sameT)(Number(x.slice(2)), Number(p.t))) out.push(x);

@@ -1060,17 +1060,23 @@ body.zoomed { overflow: hidden; }
     var bar = typeof key === "string" ? key.indexOf("|") : -1;
     if (bar > 0){
       var mn = noteById[key.slice(0, bar)], m = mn && mn.more && mn.more[Number(key.slice(bar + 1))], mc = m && m.ctx;
+      // A picture's other drawing sheet (ctx {pg}, Sight 0.179+): the cover with that sheet's drawings of the note.
+      if (M.kind === "image" && m && mc && mc.pg) return R.cover ? { key: key, src: R.cover, size: R.coverSize, at: { pg: mc.pg }, ctx: { pg: mc.pg }, note: key.slice(0, bar), title: m.title || "" } : null;
       if (!m || !m.frame || !mc) return null;
       if (M.kind === "video" && mc.t != null) return { key: key, src: m.frame, size: m.size, at: { t: mc.t, fps: M.fps || 25 }, ctx: mc, title: m.title || "" };
       if (M.kind === "model3d" && mc.vk) return { key: key, src: m.frame, size: m.size, at: { vk: mc.vk }, ctx: mc, title: m.title || "" };
       return null;
     }
-    if (key === "cover") return M.kind === "image" && R.cover ? { key: key, src: R.cover, size: R.coverSize, at: null, ctx: null } : null;
+    // (the cover shows the picture's main sheet: drawings with no ctx.pg)
+    if (key === "cover") return M.kind === "image" && R.cover ? { key: key, src: R.cover, size: R.coverSize, at: { pg: null }, ctx: null } : null;
     // A note's picture: its first frame / view (report frameCtx, 0.47+: one it has drawings or a text
     // on), else (an older report) the one it was written on.
     var n = noteById[key], c = (n && n.frameCtx) || (rows[key] && rows[key].data && rows[key].data.ctx) || null;
     if (!n) return null;
-    if (M.kind === "image") return R.cover ? { key: key, src: R.cover, size: R.coverSize, at: null, ctx: null, note: key } : null;
+    if (M.kind === "image"){
+      var pg = (c && c.pg) || null;   // (its first drawing sheet; null = the main one)
+      return R.cover ? { key: key, src: R.cover, size: R.coverSize, at: { pg: pg }, ctx: pg ? { pg: pg } : null, note: key, title: pg ? n.frameTitle || "" : "" } : null;
+    }
     if (!n.frame || !c) return null;
     if (M.kind === "video" && c.t != null) return { key: key, src: n.frame, size: n.size, at: { t: c.t, fps: M.fps || 25 }, ctx: c, title: n.frameTitle || "" };
     if (M.kind === "model3d" && c.vk) return { key: key, src: n.frame, size: n.size, at: { vk: c.vk }, ctx: c, title: n.frameTitle || "" };
@@ -1085,7 +1091,7 @@ body.zoomed { overflow: hidden; }
   // a reply's own drawing is always shown on its thumbnail).
   function drawingsOf(f){
     return exported.concat(E.rows).filter(function(r){
-      return f.reply ? r.data.reply === f.reply && (!f.at || RC.ctxVisible(r.data.ctx, f.at)) : f.note ? r.data.note === f.note : RC.ctxVisible(r.data.ctx, f.at);
+      return f.reply ? r.data.reply === f.reply && (!f.at || RC.ctxVisible(r.data.ctx, f.at)) : f.note ? r.data.note === f.note && (!f.at || RC.ctxVisible(r.data.ctx, f.at)) : RC.ctxVisible(r.data.ctx, f.at);
     });
   }
   function shownOn(f){
@@ -1145,6 +1151,7 @@ body.zoomed { overflow: hidden; }
     if (!c) return null;
     if (c.t != null) return { t: c.t, hold: c.hold || 0 };
     if (c.vk) return { vk: c.vk, cam: c.cam };
+    if (c.pg) return { pg: c.pg };
     return null;
   }
   // A draft's drawing ({frame, items}) as rows of note `nid` (and reply `rid`), above everything.
@@ -1185,11 +1192,12 @@ body.zoomed { overflow: hidden; }
     var c = e.f && e.f.ctx;
     if (c && c.t != null) return { t: c.t };
     if (c && c.vk) return { vk: c.vk };
+    if (c && c.pg) return { pg: c.pg };
     return {};
   }
   function entryLabel(e){
     var p = picOfEntry(e);
-    return p.shot != null || !e.f ? "Picture" : p.t != null ? RC.frameLabel(p.t, M.fps || 25) : p.vk ? "View" : "Picture";
+    return p.shot != null || !e.f ? "Picture" : p.t != null ? RC.frameLabel(p.t, M.fps || 25) : p.vk ? "View" : p.pg ? "Drawing" : "Picture";
   }
   // Which picture an entry is, as the line under it says and as its download is named (review-core
   // picFileName): the media file's name and the frame / view ("clip.mp4 · f128 / 0:05+3"); an attached

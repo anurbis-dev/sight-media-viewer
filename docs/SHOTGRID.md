@@ -52,6 +52,10 @@ Desktop / RV / tk-core do on Autodesk Identity sites — the "app session launch
    (documented in the REST reference). Notes are posted as that user (no sudo: "Post as the reviewer" and the logins
    table are for the script only and are ignored in this mode).
 
+Which choice the form opens on (0.177.1): the stored `auth` (`"user"` / `"script"`, saved whenever the page sends
+it; a PUT without `auth` keeps what is stored). With none stored (a setup from before 0.177.1) only a saved script
+**key** means the script: a leftover script name without its key offers the account, the name stays for switching back.
+
 Server side: `ShotGridService.signin_start / signin_poll / signin_cancel / signin_settings`, config fields
 `auth: "user"`, `session`, `login` in `shotgrid.json` (0600; the session token never leaves the server: status /
 `/api/trackers` carry only `login`, `hasSession`, `expired`). Routes `POST|GET|DELETE /api/trackers/<ref>/signin`

@@ -111,6 +111,17 @@ class ConfigTest(unittest.TestCase):
         # a new site with nothing set up offers the account; one with a script keeps showing the script
         self.assertTrue(self.sg.configure({"site": "studio.example", "script": "s", "key": "k", "auth": "script"}))
         self.assertEqual(self.sg.status()["auth"], "script")
+        # 0.177.1: the script choice is stored — a save without the key yet (or Remove) keeps showing the script
+        self.assertTrue(self.sg.configure({"site": "studio.example", "script": "s", "key": "", "auth": "script"}))
+        self.assertEqual(self.sg.status()["auth"], "script")
+        self.assertTrue(self.sg.configure({"site": "studio.example", "script": "s", "logins": {"A": "a"}}))   # auth missing = kept
+        self.assertEqual(self.sg.status()["auth"], "script")
+        # a setup from before 0.177.1 (no choice stored): a script name without its key offers the account, the name stays
+        (self.dir / "shotgrid.json").write_text(json.dumps({"site": "https://studio.example", "script": "s"}), encoding="utf-8")
+        st = self.sg.status()
+        self.assertEqual((st["auth"], st["script"], st["hasKey"]), ("user", "s", False))
+        self.assertTrue(self.sg.configure({"site": "studio.example", "script": "s"}))   # an API save without auth keeps "none made"
+        self.assertEqual(self.sg.status()["auth"], "user")
 
     def test_user_session_never_sudo_and_no_internal_api(self):
         from unittest import mock

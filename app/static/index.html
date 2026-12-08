@@ -6018,10 +6018,14 @@ function renderFfmpeg(){
 }
 
 const ephemeralAssets = new Map(); // files opened from a drop without adding them (id → asset)
+// Library files dropped from outside onto the viewer (addDroppedFiles "viewer"): found even when the grid's
+// current list (state.items) does not hold them.
+const droppedAssets = new Map();
 function assetById(id){
   return state.items.find(x => x.id === id)
     || ephemeralAssets.get(id)
-    || (light && light.asset && light.asset.id === id ? light.asset : null);
+    || (light && light.asset && light.asset.id === id ? light.asset : null)
+    || droppedAssets.get(id);  // (last: a copy from drop time, may be older than the open file's)
 }
 
 function selectedAssets(){
@@ -6848,6 +6852,7 @@ async function viewerDropIds(ids){
 // The drop target for library files over the whole viewer (bars and empty margins included), not only the picture.
 function bindViewerDrop(el){
   const ours = (e) => [...(e.dataTransfer?.types || [])].includes("application/x-sight-ids");
+  el.dataset.viewerDrop = "1"; // (files from outside: dropOnViewer → the same viewerDropIds)
   el.addEventListener("dragover", (e) => { if (!ours(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = "copy"; });
   el.addEventListener("drop", (e) => {
     if (!ours(e)) return;
@@ -9738,6 +9743,10 @@ function onOsFileDrag(e){
   const kind = dropKind(e);
   if (!kind){ showSrcDrop(false); return; }
   try { e.dataTransfer.dropEffect = "copy"; } catch {}
+  // Annotating, over the frame: a file drop is a reference image, not "open in Library / View" — no zones.
+  // An open board: files go onto the board where they are dropped — no zones either.
+  // The open viewer: files join it as a library drag does (viewerDropIds) — no zones.
+  if (kind === "file" && (dropOnAnnotatorSurface(e) || dropOnBoard(e) || dropOnViewer(e))){ showSrcDrop(false); return; }
   showSrcDrop(true, kind);
   const el = $("srcDrop");
   if (!el) return;
@@ -9746,10 +9755,21 @@ function onOsFileDrag(e){
 }
 window.addEventListener("dragenter", onOsFileDrag, true);
 window.addEventListener("dragover", onOsFileDrag, true);
+// Each annotator with its own surface. The board annotator is left out: boards take no reference images
+// (refsAllowed), a file dropped on a board is placed on it instead (dropOnBoard).
 function dropOnAnnotatorSurface(e){
   const drawing = (x) => { try { return !!x?.isOn?.(); } catch { return false; } };
-  if (!drawing(annot) && !drawing(boardAnnot) && !drawing(cmpAnnot)) return false;
-  return !!e.target?.closest?.(".light-frame, .cmp-stage, .canvas-viewport");
+  const t = e.target;
+  if (!t?.closest) return false;
+  return (drawing(annot) && !!t.closest(".light-frame")) || (drawing(cmpAnnot) && !!t.closest(".cmp-stage"));
+}
+// An open board under the pointer: OS files dropped there are added to the library and placed on the board.
+function dropOnBoard(e){
+  return !!(state.view === "canvas" && state.canvasBoardId && canvasCtl?.dropAssets && e.target?.closest?.(".canvas-viewport"));
+}
+// The open viewer under the pointer (an element bindViewerDrop wired: the lightbox, the comparison).
+function dropOnViewer(e){
+  return !!((light || cmp.isOpen()) && e.target?.closest?.("[data-viewer-drop]"));
 }
 // One read per drop. webkitGetAsEntry / getAsFile are not reliable on a second call (WebView2),
 // and DataTransfer itself dies at the first await — so both happen here, before any await.
@@ -9788,8 +9808,26 @@ window.addEventListener("drop", (e) => {
     // that is the list onRefDrop reads. A picture that exists only via getAsFile() would be dropped
     // on the floor if we returned here.
     const refImage = (f) => /^image\//.test(f.type || "") || /\.(jpe?g|png|gif|webp|bmp|avif|svg)$/i.test(f.name || "");
-    if (dropOnAnnotatorSurface(e) && files.some(refImage)) return;
+    if (dropOnAnnotatorSurface(e)){
+      // As a library drag onto the frame while annotating (annotate.js onRefDrop): pictures become reference
+      // images there; the rest (videos …) join the viewer like any viewer drop. The uri list is left out: it
+      // would carry the pictures too.
+      // By name: WebView2 may give no File (getAsFile null) but an entry name; onRefDrop still takes that picture.
+      const rest = read.pending.filter((p) => {
+        const nm = p.file?.name || p.entry?.name || "";
+        return !((p.file && refImage(p.file)) || refImage({ name: nm }) || /\.(srev|sightreview)$/i.test(nm));
+      });
+      if (rest.length) takeDroppedFiles(rest, [], "viewer");
+      return;
+    }
     if (review && files.every((x) => /\.(srev|sightreview)$/i.test(x.name))) return;
+    if (dropOnBoard(e)){
+      takeDroppedFiles(read.pending, uris, "board", { boardId: state.canvasBoardId, world: canvasCtl.toWorld(e.clientX, e.clientY) });
+      return;
+    }
+    // The open viewer (lightbox in any mode, or a comparison): as a library drag onto it (viewerDropIds) —
+    // a picture's lightbox goes to Compare, videos on a video to a Sequence, a sequence / comparison grows.
+    if (dropOnViewer(e)){ takeDroppedFiles(read.pending, uris, "viewer"); return; }
     takeDroppedFiles(read.pending, uris, mode);
   }
 }, true);
@@ -9858,7 +9896,7 @@ async function addDroppedFolders(paths, names){
     if (q) addDroppedFolders(q.paths, q.names);
   }
 }
-async function takeDroppedFiles(pending, uris, mode){
+async function takeDroppedFiles(pending, uris, mode, at = null){
   const names = [], paths = [...uris];
   let sawEntry = false, anyFile = false;
   for (const p of pending){
@@ -9882,27 +9920,59 @@ async function takeDroppedFiles(pending, uris, mode){
     if (!paths.length) flash("Could not open the file — add its folder with the + of Sources, or copy its path", 4000);
     return;
   }
-  addDroppedFiles(mediaUris, names, mode === "library" ? "library" : "view");
+  addDroppedFiles(mediaUris, names, mode === "library" || mode === "board" || mode === "viewer" ? mode : "view", at);
 }
-async function addDroppedFiles(paths, names, mode){
+// mode "board": the files are added to the library (a board item needs a library asset) and placed on the
+// board `at.boardId` at the drop point (`at.world`, board coordinates taken at drop time) — nothing opens in the viewer.
+// mode "viewer": opened to view (not added, as "view") and handed to the open viewer as a library drag would be
+// (viewerDropIds: Compare / Sequence / a new layer); with no viewer open any more it opens them as "view" does.
+async function addDroppedFiles(paths, names, mode, at = null){
   if (fileDropBusy){
-    fileDropQueued.push({ paths: [...paths], names: [...names], mode });
+    fileDropQueued.push({ paths: [...paths], names: [...names], mode, at });
     return;
   }
   fileDropBusy = true;
+  const board = mode === "board";
   try {
     const data = await api("/api/files/drop", {
       method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ paths, names, mode }),
+      body: JSON.stringify({ paths, names, mode: board ? "library" : mode === "viewer" ? "view" : mode }),
     });
     const items = data.items || [], missed = data.missed || [];
     for (const a of items){
       if (a.ephemeral) ephemeralAssets.set(a.id, a);
       else ephemeralAssets.delete(a.id);
     }
-    if (mode === "library" && items.length){
+    if ((mode === "library" || board) && items.length){
       await refreshMeta();
       resetList();
+    }
+    if (board){
+      const ids = items.filter((a) => !a.ephemeral).map((a) => a.id);
+      // The board may have been closed or switched while the files were being added.
+      const same = state.view === "canvas" && state.canvasBoardId === at?.boardId;
+      let placed = 0;
+      if (ids.length && same) placed = (await canvasCtl.dropAssets(ids, at.world))?.length || 0;
+      const bits = [];
+      if (placed) bits.push(placed === 1 ? "Placed on the board" : `Placed ${placed} files on the board`);
+      else if (ids.length && !same) bits.push("Added to the library — the board was closed");
+      else if (ids.length) bits.push("Could not place the files on the board");
+      if (items.some((a) => a.ephemeral)) bits.push("some files could not be added to the library");
+      if (!items.length) bits.push(missed.some((m) => m.reason === "unsupported") ? "Sight does not open that file type" : "Could not add the file");
+      else if (missed.length) bits.push("some files were skipped");
+      flash(bits.join(" · "), 4000);
+      return;
+    }
+    // Only what the viewer can take (images / videos, onto a comparable file or an open comparison) joins it;
+    // a drop with none of that (a model, a PDF, anything onto a 3D model) opens as "view" does.
+    const joins = mode === "viewer" && (cmp.isOpen() || (light && comparable(light.asset))) ? items.filter(comparable) : [];
+    if (joins.length){
+      // A file already in the library may sit outside the grid's current list, where assetById looks.
+      for (const a of joins) if (!a.ephemeral) droppedAssets.set(a.id, a);
+      await viewerDropIds(joins.map((a) => a.id));
+      const left = items.length - joins.length;
+      if (left || missed.length) flash(left ? "Only images and videos join the viewer — the other files were not opened" : missed.some((m) => m.reason === "unsupported") ? "Some files were skipped — Sight does not open that file type" : "Some files were skipped", 4000);
+      return;
     }
     if (items.length){
       const first = assetById(items[0].id) || items[0];
@@ -9937,7 +10007,7 @@ async function addDroppedFiles(paths, names, mode){
   } finally {
     fileDropBusy = false;
     const q = fileDropQueued.shift();
-    if (q) addDroppedFiles(q.paths, q.names, q.mode);
+    if (q) addDroppedFiles(q.paths, q.names, q.mode, q.at);
   }
 }
 async function ensureInLibrary(a){

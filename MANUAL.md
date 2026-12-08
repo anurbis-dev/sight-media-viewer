@@ -108,7 +108,8 @@
   and the library grid on the left and the lightbox / video player on the right, with a divider to drag
   (the width is remembered; the sidebar's Canvas section is hidden there). Click a thumbnail — or press `Space` over it — to show it in the player in *Single*: an open comparison
   closes, a sequence ends, and the file already on screen stays (Ctrl / Shift-click only selects; drag files onto the
-  viewer to add them instead), drag pictures from the grid onto the frame
+  viewer to add them instead — files dropped from outside (Explorer / Finder) on the open viewer are added the same
+  way: on a picture they open Compare, videos on a video a Sequence, an open sequence / comparison grows), drag pictures from the grid onto the frame
   as reference images while annotating. `Tab` again (or ◧) gives the lightbox the whole window; it opens the
   way you left it. In a comparison (also one opened straight from the library) `Tab` and the ◧ at the left of its
   bar do the same: the library on the left, the comparison on the right. On a board `Tab` shows / hides the library beside it in the same way (◧ now sits at the
@@ -142,7 +143,8 @@
   show while you just watch (a video's on their frames as it plays); the eye button next to the pen (or
   `Shift+H`) hides / shows them — the one eye, in the top bar, while drawing too (a board's sits next to its pen). In a 3D model a note shows a picture of each camera
   view its drawings were made from (its own view first), like a video note's frames; click a picture
-  of another view to go to it. Hold **Alt** with a drawing tool to work the picture without switching to
+  of another view to go to it; after the camera has moved, a click on the picked note's own picture brings its view
+  and drawings back (the note stays picked; a click there while on its view lets go of it). Hold **Alt** with a drawing tool to work the picture without switching to
   the select tool: a drag orbits a 3D model or scrubs a video (sideways on the picture), and the toolbar and
   the notes panel stop taking the pointer until Alt is let go. With the select tool Alt keeps its own
   duplicate-drag on a drawing; Alt+drag on empty space scrubs the video (pans a picture), as without
@@ -177,12 +179,14 @@
     picture inside; outside annotation mode only the correction shows (the eye / `Shift+H` hides it with the
     drawings). The outline button next to *Reset* hides the dashed outlines while drawing, to judge the result.
     A new area is selected at once, so its values can be tuned straight away, and starts from the last values
-    set. **Adding to / cutting from an area:** hold `Shift` and drag from inside an area to add what you draw (lasso
+    set; with this tool it shows only its marching outline — to move, scale or turn it, switch to the select tool. **Adding to / cutting from an area:** hold `Shift` and drag from inside an area to add what you draw (lasso
     or brush, as set in *Area*) to it; hold `Ctrl` and drag from inside an area to cut it out (a cut inside makes a
     hole, a cut through everything removes the area). The stroke is only a guide while you draw: on release it
     becomes part of the area's new edge, and one `Ctrl+Z` undoes it. `Ctrl` + drag that starts outside every area is
     the eraser, as with the other tools. On a touch screen the **+** and **−** buttons in the tool's bar do the same
-    (on until pressed again; − outside an area erases). A click inside an area (with this tool or the select tool) picks it — a mark drawn inside it is picked
+    (on until pressed again; − outside an area erases). The cursor tells what a press will do: with *lasso* a lasso,
+    with **+** / **−** next to it over an area that would be added to / cut; with *brush* the + / − shows in the
+    middle of the brush circle. A click inside an area (with this tool or the select tool) picks it — a mark drawn inside it is picked
     before the area; drag / scale / rotate it like any drawing. The eraser removes an area only when it touches
     its edge. On a video an area follows *Hold* like any drawing. Exported pictures (PDF, ZIP, note
     screenshots) show the correction without the outline. The web review page and the phone app show it too
@@ -191,7 +195,8 @@
     tool too (`G`, the half-filled circle; below).
   - **Reference images** (`Shift+I`, the picture button in the toolbar): put pictures on the frame /
     picture as references. Drop picture files from outside onto the frame (any tool — annotating turns on
-    by itself), drag pictures from the library beside the player (below), click the frame with the tool to
+    by itself; while annotating, pictures dropped on the frame are references and other files, videos for example,
+    join the viewer as below), drag pictures from the library beside the player (below), click the frame with the tool to
     pick files on the computer (they land where you clicked), or use the tool's *From disk…* / *Library* /
     *Add selected* buttons (*Add selected* takes the pictures selected in the library — the way on a touch
     screen). On a video a reference image belongs to the frame it was dropped on (and *Hold*, like any
@@ -256,6 +261,23 @@
     plate over the picture) copies that text — a real text selection is copied as usual, the clock marks it *In progress* (someone took
     it), ✓ resolves it, the bin deletes it with its
     drawings. Alt+click a screenshot in a note removes it.
+  - **Editing a note** (the pencil on its card, or double-click its text; touch: tap the card, then the pencil): the
+    card gets a dashed edge and stays in edit mode while it is picked — you can move the clip, turn the model and draw
+    meanwhile. Its text is a field (Enter saves and leaves edit mode, Shift+Enter a new line, Esc drops what you typed
+    and leaves; clicking elsewhere saves and stays). Every picture of the note gets a **×**: on a frame / view / the
+    picture it deletes the note's drawings there and that picture's text (the picture goes with them — also the last
+    one); on an attached picture it takes it off the note. A **+** block after the pictures (with a mouse: while the
+    pointer is over the card; on touch always) adds the frame / view on screen: whatever you drew there since goes
+    into the note, and if nothing is drawn there, the frame as shown is attached as a picture. The pencil again, Esc
+    on the list or picking another note ends edit mode. On a 3D model, what you draw in edit mode goes straight into
+    the note on the view on screen (its picture on the card follows); a note's views are on its card in the order
+    they were added. A note with no drawings left (or a text-only note) shows no
+    frame picture on its card; it keeps its mark on the timeline.
+    **Several drawings on a picture** (an image / PSD): in edit mode the **+** clears the picture for a new drawing —
+    the current one stays on its own picture in the card, and what you draw now goes straight into the note. Each
+    drawing is a picture of its own on the card (click one to show it on the image, as a video note's frames or a 3D
+    note's views; the one on screen is outlined); its **×** deletes that drawing only. With no note picked the image
+    shows its first (main) drawing layer. In the PDF / zip report each drawing is a picture of the note.
     **Picture texts** — the note's text is its topic; each of its pictures (the image, a video frame,
     a 3D view, an attached screenshot) can carry a text of its own. The second field under *Add a
     note…* (*Text for this frame / view / picture*) gives one to the picture the note is made on.
@@ -350,7 +372,10 @@
     view pictures) brings the camera, settings and meshes back. While you make a note (draw, or type in
     its field), the numbered *Views of this note* chips sit right above its field: the views the new note
     will hold — those of its waiting drawings and the camera on screen (a dimmed next number when that
-    camera is no view yet: adding the note makes it); a chip goes to its view. Once the note is added the
+    camera is no view yet: adding the note makes it); a chip goes to its view. Drawings not added to a note
+    yet (left from earlier, or drawn and never sent) keep their views listed there as *Views with drawings
+    not added* at all times, even with drawing off: a click or tap on a chip turns drawing on and goes to
+    that view, as a drawing's mark on a video's timeline does. Once the note is added the
     chips go; its views are its pictures in the card. Views and a note's pictures are numbered in the
     order the views were made. A note's pictures are stills taken
     once per view: turning the light or the shading does not redraw them (the drawings on them do follow
@@ -456,8 +481,10 @@
   *Sign in…* opens ShotGrid's own sign-in page in your browser, approve Sight there and the site connects by itself
   (notes are posted as you); or *API script*: a script's name and key (a ShotGrid admin makes one: Admin → Scripts; Sight's
   server keeps the key and never shows it again), optionally *Post as the reviewer* with a *Reviewer logins* list
-  (`Name in Sight = ShotGrid login`, one per line) and the studio's note status codes for Open / In progress / Done
-  (empty = `opn` / `ip` / `clsd`); *Test* lists the projects. When the site ends your session, Sight shows
+  (`Name in Sight = ShotGrid login`, one per line); *Test* lists the projects. The form remembers the choice; a setup from
+  before 0.177.1 opens on *API script* only if its key is saved. *Note status codes* (both ways): a note's Open / In progress / Done in Sight is the
+  ShotGrid Note's status; leave the three fields empty when the site uses the standard `opn` / `ip` / `clsd`, fill
+  them in only if your admin set other codes (Admin → Status list) — otherwise ShotGrid refuses the status. When the site ends your session, Sight shows
   *ShotGrid session expired* with **Renew** (the same browser sign-in; what you were doing goes on by itself once
   approved) and **Later** (Escape; it asks again in 10 minutes, or use the site's *Settings…* → *Sign in again…*).
   The phone app signs in with an API script only. Then in the review panel **SG ▾** → pick the project
@@ -995,7 +1022,9 @@
   it, right-click it to change its icon/colour, drag rows to reorder. A board opens **beside the
   library** so you can drag files from the grid onto it (the header button ◧ hides/shows the library
   pane; drag the divider to resize it — the size is remembered — and double-click the divider to
-  switch between side by side and stacked). The same asset can be placed on a board any number of times.
+  switch between side by side and stacked). Files dropped from outside (Explorer / Finder) onto an open board
+  are added to the library and placed on the board where you drop them — they do not open in the viewer.
+  The same asset can be placed on a board any number of times.
   - **Move around:** middle-drag (or Alt+drag on empty space) pans, mouse wheel pans, Ctrl+wheel or
     right-drag zooms — the same zoom controls as the full-screen preview. `F` frames the selection
     (everything if nothing is selected), `A` frames everything. Pictures are shown from their small

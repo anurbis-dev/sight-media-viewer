@@ -1415,7 +1415,7 @@ export function createCompare(host){
   }
   function visibleDraws(l){
     const notes = l.noteIds || new Set();
-    const at = isVideo(l.a) ? localFrame(l) : null;
+    const at = isVideo(l.a) ? localFrame(l) : { pg: null };   // (a picture: its main drawing sheet, FORMAT ctx.pg)
     const list = [];
     for (const it of l.draws || []){
       if (it.kind === "note" || it.kind === "status") continue;

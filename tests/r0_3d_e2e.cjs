@@ -257,6 +257,44 @@ L.run(async (cfg, t) => {
   const spz = await still();
   t.ok("…the wheel zooms it", spz.red && spz.blue && gap(spz) > gap(sp) * 1.2, [gap(spz), gap(sp)]);
   t.ok("…F frames it again", sameView(await fit(), await fit(), 2) && near(gap(await frame()), gap(sp), 40), [gap(await frame()), gap(sp)]);
+  // A note on a splat: the screenshot button's shot and the card's picture show the splat (Spark sorts in a worker, so
+  // a synchronous render of a splat can come out empty). Read the <img> itself, not the drawing over it.
+  {
+    await p.click("#annoBtn");
+    await p.waitForSelector(".an-top:not([hidden])");
+    if (!(await p.$eval(".light .an-panel", (e) => !e.hidden).catch(() => false))) await p.keyboard.press("KeyC");
+    await p.keyboard.press("KeyR");
+    const [sx, sy] = await center();
+    await p.mouse.move(sx - 40, sy - 30); await p.mouse.down(); await p.mouse.move(sx + 40, sy + 30, { steps: 6 }); await p.mouse.up();
+    // The screenshot button: the shot waiting for the note shows the splat too.
+    await p.click(".an-compose [data-act=shot]");
+    const shotPic = await p.waitForFunction(() => {
+      const im = document.querySelector(".an-pshot img");
+      if (!im || !im.complete || !im.naturalWidth) return null;
+      const c = document.createElement("canvas"); c.width = im.naturalWidth; c.height = im.naturalHeight;
+      const x = c.getContext("2d"); x.drawImage(im, 0, 0);
+      const d = x.getImageData(0, 0, c.width, c.height).data;
+      let red = 0, blue = 0;
+      for (let i = 0; i < d.length; i += 4){ const r = d[i], g = d[i + 1], b = d[i + 2]; if (r > g + 25 && r > b + 25) red++; else if (b > r + 25 && b > g + 10) blue++; }
+      return { red, blue, w: c.width, h: c.height };
+    }, null, { timeout: 15000, polling: 300 }).then((h) => h.jsonValue()).catch(() => null);
+    t.ok("…the screenshot button: the shot shows the splat (the blue ball; the red box drawn is in the shot too)", !!shotPic && shotPic.blue > 50, shotPic);
+    await p.click(".an-panel .an-input");
+    await p.keyboard.type("a note on a splat");
+    await p.keyboard.press("Enter");
+    const pic = await p.waitForFunction(() => {
+      const im = document.querySelector(".an-panel .an-note .an-nprev img");
+      if (!im || !im.complete || !im.naturalWidth) return null;
+      const c = document.createElement("canvas"); c.width = im.naturalWidth; c.height = im.naturalHeight;
+      const x = c.getContext("2d"); x.drawImage(im, 0, 0);
+      const d = x.getImageData(0, 0, c.width, c.height).data;
+      let red = 0, blue = 0;
+      for (let i = 0; i < d.length; i += 4){ const r = d[i], g = d[i + 1], b = d[i + 2]; if (r > g + 25 && r > b + 25) red++; else if (b > r + 25 && b > g + 10) blue++; }
+      return red > 50 && blue > 50 ? { red, blue } : null;
+    }, null, { timeout: 15000, polling: 300 }).then((h) => h.jsonValue()).catch(() => null);
+    t.ok("…a note on it: its card's picture shows the splat (both balls)", !!pic, pic);
+    await p.click("#annoBtn");   // (annotation off, as the boxes section ends)
+  }
   await close();
 
   // ---- a note on a 3D view: stored with its view, a pick goes back to it --------------------------------------------
@@ -282,6 +320,98 @@ L.run(async (cfg, t) => {
   await p.waitForTimeout(300);
   const back3 = await still();
   t.ok("…picking the note goes back to its view", sameView(back3, nref, 10), [back3.red, nref.red]);
+  // Drawing on, the note picked, the camera moved off its view: a click on the note's picture goes back there and the
+  // note stays picked, its drawing shown (it used to toggle the pick off: the view came back without the drawing, hidden
+  // while a new note is in the making — here a draft in the composer).
+  const shapeShown = () => p.evaluate((sid) => { const g = document.querySelector(`.light svg g[data-id="${sid}"]`); return !!g && g.style.display !== "none"; }, shape?.id);
+  await p.click("#annoBtn");
+  await p.waitForSelector(".an-top:not([hidden])");
+  await p.keyboard.press("KeyV");
+  await p.fill(".an-panel .an-compose .an-input", "a draft");
+  if (!(await p.$eval(".an-panel .an-note", (e) => e.classList.contains("on")))) await p.click(".an-panel .an-note .an-nprev");   // (picked, its view)
+  await still();
+  t.ok("…drawing on: a click on its picture picks it, the drawing shows", await shapeShown());
+  await drag("left", -250, 100);   // (the select tool: a drag on empty space orbits)
+  t.ok("…the camera moved off: the drawing hides, the note stays picked", !(await shapeShown()) && await p.$eval(".an-panel .an-note", (e) => e.classList.contains("on")));
+  await p.click(".an-panel .an-note .an-nprev");
+  await p.waitForTimeout(300);
+  const back4 = await still();
+  t.ok("…after a camera move another click on its picture: back to the view, the note still picked, its drawing shown",
+    sameView(back4, nref, 10) && await shapeShown() && await p.$eval(".an-panel .an-note", (e) => e.classList.contains("on")),
+    [back4.red, nref.red, await shapeShown(), await p.$eval(".an-panel .an-note", (e) => e.className)]);
+  await p.click(".an-panel .an-note .an-nprev");
+  await p.waitForTimeout(300);
+  t.ok("…on its view a click on its picture lets go of the note", !(await p.$eval(".an-panel .an-note", (e) => e.classList.contains("on"))));
+  // Edit mode on a 3D note (0.179.4): a drawing made meanwhile joins the note at once on the view on screen (its card
+  // picture follows each stroke; it used to stay loose until the + block), and a view the note gets later comes last on
+  // the card even when its number is lower (was view-number order). The first note's view (1) is saved as a camera, a
+  // second note made on view 2, then in its edit mode the saved camera (view 1) and two strokes there.
+  await p.fill(".an-panel .an-compose .an-input", "");
+  await p.click("#annoBtn");
+  await still();
+  await p.keyboard.press("Alt+Digit3");   // (drawing off: the viewer's key; the camera is on the first note's view)
+  await p.click("#annoBtn");
+  await p.waitForSelector(".an-top:not([hidden])");
+  await p.keyboard.press("KeyV");
+  await drag("left", 220, 60);
+  await p.keyboard.press("KeyR");
+  await p.mouse.move(qx - 50, qy - 30); await p.mouse.down(); await p.mouse.move(qx + 50, qy + 30, { steps: 8 }); await p.mouse.up();
+  await p.click(".an-panel .an-input");
+  await p.keyboard.type("a second note");
+  await p.keyboard.press("Enter");
+  const note2 = await (async () => { for (let i = 0; i < 60; i++){ const r = (await L.rows(cfg, boxes)).find((x) => x.kind === "note" && x.id !== note?.id); if (r) return r; await p.waitForTimeout(100); } return null; })();
+  const card2 = `.an-panel .an-note[data-id="${note2?.id}"]`;
+  const pics2 = () => p.$$eval(`${card2} .an-pics > .an-nprev`, (bs) => bs.map((b) => ({ vk: b.dataset.vk || "", n: b.querySelector("svg")?.children.length || 0 })));
+  await p.waitForTimeout(300);
+  t.ok("…a second note on another view: one picture", !!note2 && note2.data.ctx?.vk !== note?.data.ctx?.vk && (await pics2()).length === 1, [note2?.data.ctx, await pics2()]);
+  await p.dblclick(`${card2} .an-nt`);
+  await p.waitForSelector(`${card2}.editing`);
+  await p.$eval(`${card2} textarea`, (e) => e.blur());   // (out of the text field: the keys are the canvas' again, edit mode stays)
+  await p.keyboard.press("Digit3");   // (the saved camera: view 1)
+  await still();
+  await p.keyboard.press("KeyR");
+  await p.mouse.move(qx - 40, qy + 20); await p.mouse.down(); await p.mouse.move(qx + 10, qy + 60, { steps: 8 }); await p.mouse.up();
+  await p.waitForTimeout(400);
+  const r3 = (await L.rows(cfg, boxes)).filter((x) => x.kind === "shape" && x.data.note === note2?.id);
+  const pa = await pics2();
+  t.ok("…in its edit mode a stroke on view 1 joins it there at once (no + needed)", r3.length === 2 && r3.some((x) => x.data.ctx?.vk === note?.data.ctx?.vk), [r3.map((x) => x.data.ctx?.vk), note?.data.ctx?.vk]);
+  t.ok("…its card gets view 1's picture, last (after its own view 2)", pa.length === 2 && pa[0].vk === "" && pa[1].vk === note?.data.ctx?.vk, pa);
+  await p.mouse.move(qx + 30, qy - 60); await p.mouse.down(); await p.mouse.move(qx + 80, qy - 20, { steps: 8 }); await p.mouse.up();
+  await p.waitForTimeout(400);
+  const pb = await pics2();
+  t.ok("…another stroke there: the picture shows it too", pb.length === 2 && pb[1].n === pa[1].n + 1, [pa, pb]);
+  t.ok("…still in edit mode", await p.$eval(card2, (e) => e.classList.contains("editing")));
+  await p.click(`${card2} [data-edit]`, { force: true });   // (edit mode ends)
+  await p.click("#annoBtn");
+  await p.click("#annoBtn");
+  await p.waitForSelector(".an-top:not([hidden])");
+  await p.fill(".an-panel .an-compose .an-input", "");
+  await p.click("#annoBtn");
+  // A drawing on another view, never added to a note: after reopening (no note in the making) its view is listed
+  // above the composer all the same (0.179.2), and its chip turns drawing on and goes back there, as a video's
+  // loose-drawing mark on the timeline does.
+  await p.click(".an-panel .an-list", { position: { x: 4, y: 4 } }).catch(() => {});   // (the pick dropped)
+  await drag("left", 200, 40);
+  await p.click("#annoBtn");
+  await p.waitForSelector(".an-top:not([hidden])");
+  await p.keyboard.press("KeyR");
+  await p.mouse.move(qx - 60, qy - 40); await p.mouse.down(); await p.mouse.move(qx + 60, qy + 40, { steps: 8 }); await p.mouse.up();
+  await p.click("#annoBtn");
+  const lref = await still();
+  await close();
+  await open3d(boxes);
+  if (!(await p.$eval(".light .an-panel", (e) => !e.hidden).catch(() => false))) await p.keyboard.press("KeyC");
+  await p.waitForSelector(".an-panel .an-views:not([hidden]) [data-vk]", { timeout: 5000 }).catch(() => {});
+  const lv = await p.$eval(".an-panel .an-views", (e) => ({ shown: !e.hidden, text: e.textContent, chips: e.querySelectorAll("[data-vk]").length, fresh: e.querySelectorAll(".new").length })).catch(() => null);
+  t.ok("loose 3D drawing: its view is listed with no note in the making", !!lv && lv.shown && lv.chips === 1 && lv.fresh === 0 && /not added/.test(lv.text), lv);
+  await drag("left", -250, 100);
+  t.ok("…drawing is off before the chip", await p.$eval(".an-top", (e) => e.hidden).catch(() => true));
+  await p.click(".an-panel .an-views [data-vk]");
+  await p.waitForTimeout(300);
+  t.ok("…turns drawing on", await p.$eval(".an-top", (e) => !e.hidden).catch(() => false));
+  await p.click("#annoBtn");   // (compared as the reference was taken: drawing off)
+  const lback = await still();
+  t.ok("…and goes back to that view", sameView(lback, lref, 10), [lback.red, lref.red]);
   await close();
 
   // ---- touch -------------------------------------------------------------------------------------------------------

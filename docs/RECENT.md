@@ -14,6 +14,208 @@ Entry format (heading must be exactly `## <version> — <YYYY-MM-DD> — <title>
 
 Add new entries directly below this line.
 
+## 0.181.0 — 2026-12-08 — Files from outside dropped on the open viewer join it, as a library drag does
+- **What:** files dragged from Explorer / Finder onto an open lightbox or comparison no longer show the *Library /
+  View* zones or replace the file on screen. They join the viewer exactly as files dragged from the library beside
+  it: on a picture in Single → Compare; videos on a video → a Sequence; an open Sequence gets the clips at the end;
+  an open comparison gets new layers. While annotating, pictures dropped on the frame stay reference images and the
+  other files (videos …) join the viewer the same way (0.180.0 refused them with a toast — superseded).
+- **Where:** `app/static/index.html` new `dropOnViewer` (elements wired by `bindViewerDrop` now carry
+  `data-viewer-drop`), `onOsFileDrag` (no zones over it), the capture `drop` handler (annotator surface → the
+  non-picture rest; then board; then viewer), `addDroppedFiles` mode `"viewer"` (server mode `view`, then the shared
+  `viewerDropIds`), new `droppedAssets` map consulted by `assetById` (a library file outside the grid's current list
+  must still resolve in `addToCompareStack`); `app/static/annotate.js` `onRefDrop` no longer toasts "turn annotating
+  on" for OS files when the host has `dropForCompare` (the window handler already routed them); MANUAL.
+- **Notes:** the code path is the library drag's own (`viewerDropIds`); do not add a second one. Files not yet in
+  the library are opened ephemeral (not added), as a "View" drop. If the viewer closed while the server answered,
+  the old "view" behaviour opens them. Hosts without `dropForCompare` (review page) keep the annotator's hint.
+  Review (fresh agent, the same one as 0.180.0): (1) files the viewer cannot compare (a model / PDF, or anything
+  dropped onto an open 3D model) were swallowed with a toast and no way to open them — now only comparable files go
+  to `viewerDropIds` (onto a comparable file or an open comparison); a drop with none of them opens as "view" does,
+  a mixed one toasts that the rest was not opened; (2) WebView2 with `getAsFile()` null: a picture on the annotator
+  surface went both to the references and to the viewer — the rest filter now tests the entry name too; (3)
+  `droppedAssets` is consulted after the open file, not before (its copy may be older). Dropping the file that is
+  already open in Single still says "Only images and videos can be compared" (same as a library drag; left).
+  The same reviewer confirmed all three fixes (cosmetic: in a mixed drop the "other files were not opened" toast
+  replaces the viewer's own toast).
+
+## 0.180.0 — 2026-12-08 — OS file drops: references while annotating, onto the board when a board is open
+- **What:** (1) With annotating on, dragging files from outside over the lightbox / compare frame lit the two drop
+  zones (*Library* / *View*), as if the drop would open the file. Now no zones show over that frame and the drop is a
+  reference only: pictures become reference images (as before); other files open nothing and get a hint toast (also
+  when mixed with pictures). (2) Files dropped from outside on an open board (canvas) are added to the library and
+  placed on the board at the drop point (several fan out by 24 px), with no zones and nothing opening in the viewer.
+  Elsewhere (sidebar, the library beside a board, annotating off) the zones are unchanged.
+- **Where:** `app/static/index.html` `dropOnAnnotatorSurface` (now pairs `annot`↔`.light-frame`,
+  `cmpAnnot`↔`.cmp-stage`; the board annotator is out: boards take no references), new `dropOnBoard`,
+  `onOsFileDrag` (hides the overlay for both), the capture `drop` handler, `takeDroppedFiles` / `addDroppedFiles`
+  (mode `"board"` + `at {boardId, x, y}`; the server is called with mode `library`); `app/static/canvas.js` new
+  `dropAssets(ids, clientX, clientY)` (→ `placeAssetsAt`); MANUAL.
+- **Notes:** a board item needs a library asset, hence library mode; ephemeral results are not placed (toast). If the
+  board is closed / switched while the files are added, they stay in the library and are not placed. Board annotating
+  on: files still go onto the board (the board annotator never took references). Folder drags are unchanged (folder
+  overlay, sources). A `.srev` dropped anywhere is still imported first. Touch: there is no OS file drag on a phone;
+  the existing ways (library drag / *Add selected*) stay the touch path.
+  Review (fresh agent) of the annotating half: board annotating made every non-picture drop on a board vanish with a
+  wrong toast (boards take no references) — fixed by the per-annotator surface pairing above; also the annotator was
+  not matched to its own surface (fixed the same way); mixed picture + video drop now toasts. The same reviewer
+  confirmed those fixes and, on the board path, found: the drop point was converted to board coordinates only after
+  the server call (a pan / zoom / Tab meanwhile moved it) — now `canvasCtl.toWorld` at drop time, `at.world`; and
+  `placeAssetsAt` read the live `boardId` across its awaits, so switching boards mid-placement put the rest on the
+  new board (library drags too) — now it captures the board id and stops when it changes (and pushes no undo step
+  then: the shared undo stack would have run it against the new board). The reviewer confirmed all fixes. Not fixed (edge case):
+  closing and reopening the same board while files are added can race its `open()` load (the server copy is right;
+  a reload shows it). Not checked in a browser: a fresh asset without width / height yet lands as a square.
+
+## 0.179.5 — 2026-12-08 — A note's edit mode: just a cross on its pictures, no round badge under it
+- **What:** the × on a note card's pictures in edit mode (the pencil) sat on a dark round badge with a light rim; the
+  owner asked for the cross alone. Now it is a bare white cross with a dark drop shadow (readable on light pictures),
+  red on hover / focus.
+- **Where:** `app/static/annotate.js` CSS `.an-xpic` / `.an-xpic svg` / `.an-xpic:hover`.
+- **Notes:** the button box stays 22×22 px so it is still easy to tap on a phone; only its background and border went.
+  The composer's pending-shot `×` (`.an-pshot button`) is a different control and is unchanged. Not checked in a
+  browser here (no ffmpeg / Playwright on this machine): run `tests/note_edit_e2e.cjs` where they are.
+  Review (fresh agent): one bug — `.an-nprev svg { position: absolute; inset: 0 }` also caught the cross's svg, so on
+  frame / page / view previews it sat in the button's top-left, not centred (on attached shots it was centred); fixed
+  with `position: static` on `.an-xpic svg`; the same reviewer confirmed the fix.
+- **Also (test only):** `tests/r0_3d_e2e.cjs` checks a note on a splat — the screenshot button's shot and the card's
+  view picture show the splat (a report of "no picture on a splat" turned out to be old notes; both work). Gotcha:
+  Playwright `waitForFunction` with an `async` predicate is always truthy (a Promise) — keep pixel predicates sync.
+  Reviewed by a fresh agent: two nits (label, `#annoBtn` instead of Escape at the end) applied and confirmed.
+
+## 0.179.4 — 2026-12-08 — 3D: drawing in a note's edit mode joins the note; a note's views listed in the order added
+- **What:** two 3D note card bugs. (1) With a note in edit mode (the pencil), a stroke stayed loose until the + block,
+  so the card's picture showed the drawing as of the last + and did not follow further strokes. Now a drawing made in
+  edit mode joins the note at once on the view on screen (a new view is made when the camera is on none), as on a
+  picture's sheet. (2) A note's view pictures were in view-number order, so a view added later with a lower number
+  (an older view) came first. Now the note's own view (the big picture) leads and the rest are placed by the note's
+  first drawing there: added later = last; views with only a picture text follow, by number. The report / export uses the same order.
+- **Where:** `app/static/annotate.js` `sheetAttach` (3D branch: needs `d.ctx.vk`, which `ctxNow(false, true)` in
+  newItem / paste / duplicate makes), new `viewsByDrawn(vks, own, vk0)` used by `view3dPreviews` and the export's
+  3D branch; `tests/r0_3d_e2e.cjs` (a second note on view 2, its edit mode, the saved camera back to view 1, two
+  strokes: both join, view 1's picture last and showing both — fails without the fix), MANUAL.
+- **Notes:** video keeps the old behaviour (in edit mode strokes stay loose until +). The "views" chips above the
+  composer keep view-number order (they are views, not a note's pictures). `created` of a drawing attached by + is
+  when it was drawn, not when it was attached: a loose drawing made long before, then +, sorts by its drawing time.
+  Review (fresh agent): no bugs. Nits applied: the own view pinned first (else a sketch made before the note's view
+  led the card and the export's main frame), two comments (sheetAttach, beginMark) corrected; the same reviewer confirmed them, and on its note the own view leads
+  only when it has a drawing (a caption-only own view would else become the export's main frame, unlike the card).
+
+## 0.179.3 — 2026-12-08 — 3D: a click on the picked note's picture after a camera move keeps its drawings
+- **What:** bug fixed: click a 3D note's picture (the note picked, its view and drawings shown), orbit away, click the
+  picture again — the view came back but the drawings did not until a third click. The second click toggled the pick
+  off (`goNote` is a toggle) while still restoring the view; unpicked while drawing with a new note in the making (a
+  draft in the composer, fresh loose drawings) or right after making one (`S.cleanPic`), the note's drawings hide.
+  Now a click on the picked note's **own-view** picture while the camera is off that view (`S.curVk !== ctx.vk`) only
+  goes back to the view (`goView` with the note's v3d / explode) and keeps the pick; on its view the click still lets go.
+- **Where:** `app/static/annotate.js` `onListClick` (the `own3` branch before the `.an-nprev[data-pt]` one);
+  `tests/r0_3d_e2e.cjs` (drawing on, a composer draft, the note picked, orbit, click: still picked, drawing shown —
+  fails without the fix), MANUAL.
+- **Notes:** only the own-view picture (`.an-nprev:not([data-vk])`); other-view pictures already never toggled. A
+  click on the card text still toggles as before. Video note frames (`data-pt`) unchanged. The branch also needs
+  `S.views.has(ctx.vk)` (a ctx without a camera makes no view: goView would do nothing and the click could never let go).
+  Review (fresh agent): no bugs; that guard (nit) and a test for "on its view a click lets go" added on its advice;
+  the same reviewer confirmed both.
+
+## 0.179.2 — 2026-12-08 — 3D: views with drawings not added always listed in the notes panel; a chip turns drawing on
+- **What:** a 3D model's views holding drawings not added to a note were listed (the numbered chips above the
+  composer) only while a note was being made, so an earlier sketch's views stayed out of sight until the next stroke.
+  Now they are always listed, also with drawing off (label *Views with drawings not added*; while composing it stays
+  *Views of this note* with the camera chip and the dashed "new" one). A chip (click / tap) turns drawing on and goes
+  to its view — the same as a loose-drawing mark on a video's timeline (`renderMarks`).
+- **Where:** `app/static/annotate.js` `renderViews()` (label now part of the cached `dataset.sig` markup) and its
+  click; CSS `.an-panel.an-read .an-compose` (read mode hides the composer except a shown `.an-views`, via `:has`);
+  `app/static/labels.js` `views.loose`; `tests/r0_3d_e2e.cjs` (a loose drawing's view listed after reopening, chip
+  turns drawing on and goes back; passes), MANUAL.
+- **Notes:** with drawing off the "on" chip is `S.curVk` (tick's view lookup); with it on, `ctxNow(false)` as before.
+  Without "write" `toggle(true)` refuses and the chip only moves the camera. Review: the fresh reviewer agent was cut
+  off by the API usage limit before reporting — **this change is not reviewed yet**; the next session should run the
+  review (CLAUDE.md) before committing.
+
+## 0.179.1 — 2026-12-08 — Colour correction: lasso cursor with + / −, brush shows + / −, a brush cut draws no tangle
+- **What:** the colour correction tool's cursor shows what a press will do. Lasso mode: a lasso cursor (was a
+  crosshair; with Shift held it showed the "pointer" hand), with a **+** / **−** badge over an area that Shift / Ctrl
+  or the bar's + / − would add to / cut. Brush mode: the + / − in the middle of the brush circle (also while the part
+  is drawn). Shift / Ctrl now update the cursor on key press, not only on the next mouse move. Bug fixed: while a
+  brush **cut** was drawn, the dashed outline showed all the stroke's own overlapping outlines inside the cut (a
+  tangle where the brush passed) until release.
+- **Where:** `app/static/annotate.js`: `gradeOpNow()` (the op a press would do; as onDown: a target area needed, else
+  "" — Ctrl / − outside every area stays the eraser), `lassoCursor(op)` (cached SVG data-URI cursor, hotspot 2 22,
+  fallback crosshair), `updateCursor` grade branch, the brush circle in `renderSel` (`.an-gsign` paths),
+  `S.shiftHeld` + `shiftChanged`, the document key listeners (`modKey`: Ctrl / Shift ignored during a drag, as
+  onMove), `gradeSvg` masks; `tests/grade_parts_e2e.cjs` + `tests/test_grade_parts.py` (cursors, signs, the cut's
+  mask, a brush cut that bakes), MANUAL.
+- **Notes:** outline masks in `gradeSvg` while a part is drawn: an added shape's lines show only outside **every**
+  shape (`angm`: white rect, all shapes black — so the old edge crossing a cut no longer shows inside it); a cut's
+  lines show only inside the final area (`angs`: shapes in order, add white, cut black — the cut's interior, where a
+  brush stroke's overlapping segment outlines lie, is hidden). Each edge still shows one half of its 4 px line. The
+  baked result (rings) is unchanged. Not done: the HTML review page / phone app have no grade add / cut tool.
+  Ctrl key down / up now updates `S.ctrlHeld` at once for every tool (before: on the next pointermove), so e.g. the
+  brush circle turns into the eraser's while Ctrl is held for Ctrl+Z. `onUp` (mouse) resyncs Ctrl / Shift / Meta.
+  Review (fresh agent) found: `effTool()` ignored Shift with the bar's − on (an eraser circle / cursor shown where the
+  press adds or draws a new area); Ctrl+Meta showed − but adds; a modifier released mid-drag left the sign stale
+  until the next move. All fixed (effTool / gradeOpNow honour Shift and `S.metaHeld`, onUp resyncs); effTool's last line also skips Ctrl+Meta, as onDown). The same reviewer confirmed every fix.
+  (0.179.0 is another session's, in progress at the time of writing.)
+
+## 0.178.1 — 2026-12-08 — Colour correction: a new area shows only its outline, no dead transform frame
+- **What:** after drawing an area with the colour correction tool (`G`) the area stays selected (its values in the
+  bar), but it also got the transform frame, whose handles do nothing with that tool. Now, while `G` is active, a
+  selected area shows only its marching outline; the select tool (`V`) still gives it the frame.
+- **Where:** `app/static/annotate.js` `xfSel()` (editSel minus grade areas while `S.tool === "grade"`), used by
+  `handles()` and the `RC.xfSvg` call in `renderSel()`; `tests/grade_parts_e2e.cjs` + `tests/test_grade_parts.py`
+  (`drawnFrame` / `selectFrame`; fails without the fix), MANUAL.
+- **Notes:** handles only ever work with the select tool (pointerdown / updateCursor call `handleAt` only there), so
+  the filter changes drawing only. Deliberately narrow: other non-select tools still show the (dead) frame after
+  Ctrl+A or after typing text — `xfSel = select ? editSel() : []` would drop all of them but also the frame cue after
+  typing text; left as a product call. Review (fresh agent): no bugs found, nothing to confirm.
+
+## 0.178.0 — 2026-12-08 — Note edit mode: × on its pictures, + adds the frame on screen; the last frame's picture goes with its drawings
+- **What:** the pencil on a note card (or double-click its text; touch: tap the card, then the pencil) opens a lasting
+  **edit mode** (dashed edge) instead of a field that closed on blur: the note stays picked while the clip is moved,
+  the model turned and drawn on. Text: Enter saves + leaves, Esc drops the typing + leaves, leaving the field saves and
+  stays. Each own picture gets a **×** (frame / view / the picture: its own non-reply drawings + that caption are
+  deleted; an attached picture: off the note + its caption). A **+** block after the pictures (mouse: on hover; touch:
+  always) adds the frame / view on screen: loose drawings shown there go into the note; with none, the view as shown
+  is uploaded into `shots` (refused with a toast if the note already has that picture). Bug fixed: deleting a video
+  note's last drawing left a clean frame on the card — the card no longer shows the fallback frame (`ctx.t`), for
+  text-only notes too (they keep their timeline mark). Also fixed: double-click on the text of the already picked
+  note did nothing (the first click unpicked and rebuilt the list; the second click now opens editing).
+- **Where:** `app/static/annotate.js` (`S.editId`, `editNote` / `endNoteEdit` / `saveNoteText` / `noteEditor` /
+  `paintNoteEdit` / `removeNotePic` / `addFrameToNote` / `addFrameKind`, renderPanel carries the focused field over,
+  `notePreview` → `noteFrames(n, false)`, onListClick × / + / Go to / reply / second-click edit, a list `mousedown`
+  keeping the field focused, `beginMark` and reference images keep the pick in edit mode, `applyBusy` waits only on a
+  focused field, composer lookups scoped to `.an-compose .an-input`, CSS `.an-xpic` / `.an-addf` / `.editing`),
+  `app/static/labels.js`, `tests/note_edit_e2e.cjs` + `test_r0_annotate.test_note_edit`, MANUAL, ARCHITECTURE.
+- **Notes:** the edit field has class `an-nedit` + `data-ned`, **not** `an-input` (that class is the composer's and is
+  looked up by it). renderPanel keeps the live field only while focused (an unfocused one already saved on blur;
+  rebuilding it from the note's text keeps live updates). Not done: the phone app and the HTML review page have no
+  edit mode / ×/+ yet (their own note editors); report.js / the phone still show the text-only fallback frame.
+  Pre-existing, not from this change: `test_r0_annotate.test_geometry_golden` fails on clean HEAD too (0.01 px diffs).
+  Review (fresh agent) found: the edit field kept `.an-input`, so `querySelector(".an-input")` (addNote, undo of a note,
+  focus-composer, dictation, viewMode) hit it — a note added from the composer took the edited note's text; typing lost
+  when the status filter hid the card; "Go to" dead in edit mode (also audio); a reply opened with unsaved typing was
+  wiped; a stale save over a live update; + capturing a flat copy of the note's own drawings. All fixed; the same
+  reviewer confirmed every fix. Left: hidden (eye off) loose drawings on the frame are attached by + too; an open
+  caption editor in the card is rebuilt by × / + (the existing render pattern).
+
+## 0.177.1 — 2026-12-08 — ShotGrid form: the sign-in choice is stored, old setups without a key offer the account; "Note status codes" explained
+- **What:** Add Tracker → ShotGrid / Settings… opened on *API script* whenever a script **name** was saved, even
+  without its key (the owner's site had `"script": "sight"` left from before 0.177 and never saw the new sign-in).
+  Now the choice is stored (`auth: "script"` too, not only `"user"`); with none stored (setups from before) it opens
+  on *My ShotGrid account* unless a key is saved; the name stays filled for switching back. The field
+  "Note statuses" is now **"Note status codes (only if not opn / ip / clsd)"** with a tooltip saying what it does
+  (Sight's Open / In progress / Done ↔ the Note's `sg_status_list`, empty = standard codes).
+- **Where:** `app/shotgrid.py` `status()` (`shown`) and `configure()` (stores `auth: "script"`, a missing `auth`
+  keeps the stored one, the session goes when not `"user"`, a lone `{"auth": "script"}` deletes the file), `app/static/shotgrid-core.js` (statusMap label / title, phone
+  label too), `tests/test_shotgrid.py` (session test), `tests/trackers_e2e.cjs` (expects "user", picks the script),
+  MANUAL, docs/SHOTGRID.md.
+- **Notes:** `configure()` with `auth` missing keeps what is stored (`"user"`, `"script"` or nothing); only
+  `== "user"` is ever tested elsewhere, so a stored `"script"` is safe for `tracker()` / sessions / sudo. A session
+  is dropped whenever the result is not `"user"`. Pause and Remove keep the script choice (Remove only drops the key).
+  Review (fresh agent): my first version derived the choice from the key alone, so a script-mode Save / Test before
+  the key was typed (or a site change that drops the key) flipped the form back to the account and hid the key field
+  the message pointed at. Fixed by storing the choice; the same reviewer confirmed the fix and found nothing new.
+
 ## 0.177.0 — 2026-12-07 — ShotGrid: sign in with your own account (browser), re-login window on expiry
 - **What:** Add Tracker → ShotGrid now offers **Sign in with: My ShotGrid account** first (API script stays as the
   other choice; its fields show only when picked). *Sign in…* opens ShotGrid's own sign-in page in the default
@@ -151,260 +353,3 @@ Add new entries directly below this line.
   the old code fails it (26.7 / 40 / 33.3 %), checked by disabling the call.
   The same reviewer confirmed the test change (no autoplay race after the pause, the `v_3.mp4` fixture disturbs no other
   R0 step).
-
-## 0.174.0 — 2026-12-04 — A drop on a single file switches the mode; a layer removed in Compare stays removed
-- **What:** library files dropped on the viewer in *Single* (or the touch *Add the N selected* row there) switch the
-  mode at once: videos dropped on a video → *Sequence* (the next mode after Single), anything else (pictures, a mix,
-  files on a picture) → *Compare*. A layer removed in the compare (middle-click on its chip, × on touch) is forgotten:
-  Esc / ✕ / a mode switch do not bring it back into the viewer's set, nor does the library-selection fallback (library
-  beside the viewer). When removals leave one layer, that file goes on alone in *Single* (it used to close the compare
-  only at the very last layer).
-- **Where:** `app/static/index.html` (`viewerDropIds` Single branch → `switchViewMode`; `addToCompareStack(ids, quiet)`
-  returns the added files; compare host `onRemove` / `openInLight` / `onClose`; `cmpGone`; `light.gone` read in
-  `lightCompareIds`, cleared in `showInLight` for a file outside the set, cleared per id by a re-drop; `lightShowSet`
-  resets the set for a one-file list), `app/static/compare.js` (`remove()`: `host.onRemove`, ≤2 layers → close +
-  `host.openInLight(rest.a, [rest.a])`; host contract comment), `tests/r0_compare_e2e.cjs`, MANUAL.
-- **Notes:** a host without `onRemove` / `openInLight` (Coreline) just closes at ≤2 layers. Removing the lightbox's own
-  file: the `onClose` microtask moves the lightbox to the first remaining layer on a plain close (a mode switch moves it
-  itself first). Removing a clip of a sequence under the compare ends that sequence; its clips go to `cmpStack` first
-  (a sequence opened from the selection keeps them in `seq.list` only). Deliberately: the last-layer path drops the
-  files the compare limit cut (`vcut`) — "the last one alone"; `light.gone` is not cleared on a new compare; two quick
-  drops in Single may open two compares in a row (the second wins, one flash). Pre-existing limit kept: layers added
-  in an open compare (`cmp.add`) are not given to the lightbox's set on a plain close.
-  Review (fresh agent) found: the lightbox's own removed file came back on Esc; a removed sequence clip stayed in
-  `seq.list`; `gone` never cleared; a file dropped back into the compare stayed in `gone`; the test step did not
-  exercise `onRemove`; the Single *Add* note was stale. All fixed; second round found the sequence fix losing clips of
-  a selection-opened sequence and `gone` being cleared on a step inside the set — fixed. The same reviewer confirmed every fix (the `onClose` save / restore of `gone` is needed when the set was the removed file alone).
-
-## 0.173.1 — 2026-12-04 — Smaller release builds: no PyMuPDF layout models, one zstandard backend, stripped binaries
-- **What:** the packaged app is about a quarter smaller (Linux build 590 → 426 MB; macOS/Windows shrink by the same
-  parts, Windows less because it is not stripped). No feature changes.
-- **Where:** `build_app_macos.sh`, `build_exe.bat`, new `tools/pyinstaller_hooks/hook-pymupdf.py`, `release.yml` (a
-  branch push that changes `tools/pyinstaller_hooks/` now runs the build too).
-- **Notes:** what the bundle weighs (Linux, before): ffmpeg 165 MB, USD (pxr + usd_core.libs) 180 MB, PyMuPDF 105 MB
-  (49 MB of it `pymupdf/layout` ONNX models), numpy 37 MB, zstandard 23 MB (C and cffi backends), Sight itself ~9 MB.
-  Trims: (1) the hook overrides pyinstaller-hooks-contrib's `hook-pymupdf.py` (`--additional-hooks-dir` wins) and
-  collects PyMuPDF's data minus `layout/` and `mupdf-devel/` (headers + static lib); `--exclude-module pymupdf.layout` too, so `find_spec` in the frozen app says
-  layout is absent (Sight never uses it: only page rendering and `Story`). (2) `--exclude-module zstandard.backend_cffi`
-  / `zstandard._cffi`: the default import policy loads `backend_c`. (3) `--strip` on macOS/Linux only (the USD
-  libraries ship unstripped); Windows has no strip. Checked on a Linux build: PDF thumbnail, PDF report export, zstd
-  `.blend` thumbnail, USDZ → GLB all work. Not done (bigger, riskier): USD as an on-demand download, a slimmer ffmpeg.
-  Keep the new flags equal in both build scripts. Review (fresh agent): no bugs; checked hook priority (additional
-  hooks dir 1000 > contrib -1000), pymupdf 2.2 without layout (`_optional_import`), zstandard default policy, macOS
-  `strip -S` + re-sign. Its suggestions (CI path filter, drop `mupdf-devel`) are applied; it confirmed both fixes.
-
-## 0.173.0 — 2026-12-04 — The enlarged attached picture zooms and pans; page drags no longer light the file-drop zones
-- **What:** a note's enlarged attached picture / screenshot (a click on its thumbnail) zooms and pans like the viewer:
-  wheel about the cursor, right / middle drag, left drag, two fingers on touch. Double-click or F fits it, and a click
-  or tap closes it (as before). Dragging that picture, or a note's thumbnail, no longer lights the window's
-  "drop files here" zones.
-- **Where:** `app/static/annotate.js` (`showShot`: `attachViewerInput` on the `.an-shotview` overlay, a CSS transform
-  on its `<img>`, `S.shotFit`, `shotOpen()` export, the KeyF line next to the Escape one in `onKey`, `draggable="false"`
-  on the overlay picture and the panel thumbnails, CSS `touch-action: none`), `app/static/index.html` (`annotBase.viewZoomSettings`
-  = the viewer's theme; the keydown dispatch sends Esc / F to the annotator whose shot view is open, before Tab, the library
-  pane and the compare; `pageDragOn` in front of `osFileDrag`), `tests/r0_shots_e2e.cjs` (wheel, pan, F, double-click,
-  click closes, not draggable, a page drag leaves the zones dark; touch pinch + tap), MANUAL.
-- **Notes:** Chromium lists `"Files"` in `dataTransfer.types` for any dragged `<img>`, so `osFileDrag` took every in-page
-  image drag for an OS file. The fix is `pageDragOn`: set on an uncancelled window `dragstart` (external drags fire none),
-  cleared on dragend, after a drop, on the next press, and on a move with no button held. The overlay stops pointerdown /
-  wheel / dblclick / contextmenu / click from reaching the lightbox / compare / board, so they no longer react under it.
-  Pointermove / up are not stopped (viewer-input listens to them on window). The text plate (`.scp`) keeps its own presses.
-  Review (fresh agent) found: F / Esc never reached the overlay in Compare with annotating off, or with the library pane
-  under the cursor (they went to the compare / library); `pageDragOn` could stay set after a cancelled dragstart or an
-  outside drop and swallow the next real OS drop; the `contenteditable=false` selector; draggable thumbnails could still
-  be dropped on the frame as references. All fixed, and the same reviewer confirmed every fix.
-
-## 0.172.1 — 2026-12-04 — A rebuild closes the old Sight window instead of leaving it on a dead page
-- **What:** `build_exe.bat` used to `Stop-Process -Force` the running `dist\Sight\Sight.exe` only. Its Edge / Chrome
-  `--app` window is a separate process, so it stayed open on a dead page: every rebuild by an agent under an open
-  Sight left a stale "Sight <old version>" window behind. Now the build closes that window first (WM_CLOSE, a normal
-  close), then stops Sight.exe as before.
-- **Where:** new `tools/stop_dist_sight.ps1` (`-Dist <folder>`), called from `build_exe.bat` in place of the inline
-  PowerShell line.
-- **Notes:** the window is found by port: the browser's main process (no `--type=`) has
-  `--app=http://127.0.0.1:<port>/`, and `<port>` is what the build folder's Sight.exe listens on
-  (`Get-NetTCPConnection`). All visible windows of that browser process get WM_CLOSE, up to 5 s wait, a browser
-  that will not close is left alone (no force-kill: that brings Edge's "restore pages" prompt next time). Known
-  limit: Sight's browser profile `~/.sight/browser` is shared with a source run, so a source-run window that
-  Chromium handed over to the same browser process closes too, and the reverse — a build's window handed over to a
-  browser a source run started first — is not found (that command line carries the source run's port) and stays
-  open as before. Review (fresh agent): no correctness bugs (parse-checked and exercised under Windows PowerShell
-  5.1); it pointed out the reverse case, now documented in the script header and here; the same reviewer confirmed
-  that wording.
-  Background — the owner saw a dozen "Sight 0.141 … 0.170" tiles in Task View with no process behind any of them;
-  restarting Explorer cleared them (Explorer ghosts, Windows 11 Insider 26300). Could NOT be reproduced: a normal
-  close, killing Sight.exe then closing the orphan window, killing Edge outright, and a simulated rebuild (build
-  folder gone and back under an open window) all left no ghost. `set_window_app_id()` never clears the window's
-  AppUserModelID (MS docs ask for VT_EMPTY before the window closes) — suspected, not proven, deliberately left
-  as is. If ghosts come back, note what happened to the window first (sleep, monitor change, closed minimized,
-  another virtual desktop).
-  Tested on a copy of the build with its own `SIGHT_HOME`: the window closed, Edge exited, Sight.exe stopped in
-  ~3 s; a Sight running from another folder untouched.
-
-## 0.172.0 — 2026-12-03 — Compare bar: icon drop-downs, ◧ / Tab beside the library, greyed instead of hidden
-- **What:** the compare bar has the library button ◧ (left end, as in the lightbox), and `Tab` works in a comparison —
-  also one opened straight from the library (no lightbox under it): the library goes on the left, the comparison on
-  the right; closing that comparison takes the split away, the next one brings it back. The layouts Stack / Tile /
-  Row / Column are ONE icon button (the current layout's icon + ▾) with a menu (names + 1–4). Swipe and the split
-  direction are ONE icon drop-down: *Off* / *Side by side* / *Top / bottom* (like the guides button); `S` / `V`
-  unchanged. See-through, Over and Difference are icons (checkerboard, overlapping squares, half-filled circle), the
-  names in tooltips / aria labels. The Stack-only controls (swipe, See-through, Over / Difference, A / B) are greyed
-  out in the other layouts instead of hidden; guides and ✎ are greyed while the selected layer is hidden (a host with
-  `onView`, as Sight). The bar menus: ↑ / ↓, Space / Enter, Esc / Tab close; they take the keys before the compare's
-  annotator and the library pane. Opening a file (`toggleLight`) while a library-opened compare is up closes the
-  compare first (no lightbox hidden under it); beside a compare, Space over the library does nothing (a click selects). The mode
-  button (Single / Sequence / Compare) shows only its icon, count and ▾ — its name is in the menu and the tooltip
-  (lightbox and compare alike; the narrow-bar container query is gone).
-- **Where:** `app/static/compare.js` (`ICON`, `SWIPES`, the `.cmp-dd` drop-downs: `paintDd` / `openDd` / `closeDd` /
-  `pickDd`, Esc / ↑↓ in `onKey`, `closeDd` in `close()`; `paintBar` disables instead of hiding; `paintViewBtns` from
-  `reportView`; `.cmp-libb` + host `toggleLib` / `libOn`; the `[data-a=dir]` button is gone; help row `lib`; CSS),
-  `app/static/index.html` (`lightSplitOn` counts an open compare, `placeLightSplit` without a lightbox, `toggleLightSplit`,
-  `scrollGridToLight` on the selected layer, compare host `toggleLib` / `libOn`, `onOpen` / `onClose` re-run
-  `applyViewDom`, the Tab handler no longer skips an open compare, `paintModes` drops `.vm-l`), `labels.js`
-  (`compare.lib.*`, `compare.layout.btn`, `compare.swipe.off`, `compare.help.lib`, `compare.dir.x/y` without arrows),
-  tests `r0_compare_e2e.cjs` (Tab / ◧ beside a library-opened compare, desktop + touch; the layout and swipe menus;
-  greyed Stack options; icons; Esc closes a bar menu; the mode button has no name), `r5_compare_host_e2e.cjs` (the
-  menus, A / B disabled not hidden, no ◧ without `toggleLib`), `r0_ui_snapshot.json` (regenerated: only the compare
-  bar's texts and the compare "?" list changed), MANUAL, ARCHITECTURE.
-- **Notes:** guides in compare were checked against the lightbox and could not be made to miscount: images of three
-  sizes / aspects, an H.264 clip, a 2:1-SAR clip, 1080p, Stack / Tile / Row, zoomed, beside the library — the ruler
-  numbers are the selected layer's own pixels (as the lightbox's, decoded size) and sit on the picture's edges. The
-  guides are per file (`guides.js` keeps the mode per asset id), so selecting another layer shows that file's guides
-  — off if never set for it; that may be what looked wrong. Ask the owner for the case if it comes up again. Not done:
-  the lightbox still hides (not greys) mirror / guides for 3D / PDF / audio, and the library's own *Sequence /
-  Compare* button keeps its name. Tab is refused while the compare's annotator has its help or stamp pop-up open.
-  Review (fresh agent) found: library Space / context-menu Open building a lightbox unseen under a library-opened
-  compare (taking its RAM windows); bar-menu Esc / arrows swallowed by the compare annotator or the library pane;
-  ↑ from an unfocused menu landing on the wrong row; Space on a row playing instead of picking; Tab leaving the menu
-  open; an unused label. All fixed (`ddKey`, exported and called by index.html before Tab / the annotator / the
-  library keys; `toggleLight` closes the compare); then its edge case (focus moved to the search with `/` while a menu
-  is open) — the menu now closes there. The same reviewer confirmed every fix.
-
-## 0.171.0 — 2026-12-03 — Drops join any viewer mode; one Sequence / Compare button; a size limit for Compare
-- **What:** library files dragged from the library beside the viewer (Tab) onto the viewer — anywhere, bars included —
-  join what is open at once in every mode: *Single* → the viewer's set, *Sequence* → new clips at its end (pictures go
-  to the set), *Compare* → new layers. While annotating, pictures dropped on the frame are still references; the
-  other files of that drop join the viewer. Touch: with the library beside the viewer, the mode menu shows *Add the N
-  selected* (a finger cannot drag tiles). The dragged pile of tiles now draws over the lightbox / compare. The mode
-  *One file* is now *Single*. The library's *▶▶ Sequence* and *Compare* buttons (top bar and touch bar) are ONE
-  button: with 2+ videos selected it is Sequence, otherwise Compare, opened as *Tiles*. Overload guard: a comparison
-  holds at most 8 HD videos (a clip over ~2.5 MP counts 2), 400 MP of stills and 16 layers; over that it opens the
-  first that fit (the focus file first, two always) and says how many were left out; the mode menu warns. Sequence
-  has no limit (one clip is decoded, plus the next preloaded): hundreds of shots back to back are fine.
-- **Where:** `app/static/compare.js` (`CMP_LIMIT`, `cmpFit`, `open(ids, focus, session, opts)` with `opts.layout`
-  through `C.pBase` so it is not saved as the preference, `resolve`, `add`, the "+ Add" menu checks the limit, toast
-  duration), `app/static/index.html` (`viewerDropIds`, `bindViewerDrop` on the `.light` wrap and the compare overlay,
-  `seqAppend`, `seqQueueMarks`, resumable `seqProbe`, `selViewMode` / `paintViewSelBtn` / `viewSelection`,
-  `#viewSelBtn` / `#tsView`, `vmodeRows` limit note + the *Add* action row, `switchViewMode` keeps the whole set
-  after a cut compare, `VM_NAME.one = "Single"`, `.drag-ghost` z-index), `annotate.js` (`onRefDrop` while
-  annotating), `labels.js`, tests `r0_compare_e2e.cjs` (cmpFit numbers, Tiles from the button, drops on compare /
-  sequence, touch *Add*), `r0_ui_e2e.cjs`, `r0_ui_snapshot.json` (regenerated), MANUAL, ARCHITECTURE.
-- **Notes:** K, Space and the right-click menu keep both actions; K opens compare in the last layout (only the button
-  forces Tiles). The limit lives in compare.js, so the Coreline host gets it too. The limit's numbers are a judgement,
-  not measured on weak machines; tune `CMP_LIMIT` if needed. Not done: layers added in a compare are not given back to
-  the lightbox's set on a plain close (Esc / ✕; the mode menu carries them) — as with "+ Add" before; the drop cursor
-  shows "copy" even over a 3D / PDF lightbox (the drop then only toasts). The tests needed ffmpeg on PATH (the
-  runtime's `imageio_ffmpeg` binary copied as `ffmpeg.exe`), else the R0 suites skip.
-  Review (fresh agent) found: a compare cut by the limit shrank the set for good on the way back; pictures dropped on
-  a sequence fell out of the set at the next cut; non-picture files dropped while annotating fell through with the
-  selection rolled back; no touch way to add files to an open sequence / compare; two huge stills opening as a
-  one-layer compare; the menu's count ignoring the focus-first order; a misleading toast after a close mid-drop. All
-  fixed; the first fix (restore a superset `vset`) brought back removed layers / stale sets, so it became
-  `light.vcut` (only the files the cap left out, set by the open `switchViewMode` made, guarded by `vcutGen`), and the
-  touch *Add* row is skipped on a PDF / 3D file. The same reviewer confirmed every fix.
-
-## 0.170.0 — 2026-12-03 — Notes panel vs the tracker: sync on opening, amber when out of sync; timeline marks on their frames
-- **What:** a file linked to a tracker reads the tracker's notes when it opens. If it has no notes here and the tracker
-  has some, it syncs at once. Otherwise, while the two differ (a note on one side only, or open on one and done on the
-  other), its link button (SG ▾ / CL ▾) turns amber (its title says why) and Sync in the popover is marked. While a sync
-  runs, the panel below the header is shut (inert, dimmed) under a spinner and "Syncing…"; close stays live. Video
-  timeline marks now sit where the paused playhead stands on their frame (a quarter into it), not at the frame's start:
-  on a 10-frame clip the dot looked a frame off. Pending screenshots in the composer are 46 px squares (cover).
-- **Where:** `app/static/annotate.js` (module-level `TRK_SYNCING` / `TRK_AUTO`; `TRKCHK`, `trkCheck`, `trkStale`,
-  `paintTrkStale`, `paintSyncing`, `syncingHere`, `trkState.busyAid`, `S.loadFailed`; hooks in `load`, `setLock`,
-  `syncPanel`, `paintLock`, `renderPanel`, `paintBoardPanel`, `trkPaint`, `trkSync`, the `sight-trackers` event;
-  `renderMarks` uses `landAt`; `.an-syncov` / `.an-spin` / `.stale` / `.an-pshot` CSS), `labels.js` (`trk.stale`), new
-  `tests/test_sg_stale_ui.py` + `sg_stale_e2e.cjs` (fake ShotGrid, desktop + touch), `cl_view_e2e.cjs` (the empty
-  Coreline copy now syncs on opening), `r0_lightbox_e2e.cjs` (playhead on its mark), MANUAL, ARCHITECTURE.
-- **Notes:** the remote read is `adapter.openNotes` + `noteKey`, the same as the tiles' openCount. Local tombstones are
-  not "missing" (the sync keeps them deleted). Coreline's foreign copies (noteKey false) carry no source key, so they
-  only cover as many missing tracker notes as there are copies, deleted copies included. There is no auto-sync while the
-  file is locked (`openTrkItem`'s check / replace of a tracker copy, a record gone from the tracker): `setLock` checks
-  again when the lock goes. There is also none after a failed load, during an export, or when another annotator (compare)
-  is already syncing that file. It happens once per file and tracker in a session (no loop through `load()`). The read
-  waits 300 ms, so flipping through files reads only the one you stop on. The cover follows the file being synced, not
-  the annotator. Note-card previews were already square with cover-crop (checked at 1800×200 / 200×1800); only the
-  composer's pending screenshots were not. Not done: the phone app / HTML page (no indicator there), the sequence and
-  compare bars' marks (still at the frame start). `test_r0_annotate.test_geometry_golden` (0.01 px drift) and
-  `test_coreline.ConfigTest.test_store` (POSIX 0o600 on Windows) fail on HEAD too; they are unrelated.
-  Review (fresh agent) found: foreign Coreline copies amber forever; auto-sync ignoring the lock; the cover shutting
-  another file's panel; two annotators syncing one file; a sync clearing another file's amber; a blocked auto-sync
-  never retried; a busy export using up the one attempt; auto-sync after a failed load; reads on every flip; a panel
-  rebuilt mid-sync with no cover. Then, in round two: a local `host` shadowing the host object (the export guard was
-  dead), and deleted foreign copies. All are fixed, and the same reviewer confirmed each fix.
-
-## 0.168.0 — 2026-12-03 — One mode drop-down in the viewer and compare
-- **What:** the viewer's mode is now ONE drop-down button (icon + mode name + file count + ▾) with *One file /
-  Sequence / Compare*, always in the same place in the lightbox bar and in the compare bar. It replaces the
-  "One · Sequence · Compare" segment (shown only with 2+ files), the lightbox's ⧉ compare button (hidden / grey /
-  counting by state) and the compare's ⧉ "close the comparison" button. A mode that can't be used stays in the menu,
-  greyed, with what it needs; with one file Compare becomes *Compare versions*. Owner: controls that came and went
-  with the state were frustrating.
-- **Where:** `app/static/index.html` (`VM_ICON`, `vmodeRows`, `paintModes`, `closeVmPops`, Esc / outside-press
-  capture listeners, `paintLightModes`; `paintCmpBtn` now only repaints the menu; `#cmpBtn` removed;
-  `compareFromContext(opt)` with `fromLight`; `.vm-*` CSS, container query on `.light-bar` / `.cmp-bar`; help rows),
-  `app/static/compare.js` (`.cmp-modes` is `.vm-anchor`; `.cmp-lbtn` hidden when the host has `paintModes`; bar
-  click listener returns when `C` is null; help row `mode`), `labels.js`, tests `r0_compare_e2e.cjs` (the menu:
-  greyed rows, Esc, count, compare ↔ one ↔ sequence, touch), `r0_ui_e2e.cjs` + `r0_ui_snapshot.json`, MANUAL,
-  ARCHITECTURE.
-- **Notes:** K and the library's *▶▶ Sequence* / *Compare* buttons are unchanged (those act on the library
-  selection, not the viewer's mode). The Coreline compare host has no `paintModes` and keeps its ⧉ button. Under
-  620 px of bar width the button drops its label (icon + count + ▾) so the bar does not wrap — the 1.75× scale
-  test needs that. The snapshot was regenerated; it also picks up the review panel's existing "Syncing…" text
-  (the snapshot had been stale). 3D / audio / documents still show the button: Sequence / Compare greyed with the
-  reason (kept for a stable bar).
-  Review (fresh agent): no serious bugs. Fixed what it found: a menu left open behind the compare / palette / ?
-  list ate the next Esc (now closed when those open, and Esc only handles the top bar's menu), *Compare versions*
-  offered for a PDF / missing file with versions, a repaint dropping keyboard focus from the open menu, the menu
-  running off the left edge on a wrapped narrow bar, *Compare versions* on a touch tap with the library beside
-  the viewer comparing the library's file. The same reviewer confirmed all five; its last note (annotator's own
-  ? list) was fixed as well.
-
-## 0.169.0 — 2026-12-02 — F / double-click take the turn off
-- **What:** in the lightbox, on a turned picture or video (Shift+R or an R-drag), `F` and a double-click
-  set the turn back to 0° (mirror / flip stay) and fit; the ? help says so. Unturned, they behave as before (F fits, double-click
-  toggles fit ⇄ 100 %).
-- **Where:** `app/static/viewers/view2d.js` (`unturnFit`, used by `lt.fit` and the `dblclick` handler),
-  `tests/r0_lightbox_e2e.cjs` (F and double-click on a turned picture), the help rows in `index.html`, MANUAL.
-- **Notes:** the returned `viewer.fit` (used by other callers) still only fits — only the user's F / double-click
-  unturn. Compare shows the stored turn but only edits mirrors; its F / double-click do not unturn. Version 0.168.0 was taken by a parallel session.
-  Touch: a phone cannot turn the view (Shift+R / R-drag need a keyboard), so there is nothing to reset there; a
-  double-tap is not promised (`touch-action: none` on `.view` may swallow the browser's dblclick).
-  Review (fresh agent): no correctness bugs. Fixed its notes: the ? help still said plain "Fit", MANUAL promised a
-  double-tap. Left as is: R held + double-click now unturns (was fit ⇄ 100 %); F during an R-drag is overwritten
-  by the drag. The same reviewer confirmed the fixes.
-
-## 0.167.0 — 2026-12-02 — Notes on audio files
-- **What:** an audio file in the lightbox gets the notes panel (speech-bubble button / `C`) with its composer: a
-  note is pinned to the player's time, shows as a numbered mark above the waveform (state colours), and a click /
-  tap on a mark or on the card's time plays from there. Replies, states, filters, review state, `.srev` export /
-  import and the text copy work as for pictures; no drawing tools.
-- **Where:** `app/static/annotate.js` (`supported` / new `drawable`, `audioEl`, `bindAudio`, `renderAudioMarks`,
-  `fmtClock`; audio branches in `ctxNow`, `ctxLabel`, `goNote`, `syncPanel`, `paintBoardPanel`, `loadVersions`,
-  `focusReady`; `.an-audio` CSS), `app/static/index.html` (`mountWave`: `.wave-track` / `.wave-marks`, calls
-  `annot.bindAudio`; `.wave-marks` CSS), `labels.js` (`notes.hintAudio`), new `tests/test_audio_notes_ui.py` +
-  `audio_notes_e2e.cjs`, FORMAT (audio ctx `{t}`), MANUAL, ARCHITECTURE.
-- **Notes:** no backend change — rows, counts and the `.srev` were never kind-specific. Audio has no viewer binding:
-  the player binds itself after `setAsset` (`S.au`). Deliberately not done: PDF / HTML page / ZIP exports, picture
-  texts, screenshots and tracker sync for audio (all need a picture), the HTML reviewer page and the phone app
-  (they do not open audio yet), notes in the inspector's small waveform. The A key on audio only toasts "not
-  supported". Unrelated failures seen while testing: `test_r0_views.R0Look` text snapshot is stale since 43bb492
-  (`aria-label: Entity type`), `test_annot_tools` cannot open the lightbox on a phone (the inspector takes the tap),
-  `test_r0_annotate.test_geometry_golden` failed once and passed on a rerun.
-  Undo is not offered for audio notes (Ctrl+Z / the undo button live in the drawing mode, which audio has not) —
-  as for a note deleted in read mode on a picture; intended.
-  Review (fresh agent): no crashes or data loss, the other kinds unchanged. Fixed what it found: a second click on a
-  card's time did not seek (the pick toggled off first), the mark kept its "picked" ring after Esc / an empty-list
-  click / closing the panel, a picture text typed on another file could be saved hidden into an audio note, any
-  mouse button on a mark seeked, the mark's hit area covered the top of the waveform. The same reviewer confirmed
-  the fixes; the e2e test covers the first, second and fourth.

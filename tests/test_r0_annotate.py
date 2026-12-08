@@ -4,6 +4,7 @@ undo / redo, the eye and onion skin. The page scripts list their checks:
 
   tests/r0_geometry_e2e.cjs   known drawings on known files -> exactly these rows (tests/fixtures/r0_geometry_golden.json)
   tests/r0_notes_e2e.cjs      notes, replies, states, delete, filters, the panel, picking, the reviewer name
+  tests/note_edit_e2e.cjs     a note card in edit mode: x on its pictures, the + block (0.178)
   tests/r0_tools_e2e.cjs      each tool, select / move / resize / turn, undo / redo, the eye, onion skin, touch
 
     python -m unittest tests.test_r0_annotate
@@ -30,6 +31,8 @@ def media(folder):
     (folder / "t_pic.png").write_bytes(png(2000, 1300, (60, 60, 70)))       # fit < 1: screen px != picture px
     make_video(folder / "t_clip.mp4", 320, 240, 25, 4)
     (folder / "u_touch.png").write_bytes(png(1200, 800, (70, 60, 60)))
+    make_video(folder / "e_clip.mp4", 320, 240, 25, 4)                     # note edit mode (note_edit_e2e.cjs)
+    (folder / "e_pic.png").write_bytes(png(1200, 800, (60, 80, 60)))
 
 
 @needs(ffmpeg=True)
@@ -67,6 +70,11 @@ class R0Annotate(LiveCase):
 
     def test_notes(self) -> None:
         self.assertReport(self.run_page("r0_notes_e2e.cjs"), min_checks=60)
+
+    def test_note_edit(self) -> None:
+        # A note card in edit mode: x on its pictures, the + block, the last frame's picture going with its drawings.
+        # A picture note with several drawings (sheets, ctx.pg, 0.179).
+        self.assertReport(self.run_page("note_edit_e2e.cjs"), min_checks=40)
 
     def test_tools(self) -> None:
         self.assertReport(self.run_page("r0_tools_e2e.cjs"), min_checks=50)

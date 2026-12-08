@@ -57,7 +57,20 @@ class GradeParts(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout[-4000:] + r.stderr[-4000:])
         res = json.loads(r.stdout)
         self.assertEqual(res["errors"], [])
+        # the lasso cursor shows + / − where a press would add / cut; the brush circle shows them in the middle
+        self.assertEqual(res["cur"], {"plain": "pointer", "shift": "lasso+", "ctrl": "lasso-", "barAdd": "lasso+", "barAddOut": "lasso"})
+        self.assertEqual(res["brush"]["plain"], [])
+        self.assertEqual(res["brush"]["shift"], ["+", "+"])
+        self.assertEqual(res["brush"]["ctrl"], ["-", "-"])
+        self.assertEqual(res["brush"]["drag"], ["-", "-"])
+        # a cut's lines are masked to the final area (the area's shape white, the cut black): no tangle inside the cut
+        self.assertEqual(res["brush"]["subMask"], ["#fff", "#000"])
+        self.assertEqual([r["rings"] for r in res["brushCut"]], [4])
         self.assertEqual(len(res["first"]), 1)
+        # drawn with the grade tool: selected (its bar, marching outline) but no transform frame; Select gives it one
+        self.assertEqual(res["drawnFrame"], {"ui": 0, "marching": 1, "props": True})
+        self.assertGreater(res["selectFrame"]["ui"], 4)
+        self.assertEqual(res["selectFrame"]["marching"], 1)
         self.assertAlmostEqual(res["first"][0]["x1"], 500, delta=6)
         # added: still one area, one ring reaching the added box, no stored strokes, the correction kept
         a = res["added"]

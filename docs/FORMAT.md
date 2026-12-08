@@ -270,7 +270,12 @@ placeholder is drawn.
 
 ### Context — `data.ctx`
 
-- Image / PSD: `null` — always visible.
+- Image / PSD: `null` — the picture's main sheet. **0.179+:** a drawing may carry `{pg: "<sheet key>"}` — another
+  drawing sheet of its note (Sight's edit-mode **+**: several separate drawings in one note on a still picture, the
+  counterpart of a video note's frames / a 3D note's views). A sheet shows only its own drawings: a reader that knows
+  sheets shows the main sheet (no ctx / no `pg`) on the cover and in the plain view, and a note's other sheets as
+  pictures of their own (`ctxVisible(c, {pg})`, the null key = the main sheet; picture text key `pg:<sheet key>`).
+  Notes keep `ctx: null`. Older readers (and the phone app so far) show every sheet's drawings at once, stacked.
 - Video: `{t, hold}` — the frame at `t` seconds; visible from `t` for `max(hold, one frame)`
   seconds; `hold: -1` = the whole clip. Notes take the same `{t, hold}`.
 - Audio (Sight 0.167+): notes only, no drawings. A note's ctx is `{t}` — seconds into the file (3 dp, the player's

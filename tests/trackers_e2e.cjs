@@ -56,11 +56,14 @@ const put = (body) => fetch(base + "/api/sg/config", { method: "PUT", headers: {
   await p.click("#trkKinds [data-kind=shotgrid]");
   await p.waitForSelector(SG, { state: "visible" });
   // the declarative form renders ShotGrid's fields as the hand-written block did (order, kinds, placeholders, titles)
-  // (0.177: "Sign in with" + the account line first — hidden here, a site with a script saved shows the script's fields)
-  await p.waitForFunction((s) => document.querySelector(s + " [data-auth]")?.value === "script", SG, { timeout: 5000 });   // (the status filled in)
+  // (0.177: "Sign in with" + the account line first; 0.177.1: a script name left without its key offers the account,
+  // the script name stays filled for switching back)
+  await p.waitForFunction(([s, v]) => document.querySelector(s + " [name=site]")?.value === v, [SG, site], { timeout: 5000 });   // (the status filled in)
+  assert.strictEqual(await p.inputValue(SG + " [data-auth]"), "user", "a script name without its key offers the account first");
+  await p.selectOption(SG + " [data-auth]", "script");
+  assert.strictEqual(await p.inputValue(SG + " [name=script]"), "sight", "the script name stays filled");
   const form = await p.$$eval(SG + " label:not([hidden])", (ls) => ls.map((l) => { const i = l.querySelector("input, textarea, select"); const all = [...l.querySelectorAll("input")];
     return [l.className, l.firstChild.textContent.trim(), i.tagName === "TEXTAREA" ? "textarea" : i.type, i.name || "", all.map((x) => x.placeholder).join("|"), !!l.title, !!l.closest(".trk-cache")]; }));
-  assert.strictEqual(await p.inputValue(SG + " [data-auth]"), "script", "a site with a script saved keeps the script");
   assert.ok(await p.locator(SG + " .trk-account").isHidden(), "no account line with the script");
   assert.deepStrictEqual(form, [
     ["field", "Site", "url", "site", "mystudio.shotgrid.autodesk.com", true, false],
@@ -69,7 +72,7 @@ const put = (body) => fetch(base + "/api/sg/config", { method: "PUT", headers: {
     ["field", "Script key", "password", "key", "none", true, false],
     ["opt", "Post as the reviewer", "checkbox", "sudo", "", true, false],
     ["field", "Reviewer logins", "textarea", "logins", "", true, false],
-    ["field", "Note statuses", "text", "", "opn|ip|clsd", true, false],
+    ["field", "Note status codes (only if not opn / ip / clsd)", "text", "", "opn|ip|clsd", true, false],
     ["field", "Media cache limit (GB)", "number", "cacheLimitGB", "Auto", true, true],
   ], "ShotGrid's fields");
   assert.strictEqual(await p.getAttribute(SG + " [name=logins]", "placeholder"), "Ann Lee = ann.lee@studio.com");
