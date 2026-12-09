@@ -235,6 +235,113 @@ const PROPS = {
   select: [],
 };
 
+// ---- the tool preview -------------------------------------------------------------------------------
+// While a tool's settings change, a card under the props bar shows a sample drawn with them through review-core's own
+// primitives (so it looks as the drawing will), at screen scale like the settings themselves — shrunk only when the
+// sample does not fit the card (its scale is shown then).
+const PV_W = 168, PV_H = 84;
+// The stand-in picture (reference images, colour correction): sky, sun, hills — colours that show a correction.
+const PV_PIC = "data:image/svg+xml," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 100" width="200" height="100"><defs><linearGradient id="s" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3d7bd9"/><stop offset="1" stop-color="#a9d4f5"/></linearGradient></defs><rect width="200" height="100" fill="url(#s)"/><circle cx="148" cy="28" r="13" fill="#ffd66b"/><path d="M0 74 52 40l38 28 28-18 82 50H0z" fill="#4f9b5a"/><path d="M0 100V82l62-20 50 22 38-10 50 26z" fill="#2c6b3a"/><path d="M14 100l10-30 10 30z" fill="#c0392b"/></svg>`);
+// A sample stroke as a hand draws it: base(t) for t 0…1 with a little steady jitter, smoothed as onMove smooths a
+// drawn stroke (so Smoothing shows), with a pen's pressure rising and falling along it (else 0.5, as a mouse).
+function pvHand(base, smooth, pen){
+  const n = 120, a = 1 - (Number(smooth) || 0) * 0.82, pts = [];
+  let sm = null;
+  for (let i = 0; i <= n; i++){
+    const t = i / n, [bx, by] = base(t);
+    const x = bx + 1.2 * Math.sin(i * 2.3 + 0.4), y = by + 1.8 * (Math.sin(i * 1.9) + Math.sin(i * 4.3 + 0.7)) / 2;
+    sm = sm ? [sm[0] + (x - sm[0]) * a, sm[1] + (y - sm[1]) * a] : [x, y];
+    if (pts.length && Math.hypot(sm[0] - pts[pts.length - 3], sm[1] - pts[pts.length - 2]) < 0.75) continue;
+    pts.push(Math.round(sm[0] * 100) / 100, Math.round(sm[1] * 100) / 100, pen ? Math.round((0.15 + 0.85 * Math.sin(Math.PI * t)) * 100) / 100 : 0.5);
+  }
+  return pts;
+}
+const pvWave = (t) => [18 + t * (PV_W - 36), PV_H / 2 - Math.sin(t * Math.PI * 2) * PV_H * 0.2];
+const pvLoop = (t) => { const a = t * Math.PI * 2, r = 1 + 0.07 * Math.sin(a * 3); return [PV_W / 2 + Math.cos(a) * PV_W * 0.28 * r, PV_H / 2 + Math.sin(a) * PV_H * 0.3 * r]; };
+// The sample of tool t with its style st (screen px): { items, extra: [x0, y0, x1, y1] boxes beyond the items',
+// pic: true = the stand-in picture under it all, over: markup on top }, or null (a tool with nothing to show).
+// o.pen: the last drawing was made with a pen (Pressure then shows; a mouse stroke has none), o.gradeLines: the
+// correction areas' outlines are on.
+function pvSample(t, st, text, o = {}){
+  const mk = (kind, sub, data) => ({ id: "pv-" + t, kind, sub, z: 1, data });
+  const pen = st.pressure !== false && !!o.pen;
+  if (t === "brush" || t === "pencil" || t === "marker"){
+    return { items: [mk("stroke", t, { color: st.color, size: st.size, opacity: st.opacity, pressure: pen, pen: t !== "marker" && pen, pts: pvHand(pvWave, st.smooth, t !== "marker" && pen) })] };
+  }
+  if (t === "lasso"){
+    // (Random: one of its patterns stands for them.)
+    const pattern = st.pattern === "random" ? RANDOM_PATTERNS[0] : st.pattern;
+    return { items: [mk("stroke", "brush", { color: st.color, size: st.size, opacity: st.opacity, pressure: pen, pen, close: true, pattern, fill: st.fill, fillOpacity: st.fillOpacity, gap: st.gap,
+      ...(st.hatchWidth > 0 ? { hatchWidth: st.hatchWidth } : {}), pts: pvHand(pvLoop, st.smooth, pen) })] };
+  }
+  if (t === "arrows"){
+    return { items: [mk("stroke", "arrows", { color: st.color, width: st.width, opacity: st.opacity, dash: st.dash, head1: st.head1, headSize: st.headSize, step: st.step, len: st.len, dir: st.dir, side: st.side, guide: st.guide !== false, pts: pvHand(pvWave, 0.5, false) })] };
+  }
+  if (t === "line" || t === "arrow"){
+    return { items: [mk("shape", t, { color: st.color, width: st.width, opacity: st.opacity, dash: st.dash, head0: st.head0, head1: st.head1, body: st.body, headSize: st.headSize, pts: [26, PV_H - 20, PV_W - 26, 20] })] };
+  }
+  if (t === "rect" || t === "ellipse"){
+    const ell = t === "ellipse" || st.shape === "ellipse";
+    return { items: [mk("shape", ell ? "ellipse" : "rect", { color: st.color, strokeOn: st.strokeOn, width: st.width, dash: st.dash, fillOn: st.fillOn, fill: st.fill, fillOpacity: st.fillOpacity, radius: ell ? 0 : st.radius || 0, opacity: st.opacity, x: 34, y: 16, w: PV_W - 68, h: PV_H - 32, rot: 0 })] };
+  }
+  if (t === "text"){
+    // Centred on the card: laid out at 0, 0, then moved by its box.
+    const d = { ...st, text, x: 0, y: 0, rot: 0 }, b = RC.textLayout(d).box, o = Math.max(0, st.outline || 0);
+    d.x = PV_W / 2 - (b[0] + b[2] / 2); d.y = PV_H / 2 - (b[1] + b[3] / 2);
+    return { items: [mk("text", null, d)], extra: [[d.x + b[0] - o, d.y + b[1] - o, d.x + b[0] + b[2] + o, d.y + b[1] + b[3] + o]] };
+  }
+  if (t === "pin") return { items: [mk("pin", null, { color: st.color, size: st.size, x: PV_W / 2, y: PV_H / 2, label: "1" })] };
+  if (t === "image"){
+    const w = 92, h = 46, x = (PV_W - w) / 2, y = (PV_H - h) / 2 - 3, bw = Math.max(0, st.border || 0), sp = Math.min(w, h) * 0.05 + bw;
+    return { items: [mk("image", null, { shot: "pv", x, y, w, h, rot: 0, crop: null, iw: 200, ih: 100, border: st.border, borderColor: st.borderColor, shadow: st.shadow, opacity: st.opacity })],
+      extra: [[x - bw - sp, y - bw - sp, x + w + bw + sp * 2, y + h + bw + sp * 2]] };
+  }
+  if (t === "eraser"){
+    // A stroke under the eraser's circle: Object takes the whole stroke (shown faded), Partial cuts the circle out.
+    const r = Math.max(1, (st.size || 0) / 2), cx = PV_W / 2, cy = PV_H / 2, pts = pvHand(pvWave, 0.5, false), runs = [[]];
+    for (let i = 0; i < pts.length; i += 3){
+      const inside = Math.hypot(pts[i] - cx, pts[i + 1] - cy) < r + 3;
+      if (st.mode === "partial" && inside){ if (runs[runs.length - 1].length) runs.push([]); continue; }
+      runs[runs.length - 1].push(pts[i], pts[i + 1], pts[i + 2]);
+    }
+    const op = st.mode === "partial" ? 1 : 0.3;
+    const items = runs.filter((p) => p.length >= 6).map((p, i) => ({ ...mk("stroke", "brush", { color: "#d0d4da", size: 6, opacity: op, pressure: false, pen: false, pts: p }), id: "pv-er" + i }));
+    const c = `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="#000" stroke-opacity=".6" stroke-width="3"/><circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="#fff" stroke-width="1.5"/>`;
+    return { items, extra: [[cx - r - 2, cy - r - 2, cx + r + 2, cy + r + 2]], over: c };
+  }
+  if (t === "grade"){
+    const brush = st.mode === "brush";
+    const it = mk("grade", null, { mode: brush ? "brush" : "lasso", ...(brush ? { size: st.size } : {}), feather: st.feather || 0, hue: st.hue || 0, sat: st.sat || 0, bright: st.bright || 0, contrast: st.contrast || 0,
+      pts: pvHand(brush ? pvWave : pvLoop, 0.5, false) });
+    return { items: [it], pic: true, noPrims: o.gradeLines === false };
+  }
+  return null;
+}
+// The card's markup for tool t: { svg, scale } (scale < 1: the sample was shrunk to fit), or null.
+function pvMarkup(t, st, text, o){
+  const s = pvSample(t, st, text, o);
+  if (!s || (!s.items.length && !s.over)) return null;
+  let b = [0, 0, PV_W, PV_H];
+  for (const bb of [...s.items.map((it) => RC.boundsOf(it)), ...(s.extra || [])]){
+    if (!bb.every(Number.isFinite)) continue;
+    b = [Math.min(b[0], bb[0] - 4), Math.min(b[1], bb[1] - 4), Math.max(b[2], bb[2] + 4), Math.max(b[3], bb[3] + 4)];
+  }
+  // (Grown to the card's proportions about the sample's middle, so the sample is not stretched.)
+  let w = b[2] - b[0], h = b[3] - b[1];
+  const cx = (b[0] + b[2]) / 2, cy = (b[1] + b[3]) / 2;
+  if (w / h < PV_W / PV_H) w = h * PV_W / PV_H; else h = w * PV_H / PV_W;
+  const vb = [cx - w / 2, cy - h / 2, w, h].map((v) => Math.round(v * 100) / 100);
+  let body = "";
+  if (s.pic){
+    body += `<image href="${PV_PIC}" x="${vb[0]}" y="${vb[1]}" width="${vb[2]}" height="${vb[3]}" preserveAspectRatio="none"/>`;
+    body += RC.gradeSvgMarkup(s.items, { href: PV_PIC, vb });
+  }
+  // (Pictures: the stand-in, not a shot.)
+  if (!s.noPrims) for (const it of s.items) body += RC.primsOf(it, null).map((p) => RC.primSvg(p.img !== undefined ? { ...p, src: PV_PIC } : p)).join("");
+  body += s.over || "";
+  return { svg: `<svg viewBox="${vb.join(" ")}" width="${PV_W}" height="${PV_H}" preserveAspectRatio="xMidYMid meet">${body}</svg>`, scale: PV_W / w };
+}
+
 const isDrawing = (it) => it.kind !== "note";
 // The props a drawing shows / takes: a closed brush stroke is a lasso (the lasso tool makes them; FORMAT.md keeps them
 // brush strokes with data.close).
@@ -3199,8 +3306,14 @@ export function createAnnotator(host){
         <button type="button" class="an-tool" data-act="panel" title="${TH("bar.panel")}">${ICON.panel}</button>
         <button type="button" class="an-tool" data-act="help" title="${TH("bar.help")}">${ICON.help}</button>
       </div>
-      <div class="an-props"></div>`;
+      <div class="an-props"></div>
+      <div class="an-pv" hidden aria-hidden="true"></div>`;
     bar.addEventListener("pointerdown", (e) => e.stopPropagation());
+    // The tool preview stays while a mouse rests on the props bar (touch has no hover: it goes after the last change;
+    // a tap leaves :hover stuck, so only a mouse's entry counts — and the bar must still be :hover, see pvLater).
+    const propsEl = bar.querySelector(".an-props");
+    propsEl.addEventListener("pointerenter", (e) => { if (e.pointerType === "mouse") pvHover = true; });
+    propsEl.addEventListener("pointerleave", () => { pvHover = false; });
     // While a text is being edited, the bar's buttons must not take the focus from it.
     bar.addEventListener("mousedown", (e) => { if (S.edit && !e.target.closest("input, select")) e.preventDefault(); });
     bar.querySelectorAll("[data-tool]").forEach((b) => {
@@ -3315,6 +3428,7 @@ export function createAnnotator(host){
     clearTimeout(styleTimer); styleTimer = 0;
     writeJSON("sight.annotate.styles", S.styles);
     pokeStyles();
+    if (S.on && id === S.tool) pokePreview();  // (the tool in hand: its defaults, shown)
     const name = hasLabel("toolName." + id) ? T("toolName." + id) : id;
     toast(TH("msg.toolReset", { name: esc(name) }));
   }
@@ -3442,6 +3556,52 @@ export function createAnnotator(host){
     el.innerHTML = html;
     el.hidden = !html;
     bindProps(el, tg, list);
+    // An open preview follows the tool's values (undo of a reset, a style changed elsewhere); a selection or another
+    // tool closes it.
+    if (pvShown()){ if (tg.items || pvEl().dataset.tool !== tg.type) hidePreview(); else pokePreview(false); }
+  }
+  // ---- the tool preview (pvMarkup): shown by a change to the tool's settings, gone PV_HOLD ms after the last one —
+  // kept while a value is dragged or a mouse rests on the props bar. Never for a selection: the drawing itself shows it.
+  const PV_HOLD = 1500;
+  let pvTimer = 0, pvHover = false;
+  const pvEl = () => S.bar?.querySelector(".an-pv");
+  const pvShown = () => { const el = pvEl(); return !!el && !el.hidden; };
+  // (One paint per frame: a dragged value changes on every pointermove, and renderProps after a click repaints too.)
+  let pvRaf = 0;
+  // (hold false: a repaint only — renderProps keeping an open card current does not keep it longer.)
+  let pvHold = false;
+  // Settings → Drawing → Tool preview (`sight.annotate.preview`, default on): read at each change, so the switch works
+  // without a reload in every annotator of the page.
+  const pvEnabled = () => readJSON("sight.annotate.preview", true) !== false;
+  function pokePreview(hold = true){
+    if (!pvEnabled()){ hidePreview(); return; }
+    pvHold = pvHold || hold;
+    if (pvRaf) return;
+    pvRaf = requestAnimationFrame(() => { pvRaf = 0; const h = pvHold; pvHold = false; if (paintPreview() && h) pvLater(); });
+  }
+  function paintPreview(){
+    const el = pvEl(), tg = propsTarget();
+    const m = el && !tg.items && S.styles[tg.type] ? pvMarkup(tg.type, S.styles[tg.type], T("preview.text"), { pen: S.lastPtr === "pen", gradeLines: S.gradeLines }) : null;
+    if (!m){ hidePreview(); return false; }
+    el.innerHTML = m.svg + (m.scale < 0.98 ? `<span class="an-pvk" title="${TH("preview.scale")}">${Math.max(1, Math.round(m.scale * 100))}%</span>` : "");
+    el.dataset.tool = tg.type;
+    el.hidden = false;
+    return true;
+  }
+  function pvLater(){
+    clearTimeout(pvTimer);
+    // (pvHover alone could stick: a bar taken away under a still mouse — the lightbox closed by a key — gets no
+    // pointerleave. The live :hover settles it.)
+    pvTimer = setTimeout(() => {
+      if (numDrag?.isConnected || (pvHover && S.bar?.isConnected && !S.bar.hidden && S.bar.querySelector(".an-props:hover"))) pvLater();
+      else { pvHover = false; hidePreview(); }
+    }, PV_HOLD);
+  }
+  function hidePreview(){
+    clearTimeout(pvTimer); pvTimer = 0;
+    cancelAnimationFrame(pvRaf); pvRaf = 0; pvHold = false;
+    const el = pvEl();
+    if (el && !el.hidden){ el.hidden = true; el.innerHTML = ""; }
   }
   function fmtNum(p, v){
     if (p.auto && !(v > 0)) return T("props.auto");
@@ -3457,6 +3617,7 @@ export function createAnnotator(host){
       S.styles[tg.type][p.k] = v;
       saveStyles();
       if (p.k === "shape") paintBar();  // the shape tool's icon follows its kind
+      pokePreview();
       return;
     }
     const ids = tg.items.map((it) => it.id).filter((id) => S.items.has(id) && editable(S.items.get(id)));
@@ -3478,6 +3639,7 @@ export function createAnnotator(host){
       if (ids.length) commit(ids, () => { for (const id of ids){ const d = S.items.get(id).data; for (const key of keys) d[key] = 0; } });
     }
     renderProps();
+    if (!tg.items) pokePreview();
   }
   // The areas' dashed outlines on / off while drawing (a device preference): to judge the correction without them.
   function toggleGradeLines(){
@@ -7194,6 +7356,12 @@ function injectStyles(){
 .an-bar, .an-props { pointer-events: auto; display: flex; align-items: center; gap: 2px; padding: 4px; border-radius: 10px; background: rgb(14 14 16 / .78); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border: 1px solid var(--an-border, var(--border)); box-shadow: 0 10px 30px rgb(0 0 0 / .35); flex-wrap: wrap; justify-content: center; }
 .an-props { padding: 3px 6px; gap: 6px; font-size: 11px; color: var(--an-muted, var(--muted)); min-height: 28px; box-sizing: border-box; }
 .an-props[hidden] { display: none; }
+/* The tool preview: a sample under the props bar while the tool's settings change (pointer-events none: drawing goes through). */
+.an-pv { position: relative; pointer-events: none; width: 168px; max-width: 100%; box-sizing: border-box; aspect-ratio: 2 / 1; height: auto; border-radius: 10px; overflow: hidden; border: 1px solid var(--an-border, var(--border)); box-shadow: 0 10px 30px rgb(0 0 0 / .35);
+  background: #3a3b41 repeating-conic-gradient(#34353a 0 25%, #404147 0 50%) 0 0 / 16px 16px; }
+.an-pv[hidden] { display: none; }
+.an-pv svg { display: block; width: 100%; height: 100%; }
+.an-pvk { position: absolute; right: 5px; bottom: 4px; padding: 0 4px; border-radius: 4px; font-size: 10px; line-height: 14px; color: var(--an-fg, var(--fg, #eee)); background: rgb(0 0 0 / .55); }
 .an-tool { width: 30px; height: 30px; border-radius: 7px; display: grid; place-items: center; color: var(--an-muted, var(--muted)); }
 .an-tool[hidden] { display: none; }
 .an-tool:hover { background: var(--an-surface-2, var(--surface-2)); color: var(--an-fg, var(--fg)); }

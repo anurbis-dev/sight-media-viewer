@@ -1200,6 +1200,8 @@ function pushSettings(unloading){
     keepalive: !!unloading && body.length < 60000,
   }).catch(() => {});
 }
+// Settings → Drawing → Tool preview: annotate.js reads `sight.annotate.preview` (default on) at every change.
+function annotPreviewOn(){ try { return JSON.parse(localStorage.getItem("sight.annotate.preview")) !== false; } catch { return true; } }
 // Settings → Dictation: the engine (a UI setting, read by annotate.js's mic) and the user's own speech-to-text
 // service (URL / model / key, kept by the server only — the key is never sent back).
 function bindDictationSettings(){
@@ -10554,6 +10556,9 @@ function renderOptions(){
         <input type="number" id="vstripCap" min="0" step="50" placeholder="500" autocomplete="off" spellcheck="false" value="${clampStripCap(t.vstripCap) || ""}"></label>
       <div class="theme-actions"><span class="ign-msg" id="vstripMsg"></span><button class="btn ghost" id="vstripClear" type="button" title="Delete every filmstrip now">Clear</button></div>
 
+      <div class="settings-sub">Drawing</div>
+      <label class="opt" title="While a drawing tool's settings change, a sample drawn with them shows under the settings row for a moment">Tool preview <input type="checkbox" id="toolPreview" ${annotPreviewOn() ? "checked" : ""}></label>
+
       <div class="settings-sub">Dictation</div>
       <label class="field" title="Browser: built in, nothing to set up, words appear as you speak. The chip next to the mic (RU / EN…) switches the language in one tap; right-click or long-press it for all languages.&#10;My service: any speech-to-text service you like that speaks the OpenAI-compatible /audio/transcriptions API — a local whisper server, OpenAI, Groq and others. The audio of each phrase goes there; the text comes after each pause.">Engine
         <select id="dictEngine"><option value="webspeech">Browser (built in)</option><option value="service">My service (OpenAI-compatible)</option></select></label>
@@ -10645,6 +10650,7 @@ function renderOptions(){
   $("zoomButtonSel").onchange = () => { state.theme.zoomButton = $("zoomButtonSel").value; saveTheme(); };
   $("scanIgnoreApply").onclick = applyScanIgnore;
   bindDictationSettings();
+  $("toolPreview").onchange = (e) => putSetting("sight.annotate.preview", JSON.stringify(e.target.checked));
   $("scanDefaults").onclick = dfOpen;
   $("scanIgnore").oninput = (e) => { e.target.dataset.dirty = "1"; };
   renderThemeList();

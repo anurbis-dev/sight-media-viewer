@@ -2,6 +2,62 @@
 
 Older entries moved out of RECENT.md; newest first. Append-only history.
 
+## 0.177.1 — 2026-12-08 — ShotGrid form: the sign-in choice is stored, old setups without a key offer the account; "Note status codes" explained
+- **What:** Add Tracker → ShotGrid / Settings… opened on *API script* whenever a script **name** was saved, even
+  without its key (the owner's site had `"script": "sight"` left from before 0.177 and never saw the new sign-in).
+  Now the choice is stored (`auth: "script"` too, not only `"user"`); with none stored (setups from before) it opens
+  on *My ShotGrid account* unless a key is saved; the name stays filled for switching back. The field
+  "Note statuses" is now **"Note status codes (only if not opn / ip / clsd)"** with a tooltip saying what it does
+  (Sight's Open / In progress / Done ↔ the Note's `sg_status_list`, empty = standard codes).
+- **Where:** `app/shotgrid.py` `status()` (`shown`) and `configure()` (stores `auth: "script"`, a missing `auth`
+  keeps the stored one, the session goes when not `"user"`, a lone `{"auth": "script"}` deletes the file), `app/static/shotgrid-core.js` (statusMap label / title, phone
+  label too), `tests/test_shotgrid.py` (session test), `tests/trackers_e2e.cjs` (expects "user", picks the script),
+  MANUAL, docs/SHOTGRID.md.
+- **Notes:** `configure()` with `auth` missing keeps what is stored (`"user"`, `"script"` or nothing); only
+  `== "user"` is ever tested elsewhere, so a stored `"script"` is safe for `tracker()` / sessions / sudo. A session
+  is dropped whenever the result is not `"user"`. Pause and Remove keep the script choice (Remove only drops the key).
+  Review (fresh agent): my first version derived the choice from the key alone, so a script-mode Save / Test before
+  the key was typed (or a site change that drops the key) flipped the form back to the account and hid the key field
+  the message pointed at. Fixed by storing the choice; the same reviewer confirmed the fix and found nothing new.
+
+## 0.177.0 — 2026-12-07 — ShotGrid: sign in with your own account (browser), re-login window on expiry
+- **What:** Add Tracker → ShotGrid now offers **Sign in with: My ShotGrid account** first (API script stays as the
+  other choice; its fields show only when picked). *Sign in…* opens ShotGrid's own sign-in page in the default
+  browser; once the user approves Sight there, the site connects (notes posted as that user). When the site ends the
+  session, the next tracker call opens **"ShotGrid session expired"** with **Renew** (same browser sign-in; the
+  interrupted call is then repeated by itself) and **Later** (Escape; not asked again for that site for 10 min;
+  Settings… → *Sign in again…*). Owner's decision: no plain login / password (legacy sites are not supported).
+- **Where:** `app/shotgrid.py` (`auth: "user"`, `session` / `login` in shotgrid.json, `_token` with
+  `grant_type=session_token`, `_expire` / `_is_expired`, `signin_start / signin_poll / signin_cancel / signin_settings`,
+  `/internal_api/` refused in `forward`), `app/trackers.py` (`TrackerError.expired`, `configure(**kw)`), `app/server.py`
+  (`POST|GET|DELETE /api/trackers/<ref>/signin`, `_trk_err` → 401 + `X-Sight-Session: expired`; `SIGHT_SIGNIN_OPEN=0`
+  = no `webbrowser.open`, for tests), `app/static/index.html` (`trkSignIn`, the `window.fetch` wrapper,
+  `trkSessionGate` / `trkReloginWindow`, the block's account line, the dot's "session expired"),
+  `app/static/shotgrid-core.js` (fields `auth`, `account`, `when`, `signin`, `signOut`), `app/static/trackers-core.js`
+  (`when: {field, is}`, `save: false`, `settings.signOut`), `mobile/js/trackers.js` (`needs` per app), tests
+  (`test_shotgrid.py` SignInTest + `sg_signin_e2e.cjs`, the fake's `/internal_api/app_session_request`,
+  `__fake/approve|deny|expire`), docs/SHOTGRID.md "Sign in", MANUAL, ARCHITECTURE, PLAN (phone sign-in idea).
+- **Notes:** the protocol is tk-core's `app_session_launcher.py` (read 2026-12-07); built against the fake only — the
+  owner checks it on the studio's site (docs/SHOTGRID.md "To check": `appName` may need to be a known one, the refusal
+  code at the token request must be 400 / 401). Expiry is detected only by the site's refusal (no timer; tk-core has
+  none either) and kept in memory (a restart detects it again at the next call). The page opens the approval page via
+  the **server** (default browser, where the user is signed in to Autodesk), not `window.open` (the app window may be
+  another profile). A new site with nothing set up reports `auth: "user"`; a stored script keeps `"script"`. The
+  phone app keeps the API script (no server for the session; CORS) — PLAN idea. In user mode sudo / reviewer logins
+  are ignored. `label.field` / `.opt` override `[hidden]`, so `when` also sets `style.display`.
+  Pre-existing failures seen while testing, not from this change: `test_coreline.ConfigTest.test_store` (0600 mode on
+  Windows), `test_pwa.RoundTrip.test_model3d`; `test_trackers` needs `PYTHONUTF8=1` on a cp1251 console.
+  Review (fresh agent) found: a sign-in still waiting survived Remove / a site change and its approval reconnected
+  the site; one shared pending request per site, so the re-login window and Settings… (or two tabs) stole each other's
+  request; Cancel during the POST left the request live. Fixed: each sign-in has its own handle (`req`, polled /
+  cancelled by it), `configure` drops waiting sign-ins and bumps `_gen` on sign-out / site change / switch to the
+  script, the approval is saved under the Trackers lock only if `gen` is unchanged; Save / Remove stop the block's
+  sign-in; a sign-in in Settings… closes the window as renewed; Later also under the kind; 5 s grace after a renewal;
+  the window traps keys. My first fix compared sites and broke a sign-in over a slot keeping another site — the same
+  reviewer caught it, now `gen` alone decides. The same reviewer confirmed every fix. Left (cosmetic): an Escape
+  listener registered earlier on window still sees Escape behind the window; Later on site A also holds `/api/sg/…`
+  calls whose primary site is B.
+
 ## 0.176.0 — 2026-12-07 — One video bar in Single / Sequence / Compare: thin timeline, speed button, loop last, instant click
 - **What:** the video bar looks and works the same in every mode. Single and Sequence use the compare's thin timeline
   (a lane per clip with the RAM in green, ticks for drawings, taller ticks for notes, in the lane's colour — the

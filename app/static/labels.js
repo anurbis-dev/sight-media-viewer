@@ -213,6 +213,8 @@ export const LABELS = Object.freeze({
   "props.hint3d": "Click a drawing to select · drag empty space to orbit · Ctrl+drag to box-select",
   "props.hintSelect": "Click or drag to select · Ctrl toggles · Shift adds · Alt+drag duplicates",
   "props.auto": "Auto",
+  "preview.text": "Text",
+  "preview.scale": "The sample is shown smaller than it will be drawn",
   // Versions, review state, undo, notes context
   "msg.loadFailed": "Could not load the notes of this file",
   "ver.of": "Version {n} of {total}",

@@ -138,6 +138,11 @@
   appears at the top with a second row that always shows the settings of the current tool — or of
   the selected drawings, which stay editable. Each tool's colour, size and options are remembered for
   the next file and the next time Sight starts. Turning annotating on always starts on the brush.
+  Changing a tool's setting shows a **preview** under the settings row: a sample stroke, shape, text, pin, picture
+  (a stand-in with the reference's border, shadow and opacity) or corrected area drawn exactly as the tool will draw
+  it now, at screen size (shrunk to fit when it is too big — the corner then shows its scale). It stays while you
+  drag a value or keep the mouse on the settings row and goes a moment after the last change; restyling a selected
+  drawing shows no preview (the drawing itself changes). Settings → Drawing → *Tool preview* turns it off.
   Right-click the pen button (long-press it with a finger) to put every tool back to the defaults;
   right-click a tool's own icon (or long-press it) to reset only that tool. Every drawing is a vector object you can select, move,
   scale, rotate, restyle and delete at any time. With annotating off, a picture's or video's drawings still
@@ -201,7 +206,7 @@
     pick files on the computer (they land where you clicked), or use the tool's *From disk…* / *Library* /
     *Add selected* buttons (*Add selected* takes the pictures selected in the library — the way on a touch
     screen). On a video a reference image belongs to the frame it was dropped on (and *Hold*, like any
-    drawing). A selected reference image has: *Frame* (border width) and its colour, *Shadow* (strength),
+    drawing). A selected reference image has: *Frame* (border width) and its colour, *Shadow* (strength; it follows a transparent picture's shape, frame or not),
     *Opacity*; corners scale it without stretching, the knob turns it. *Crop* (or double-click the picture)
     shows the whole picture dimmed with grips: drag an edge or corner to cut it, drag inside to slide the
     picture within the cut; Enter / Esc / a press elsewhere finishes, *Reset crop* shows it all again.

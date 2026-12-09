@@ -14,6 +14,58 @@ Entry format (heading must be exactly `## <version> — <YYYY-MM-DD> — <title>
 
 Add new entries directly below this line.
 
+## 0.184.1 — 2026-12-09 — Reference image: the shadow follows the alpha with a frame on too
+- **What:** a reference image with transparency, a *Frame* (border) and a *Shadow* cast a rectangular shadow
+  under the whole picture; now the shadow keeps the picture's alpha shape with or without the frame (Sight, the
+  HTML page, the phone app, exports, the tool preview).
+- **Where:** `app/static/review-core.js` `primsOf` image branch — the stacked-box shadow for bordered refs is
+  gone, the shadow-only image prim (0.83.1) is always used; `tests/tool_preview_e2e.cjs` (bordered sample: a filter,
+  no black boxes); MANUAL.
+- **Notes:** supersedes 0.83.1's "bordered refs keep the old stacked-box shadow" (owner's call). The frame is
+  opaque, so it casts its own shadow: 4 stacked black stroke rings on the border's rect, shifted by the same
+  (rotated) offset as the alpha shadow, opacity per ring `1-(1-a)^(1/4)` so the core reaches the shadow alpha.
+  Review (fresh agent): the first version dropped the frame's shadow, so a thick frame (e.g. 30 px on 400×300)
+  hid the whole shadow — fixed with the ring; the same reviewer confirmed it (rotation, flipped sizes, SVG /
+  canvas, draw order), nothing new. A slightly darker overlap just past the picture's corner is cosmetic.
+
+## 0.184.0 — 2026-12-09 — Tool preview: a sample drawn with the tool's settings while they change
+- **What:** a change to the current tool's settings (a number dragged / typed / scrolled, a colour, a toggle, a
+  choice, Reset, a right-click default, a tool's own reset) shows a 168×84 card under the props bar with a sample
+  made with those settings: a hand-drawn wave for brush / pencil / highlighter / stroke arrows (pressure and
+  Smoothing visible), a closed loop for the lasso (its pattern), a line / arrow, the shape, "Text", a pin, a stand-in
+  picture for references (border, shadow, opacity), a stroke under the eraser's circle (Object: faded, Partial: cut),
+  and the stand-in picture with a corrected area for colour correction. Screen scale like the settings; a sample too
+  big for the card is shrunk and its scale shown in the corner. Goes 1.5 s after the last change, kept while a value
+  is dragged or a mouse rests on the props bar; another tool or a selection closes it. Never for a selection.
+  Settings → Drawing → *Tool preview* turns it off (`sight.annotate.preview`, default on, synced like other settings).
+- **Where:** `app/static/annotate.js` — module level `PV_W/PV_H`, `PV_PIC` (the stand-in SVG picture), `pvHand`
+  (sample stroke: jitter + the same EMA smoothing as onMove, a pen's pressure curve), `pvSample` (per tool),
+  `pvMarkup` (viewBox = the card grown to the sample's bounds, `RC.primsOf` → `RC.primSvg`, `RC.gradeSvgMarkup` for
+  grade); in the annotator `pokePreview` / `paintPreview` / `pvLater` / `hidePreview` (after `renderProps`), called from
+  `setProp` (tool branch), `resetGrade` (tool), `resetTool` (the tool in hand); `renderProps` repaints an open card or
+  closes it; `.an-pv` in `buildBar` (+ hover listeners on `.an-props`) and CSS; `labels.js` `preview.text`,
+  `preview.scale`; `pvEnabled` reads `sight.annotate.preview` on every `pokePreview` (off: hides, no paint), so the
+  switch needs no reload; `app/static/index.html` Settings → Drawing checkbox `#toolPreview` (`annotPreviewOn`,
+  written with `putSetting`). A host without Sight's Settings (Coreline) can write the same key through its own
+  `putSetting`. `app/static/review-core.js` `primSvg`: an image prim's optional `src` (a URL given directly) wins
+  over `imageUrl(shot)` — only the preview sets it. MANUAL. Tests `tests/test_tool_preview.py` +
+  `tests/tool_preview_e2e.cjs` (every tool, shadow / border / grade markup, hide timing, hover, drag, scale label,
+  selection, touch).
+- **Notes:** the sample is built from the tool's style in screen px with k = 1 (no doc conversion). The card has
+  `pointer-events: none`, sits in `.an-top`'s column under the props bar, so nothing in the bar moves. Smoothing
+  (create-only) shows because the sample goes through the same filter as a drawn stroke. Lasso "Random" shows its
+  first pattern. Pressure shows only when the last drawing was made with a pen (`S.lastPtr`), as a mouse stroke has
+  none; the grade sample hides its outline while the outlines toggle is off. Painted once per frame (rAF):
+  `pokePreview(false)` from `renderProps` repaints without keeping the card longer. Not done: no preview while
+  editing a selection (the drawing is the preview) or for the select tool.
+  Review (fresh agent): (1) the hover flag could stick when the bar went away under a still mouse (lightbox closed by
+  a key) — the timer now also needs a live `.an-props:hover`; (2) pen pressure shown to mouse users; (3) the grade
+  outline ignored the toggle; (4, 5) a repaint per pointermove and double paints — one rAF paint; (6) the fixed card
+  overflowed very narrow hosts — `max-width: 100%` with a 2:1 aspect. All fixed; the same reviewer confirmed each fix
+  (and asked for `box-sizing`, added). The e2e cannot force the stuck-hover case: after a key close and reopen the
+  new bar lies under the still mouse, so `:hover` is legitimately true there — the check records `hoverNow`.
+  The Tool preview setting was reviewed by the same agent: no bugs (settings.json sync, re-render, an open card).
+
 ## 0.183.1 — 2026-12-09 — 3D settings: a light's controls hide while it is off
 - **What:** in the lightbox 3D gear panel, Light 1–3 show only the name and the on box while off; ticking the box
   brings back the colour and the Intensity / Azimuth / Elevation / Size sliders (unticking hides them again).
@@ -301,59 +353,3 @@ Add new entries directly below this line.
   wiped; a stale save over a live update; + capturing a flat copy of the note's own drawings. All fixed; the same
   reviewer confirmed every fix. Left: hidden (eye off) loose drawings on the frame are attached by + too; an open
   caption editor in the card is rebuilt by × / + (the existing render pattern).
-
-## 0.177.1 — 2026-12-08 — ShotGrid form: the sign-in choice is stored, old setups without a key offer the account; "Note status codes" explained
-- **What:** Add Tracker → ShotGrid / Settings… opened on *API script* whenever a script **name** was saved, even
-  without its key (the owner's site had `"script": "sight"` left from before 0.177 and never saw the new sign-in).
-  Now the choice is stored (`auth: "script"` too, not only `"user"`); with none stored (setups from before) it opens
-  on *My ShotGrid account* unless a key is saved; the name stays filled for switching back. The field
-  "Note statuses" is now **"Note status codes (only if not opn / ip / clsd)"** with a tooltip saying what it does
-  (Sight's Open / In progress / Done ↔ the Note's `sg_status_list`, empty = standard codes).
-- **Where:** `app/shotgrid.py` `status()` (`shown`) and `configure()` (stores `auth: "script"`, a missing `auth`
-  keeps the stored one, the session goes when not `"user"`, a lone `{"auth": "script"}` deletes the file), `app/static/shotgrid-core.js` (statusMap label / title, phone
-  label too), `tests/test_shotgrid.py` (session test), `tests/trackers_e2e.cjs` (expects "user", picks the script),
-  MANUAL, docs/SHOTGRID.md.
-- **Notes:** `configure()` with `auth` missing keeps what is stored (`"user"`, `"script"` or nothing); only
-  `== "user"` is ever tested elsewhere, so a stored `"script"` is safe for `tracker()` / sessions / sudo. A session
-  is dropped whenever the result is not `"user"`. Pause and Remove keep the script choice (Remove only drops the key).
-  Review (fresh agent): my first version derived the choice from the key alone, so a script-mode Save / Test before
-  the key was typed (or a site change that drops the key) flipped the form back to the account and hid the key field
-  the message pointed at. Fixed by storing the choice; the same reviewer confirmed the fix and found nothing new.
-
-## 0.177.0 — 2026-12-07 — ShotGrid: sign in with your own account (browser), re-login window on expiry
-- **What:** Add Tracker → ShotGrid now offers **Sign in with: My ShotGrid account** first (API script stays as the
-  other choice; its fields show only when picked). *Sign in…* opens ShotGrid's own sign-in page in the default
-  browser; once the user approves Sight there, the site connects (notes posted as that user). When the site ends the
-  session, the next tracker call opens **"ShotGrid session expired"** with **Renew** (same browser sign-in; the
-  interrupted call is then repeated by itself) and **Later** (Escape; not asked again for that site for 10 min;
-  Settings… → *Sign in again…*). Owner's decision: no plain login / password (legacy sites are not supported).
-- **Where:** `app/shotgrid.py` (`auth: "user"`, `session` / `login` in shotgrid.json, `_token` with
-  `grant_type=session_token`, `_expire` / `_is_expired`, `signin_start / signin_poll / signin_cancel / signin_settings`,
-  `/internal_api/` refused in `forward`), `app/trackers.py` (`TrackerError.expired`, `configure(**kw)`), `app/server.py`
-  (`POST|GET|DELETE /api/trackers/<ref>/signin`, `_trk_err` → 401 + `X-Sight-Session: expired`; `SIGHT_SIGNIN_OPEN=0`
-  = no `webbrowser.open`, for tests), `app/static/index.html` (`trkSignIn`, the `window.fetch` wrapper,
-  `trkSessionGate` / `trkReloginWindow`, the block's account line, the dot's "session expired"),
-  `app/static/shotgrid-core.js` (fields `auth`, `account`, `when`, `signin`, `signOut`), `app/static/trackers-core.js`
-  (`when: {field, is}`, `save: false`, `settings.signOut`), `mobile/js/trackers.js` (`needs` per app), tests
-  (`test_shotgrid.py` SignInTest + `sg_signin_e2e.cjs`, the fake's `/internal_api/app_session_request`,
-  `__fake/approve|deny|expire`), docs/SHOTGRID.md "Sign in", MANUAL, ARCHITECTURE, PLAN (phone sign-in idea).
-- **Notes:** the protocol is tk-core's `app_session_launcher.py` (read 2026-12-07); built against the fake only — the
-  owner checks it on the studio's site (docs/SHOTGRID.md "To check": `appName` may need to be a known one, the refusal
-  code at the token request must be 400 / 401). Expiry is detected only by the site's refusal (no timer; tk-core has
-  none either) and kept in memory (a restart detects it again at the next call). The page opens the approval page via
-  the **server** (default browser, where the user is signed in to Autodesk), not `window.open` (the app window may be
-  another profile). A new site with nothing set up reports `auth: "user"`; a stored script keeps `"script"`. The
-  phone app keeps the API script (no server for the session; CORS) — PLAN idea. In user mode sudo / reviewer logins
-  are ignored. `label.field` / `.opt` override `[hidden]`, so `when` also sets `style.display`.
-  Pre-existing failures seen while testing, not from this change: `test_coreline.ConfigTest.test_store` (0600 mode on
-  Windows), `test_pwa.RoundTrip.test_model3d`; `test_trackers` needs `PYTHONUTF8=1` on a cp1251 console.
-  Review (fresh agent) found: a sign-in still waiting survived Remove / a site change and its approval reconnected
-  the site; one shared pending request per site, so the re-login window and Settings… (or two tabs) stole each other's
-  request; Cancel during the POST left the request live. Fixed: each sign-in has its own handle (`req`, polled /
-  cancelled by it), `configure` drops waiting sign-ins and bumps `_gen` on sign-out / site change / switch to the
-  script, the approval is saved under the Trackers lock only if `gen` is unchanged; Save / Remove stop the block's
-  sign-in; a sign-in in Settings… closes the window as renewed; Later also under the kind; 5 s grace after a renewal;
-  the window traps keys. My first fix compared sites and broke a sign-in over a slot keeping another site — the same
-  reviewer caught it, now `gen` alone decides. The same reviewer confirmed every fix. Left (cosmetic): an Escape
-  listener registered earlier on window still sees Escape behind the window; Later on site A also holds `/api/sg/…`
-  calls whose primary site is B.
