@@ -169,7 +169,8 @@ build_app_macos.sh       macOS build (dist/Sight.app); on Linux the same script 
 - Top-bar menus: one base, `.top-pop` (Sort, Filter, Display options) — opened by `toggleTopPop(id, render)`, placed
   under their own button by `placeTopPop` (right edges lined up, or from the button's left edge when there is no room;
   a menu its render made `fixed` is left alone), middle-drag scrolled (`attachPanScroll` on every `.top-pop`),
-  auto-closed (`registerAutoClose`). A new menu with overflowing content is a `.top-pop`, not a box of its own with
+  auto-closed (`registerAutoClose`; not Filter ▾, a form that stays open until a click outside / Esc / its button —
+  0.183.0). A press inside `#selPop` / `#colorPop` is not "outside" a top-bar menu. A new menu with overflowing content is a `.top-pop`, not a box of its own with
   the browser's scrolling. Resetting to defaults is never a "Default" button in a menu: right-click on the control /
   a long press on touch (`bindResetPress(btn, go)`; `bindAnnoReset` is it for the annotate buttons).
 - Info panel / sidebar: The inspector is shown by `state.details` (wide) or `.open` (narrow drawer) via `toggleDetails()` / `applyDetails()`, driven by `#infoBtn`, the `D` key and the palette; its File block collapse is `state.navCollapse.inspFile`. The Sources header has no file counter (removed in 0.164.0). `#insp` gets `attachPanScroll` once at startup: `renderInsp` replaces its content, never the element. Sidebar row icons: `row(..., iconId, tint)`, `KIND_ICON`; colors from `ICON_TINT` via `iconTint(id, mono)` while `state.colorIcons` (layout setting, default on) — `iconSpan` tints any icon passed `var(--subtle)` / no color, a user-picked color wins. Sources switched off: `srcOff` (in-memory Set; `toggleSrcOff`, `soloSource` keeps the sources nested in the soloed one) → `off=` on GET `/api/assets` and `off` in `/api/missing/purge` (`Library._clause(off_sources)`: `source_id NOT IN`, own rows only); `srcOffIds()` leaves out the source the filter is on.
@@ -1188,7 +1189,8 @@ once the last v/ver/version/rev/r + digits token is cut out), `PUT /api/assets/{
 `GET /api/assets` takes `review=open|review|changes|approved` and returns `review` / `open_notes`
 per item (subqueries `_REVIEW_SQL` / `_OPEN_NOTES_SQL`); `/api/state` counts carry `review_*`.
 **Filter builder** (Filter ▾ in the top bar; app/static/filter-core.js, `SightFilter`). A tree
-`{op: "and"|"or", c: [cond | group]}`, cond `{f, o, v}`; one UI (`mountBuilder`) for every source, the fields
+`{op: "and"|"or", c: [cond | group]}`, cond `{f, o, v}`; a cond or a non-root group may carry `off: true` (its box in
+the builder unticked: kept in the tree and in smart rules, dropped by `clean`, so by `count`, `toLibWire` and every adapter's `toConditions`); one UI (`mountBuilder`) for every source, the fields
 differ. Library: `LIB_FIELDS` (name, kind, ext, tags, rating, mtime, added, path, note, review), the raw tree in
 `state.filter.where` (kept across sidebar picks like `q`, saved as `sight.filter.lib`), sent as
 `GET /api/assets?where=<json>` in the wire form (`toLibWire`: incomplete rows dropped, dates resolved to local

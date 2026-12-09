@@ -1334,7 +1334,7 @@ export function createCompare(host){
         if (l.dur > 0 && m.t > l.dur + 1e-3) continue;
         const x = (l.start / C.fps + m.t - lo) / span * 100;
         if (x < -0.01 || x > 100.01) continue;
-        mks += markHtml({ x, note: m.note, color: l.color, cls: "cmp-mk", attrs: `data-id="${l.id}" data-t="${m.t}"`, title: T(m.note ? "compare.mark.note" : "compare.mark.drawing", { name: l.a.name, time: fmtT(m.t, C.fps) }) });
+        mks += markHtml({ x, note: m.note, color: l.color, cls: "cmp-mk" + (m.txt ? " txt" : ""), attrs: `data-id="${l.id}" data-t="${m.t}"`, title: T(m.note ? "compare.mark.note" : m.txt && !m.draw ? "compare.mark.text" : "compare.mark.drawing", { name: l.a.name, time: fmtT(m.t, C.fps) }) + (m.txt ? "\n" + m.txt.slice(0, 200) : "") });
       }
     }
     C.el.querySelector(".cmp-spans").innerHTML = shown.map((l) => {
@@ -1382,7 +1382,7 @@ export function createCompare(host){
   function setMarks(id, marks){
     if (!C) return;
     let hit = false;
-    for (const l of C.layers) if (l.id === id && isVideo(l.a)){ l.marks = marks.map((m) => ({ t: m.t, note: !!m.note })); hit = true; }
+    for (const l of C.layers) if (l.id === id && isVideo(l.a)){ l.marks = marks.map((m) => ({ t: m.t, note: !!m.note, txt: m.txt || "", draw: m.draw !== false })); hit = true; }
     if (hit) paintTimeline();
   }
   function setDraws(id, items, noteIds){
@@ -2456,7 +2456,7 @@ export function createCompare(host){
   }
 
   return { open, add, close, isOpen: () => !!C, onKey, helpGroups, session, pause, seekLayer, relayout, setMarks, setDraws, selectedId: () => C?.sel || null, wantsPress, captureView,
-    selTime, layersHaveDraws, syncDraws: paintDraws,
+    selTime, layersHaveDraws, syncDraws: paintDraws, isPlaying: () => !!C?.playing,
     ready: () => C?.fpsReady || Promise.resolve(), ddKey: (e) => !!C && ddKey(e) };
 }
 

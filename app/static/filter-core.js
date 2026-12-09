@@ -7,6 +7,7 @@
 // tests/filter_unit.cjs), so the phone app can load it like shotgrid-core.js (stage 3d).
 //
 // Model: a group {op: "and" | "or", c: [condition | group]}, a condition {f: field name, o: operator, v: value}.
+// Either may carry `off: true` (its box in the builder unticked): kept in the tree, filters nothing (`clean` drops it).
 // A field: {name, label, type, values?: [[value, label]], ops?: [operator ids], srcType?: the source's own type (an
 // adapter's)}. Types: text, enum, tags, number, date, entity (a tracker's link field), bool. The value kinds an operator takes: text, number, days, date
 // (YYYY-MM-DD), enum (one of field.values), none.
@@ -65,11 +66,13 @@ var SightFilter = (function(){
     depth = depth || 1;
     if (!isGroup(t)) return depth === 1 ? empty() : null;
     var out = { op: t.op, c: [] };
+    if (depth > 1 && t.off === true) out.off = true;   // (the root has no box)
     t.c.forEach(function(x){
       if (isGroup(x)){ if (depth < MAX_DEPTH){ var g = sanitize(x, depth + 1); if (g) out.c.push(g); } }
       else if (x && typeof x === "object" && typeof x.f === "string" && typeof x.o === "string"){
-        var v = x.v;
-        out.c.push({ f: x.f, o: x.o, v: v == null || typeof v === "object" ? "" : typeof v === "string" ? v.slice(0, MAX_TEXT) : v });
+        var v = x.v, c = { f: x.f, o: x.o, v: v == null || typeof v === "object" ? "" : typeof v === "string" ? v.slice(0, MAX_TEXT) : v };
+        if (x.off === true) c.off = true;
+        out.c.push(c);
       }
     });
     return out;
@@ -90,12 +93,14 @@ var SightFilter = (function(){
     if (f.strip) s = s.replace(new RegExp("^[" + f.strip.replace(/[\]\\^-]/g, "\\$&") + "]+"), "");
     return s !== "" && s.length <= MAX_TEXT;
   }
-  // The tree with only complete conditions on known fields and no empty group; null when nothing is left.
+  // The tree with only complete conditions on known fields, none switched off, and no empty group; null when nothing
+  // is left.
   function clean(tree, fields, depth){
     depth = depth || 1;
     if (!isGroup(tree) || depth > MAX_DEPTH) return null;
     var out = [];
     tree.c.forEach(function(x){
+      if (x && x.off === true) return;
       if (isGroup(x)){ var g = clean(x, fields, depth + 1); if (g) out.push(g); }
       else if (complete(x, fields)) out.push({ f: x.f, o: x.o, v: x.v === undefined ? null : x.v });
     });
@@ -175,13 +180,19 @@ var SightFilter = (function(){
       }
       return '<input class="flt-v" type="text" maxlength="500" spellcheck="false" aria-label="Value" value="' + esc(v) + '">';
     }
+    // The on / off box at the start of a row / group: unticked keeps it in the list but it filters nothing.
+    // (a label around the box: a bigger target for a finger)
+    function onBox(x, what){
+      return '<label class="flt-onl" title="Use this ' + what + ' (untick to switch it off without removing it)"><input type="checkbox" class="flt-on" aria-label="Use this ' + what + '"' + (x.off ? "" : " checked") + "></label>";
+    }
     function condHtml(c, path){
       var f = fieldOf(fields, c.f);
       var fopts = fields.map(function(x){ return '<option value="' + esc(x.name) + '"' + (x.name === c.f ? " selected" : "") + ">" + esc(x.label) + "</option>"; }).join("");
       if (!f) fopts = '<option value="' + esc(c.f) + '" selected>' + esc(c.f || "—") + "</option>" + fopts;   // (the source's fields not read yet)
       var ops = f ? opsOf(f) : [c.o];
       var oopts = ops.map(function(op){ return '<option value="' + esc(op) + '"' + (op === c.o ? " selected" : "") + ">" + esc((OPS[op] || [op])[0]) + "</option>"; }).join("");
-      return '<div class="flt-row' + (complete(c, fields) ? "" : " incomplete") + '" data-path="' + path + '">' +
+      return '<div class="flt-row' + (complete(c, fields) ? "" : " incomplete") + (c.off ? " off" : "") + '" data-path="' + path + '">' +
+        onBox(c, "condition") +
         '<select class="flt-f" aria-label="Field">' + fopts + "</select>" +
         '<select class="flt-o" aria-label="Operator">' + oopts + "</select>" +
         (f ? valueHtml(c, f) : "") +
@@ -189,8 +200,8 @@ var SightFilter = (function(){
     }
     function groupHtml(g, path, depth){
       var rows = g.c.map(function(x, i){ var p = path === "" ? String(i) : path + "." + i; return isGroup(x) ? groupHtml(x, p, depth + 1) : condHtml(x, p); }).join("");
-      return '<div class="flt-group' + (depth === 1 ? " root" : "") + '" data-path="' + path + '">' +
-        '<div class="flt-ghead"><select class="flt-join" aria-label="Match"><option value="and"' + (g.op === "and" ? " selected" : "") + '>All</option><option value="or"' + (g.op === "or" ? " selected" : "") + ">Any</option></select>" +
+      return '<div class="flt-group' + (depth === 1 ? " root" : "") + (depth > 1 && g.off ? " off" : "") + '" data-path="' + path + '">' +
+        '<div class="flt-ghead">' + (depth === 1 ? "" : onBox(g, "group")) + '<select class="flt-join" aria-label="Match"><option value="and"' + (g.op === "and" ? " selected" : "") + '>All</option><option value="or"' + (g.op === "or" ? " selected" : "") + ">Any</option></select>" +
         "<span>of these" + (depth === 1 ? "" : " (group)") + "</span>" +
         (depth === 1 ? "" : '<button type="button" class="flt-x" data-act="delg" title="Remove this group" aria-label="Remove group">✕</button>') + "</div>" +
         (rows || (depth === 1 ? '<div class="flt-none">No conditions: everything shows.</div>' : "")) +
@@ -226,6 +237,14 @@ var SightFilter = (function(){
     host.addEventListener("change", function(e){
       var t = e.target, path = pathOf(t);
       if (path == null) return;
+      if (t.classList.contains("flt-on")){
+        var x = at(path);
+        if (!x) return;
+        if (t.checked) delete x.off; else x.off = true;
+        var box = t.closest("[data-path]");
+        if (box) box.classList.toggle("off", !t.checked);
+        emit(); return;
+      }
       if (t.classList.contains("flt-join")){ at(path).op = t.value === "or" ? "or" : "and"; emit(); return; }
       var c = at(path);
       if (!c || isGroup(c)) return;

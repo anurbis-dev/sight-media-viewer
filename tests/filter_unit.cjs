@@ -38,6 +38,24 @@ assert.deepStrictEqual(F.clean(tree, L), { op: "or", c: [
 ] }, "incomplete rows and empty groups dropped");
 assert.strictEqual(F.count(tree, L), 3);
 assert.strictEqual(F.clean(F.empty(), L), null);
+// off: true (the builder's box unticked): kept by sanitize (not on the root), dropped by clean / count / the wire form
+const offT = { op: "and", off: true, c: [
+  { f: "kind", o: "is", v: "video", off: true },
+  { f: "rating", o: "gt", v: "3" },
+  { op: "or", off: true, c: [{ f: "name", o: "contains", v: "a" }] },
+  { op: "or", c: [{ f: "name", o: "contains", v: "b", off: "yes" }, { f: "name", o: "contains", v: "c", off: true }] },
+] };
+assert.deepStrictEqual(F.sanitize(offT), { op: "and", c: [
+  { f: "kind", o: "is", v: "video", off: true },
+  { f: "rating", o: "gt", v: "3" },
+  { op: "or", off: true, c: [{ f: "name", o: "contains", v: "a" }] },
+  { op: "or", c: [{ f: "name", o: "contains", v: "b" }, { f: "name", o: "contains", v: "c", off: true }] },
+] }, "off kept on rows and groups, only as true, never on the root");
+assert.deepStrictEqual(F.clean(offT, L), { op: "and", c: [{ f: "rating", o: "gt", v: "3" }, { op: "or", c: [{ f: "name", o: "contains", v: "b", off: "yes" }].map((x) => ({ f: x.f, o: x.o, v: x.v })) }] }, "off rows / groups dropped");
+assert.strictEqual(F.count(offT, L), 2);
+assert.strictEqual(F.clean({ op: "and", c: [{ f: "kind", o: "is", v: "video", off: true }] }, L), null, "all off: no filter");
+assert.strictEqual(F.toLibWire({ op: "and", c: [{ f: "kind", o: "is", v: "video", off: true }] }), null);
+assert.strictEqual(A.toConditions({ op: "and", c: [{ f: "code", o: "is", v: "x", off: true }] }, [{ name: "code", label: "Code", type: "text" }]), null, "adapters go through clean");
 assert.strictEqual(F.clean({ op: "and", c: [{ op: "and", c: [{ op: "and", c: [{ op: "and", c: [{ f: "kind", o: "is", v: "video" }] }] }] }] }, L), null, "deeper than MAX_DEPTH");
 
 // the library wire form: dates resolved to local-midnight epoch ms, numbers / text normalised

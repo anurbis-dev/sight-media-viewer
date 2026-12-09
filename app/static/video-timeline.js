@@ -23,6 +23,7 @@ const CSS = `
 .tline .tl-mk { position: absolute; top: 0; bottom: 0; width: 11px; margin-left: -5.5px; cursor: pointer; z-index: 1; pointer-events: auto; }
 .tline .tl-mk::after { content: ""; position: absolute; left: 4.5px; width: 2px; top: 14px; bottom: 2px; border-radius: 1px; background: var(--mk, #f5c542); }
 .tline .tl-mk.note::after { top: 8px; }
+.tline .tl-mk.txt::before { content: ""; position: absolute; left: 3px; top: 1px; width: 5px; height: 5px; border-radius: 50%; background: var(--mk, #f5c542); }
 .tline .tl-head { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: #fff; box-shadow: 0 0 3px rgb(0 0 0 / .8); pointer-events: none; z-index: 2; }
 .tl-time { font-size: 13px; color: var(--fg, #e9eaec); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .tl-ib { position: relative; flex: none; width: 28px; height: 26px; padding: 0; display: grid; place-items: center; border: 0; border-radius: 6px; background: transparent; color: var(--subtle, #7b7c80); cursor: pointer; touch-action: none; }
@@ -52,7 +53,8 @@ export function laneHtml({ left = 0, width = 100, color = LANE_COLORS[0], caches
   return `<span class="tl-lane${cls ? " " + cls : ""}" ${attrs} style="left:${left}%;width:${Math.max(0, width)}%"${title ? ` title="${attr(title)}"` : ""}>` +
     `<i style="background:${color}"></i><span class="tl-caches${cachesCls ? " " + cachesCls : ""}">${caches}</span></span>`;
 }
-// A frame mark at x % of the track: a short tick (drawings) or a tall one (note), in `color` (else the inherited --mk).
+// A frame mark at x % of the track: a short tick (drawings) or a tall one (note), in `color` (else the inherited --mk);
+// cls "txt" adds a dot on top: a picture text typed there for the note in the making (annotate.js marks()).
 export function markHtml({ x, note = false, color = "", title = "", attrs = "", cls = "" }){
   return `<i class="tl-mk${note ? " note" : ""}${cls ? " " + cls : ""}" ${attrs} style="left:${Number(x).toFixed(4)}%${color ? `;--mk:${color}` : ""}"${title ? ` title="${attr(title)}"` : ""}></i>`;
 }

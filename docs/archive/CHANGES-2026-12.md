@@ -2,6 +2,106 @@
 
 Older entries moved out of RECENT.md; newest first. Append-only history.
 
+## 0.176.0 — 2026-12-07 — One video bar in Single / Sequence / Compare: thin timeline, speed button, loop last, instant click
+- **What:** the video bar looks and works the same in every mode. Single and Sequence use the compare's thin timeline
+  (a lane per clip with the RAM in green, ticks for drawings, taller ticks for notes, in the lane's colour — the
+  lightbox's note-status dots are gone from the video bar). Clock / frame numbers are 13 px and brighter. Compare lost
+  its ▶ / ⏮ / ‹ › buttons, the sequence bar its ⏮ ⏭ ⟲: keys do it (touch: drag, tap a mark or a clip's segment). One
+  loop icon, always the last on the right; in a sequence it loops the whole sequence (one setting, `sight.vloop`),
+  `L` toggles it in the lightbox too. A speed button from the phone app at the left (fps × rate: drag up / down,
+  click = nearest common fps, wheel = next / previous common fps, right-click / long press = the clip's own) in the
+  lightbox and the compare. A click on the picture plays / pauses at once (was 250 ms late: the click / double-click
+  hold). Compare Stack + Swipe while annotating: Alt+left is a plain press (split within 10 px, else scrub) instead of
+  grabbing the nearest split from anywhere.
+- **Where:** new `app/static/video-timeline.js` (CSS + laneHtml / markHtml, loopIcon / paintLoop, pressGesture,
+  bindRate / paintRate / snapRate / stepRate, LANE_COLORS); `viewers/video-bar.js` (vgesture → pressGesture, `vrate`
+  applied in `vApplyLoop`, `vRatePaint`, loop button drives `host.seqLoopSet`, exports `vToggleLoop` / `vLoopOn`);
+  `index.html` (bar markup, CSS, `seqLoopSet` replaces `seqToggleLoop`, seq bar buttons gone, `L` key, help rows);
+  `compare.js` (timeline row rate · time · track · loop, `C.rate` in `tick` and every `playbackRate`, `splitNear` lost
+  `anyDistance`, `instantClick`); `viewer-input.js` (`instantClick`); `view2d.js`; `annotate.js` (marks as `.tl-mk`,
+  the old dot CSS scoped to `:not(.tl-mk)` — the audio waveform marks keep it); `labels.js`; tests `r0_vbar_e2e.cjs`
+  (new, `R0VideoBar`), `r0_lightbox_e2e.cjs`, `r0_compare_e2e.cjs`, `r5_compare_host_e2e.cjs`, `r0_ui_e2e.cjs`,
+  `r0_ui_snapshot.json` (rewritten); MANUAL, ARCHITECTURE.
+- **Notes:** compare.js imports `./video-timeline.js` — Coreline's vendoring (`tools/dev/sync-sight.mjs`) must take the
+  new file. Old selectors stay as extra classes (`.vtrack .vplay .vcaches .an-mk .cmp-track .cmp-mk .cmp-lane
+  .cmp-head`). The speed is not stored: 1 at each lightbox / compare open; it holds across files and clips while the
+  lightbox stays open. Compare with clips of different fps (asked by the owner): no retime — one wall clock in
+  seconds, each clip plays at its own rate; frame numbers, `,` / `.`, offsets and the speed button count in the first
+  video layer's fps (`loadFps`, read once at open). instantClick: a double-click toggles twice (a brief play / pause
+  blip) before it fits — accepted. Not done: the phone app keeps its own speed control (it copies only review-core /
+  review-draw from app/static; moving it onto video-timeline.js is a separate step); frame / clip stepping on a touch screen without keys is by dragging only.
+  instantClick passes `click(true)` for the undoing click: the viewer / compare put back the frame a play started
+  from, so a double-click on a paused video fits without moving. Compare's drift thresholds scale with the speed
+  (`slack()` = 0.3 s × max(1, rate)). `tests.test_r0_annotate` geometry golden (7.05 ≠ 7.03 rounding) fails on HEAD
+  too — not this change.
+  Review (fresh agent) found: the scoped `.an-mk:not(.tl-mk)` dot CSS outranked index.html's `.wave-marks` rules (the
+  audio waveform's note marks turned into dots) → `:not(:where(.tl-mk))`; a speed change while playing forced a
+  re-sync that seeked every clip and held the clock (each drag step) → no `syncNow` in `setRate`; ×1 thresholds at ×4
+  (tick jumps read as bridge restarts, play() lag as drift) → `slack()`; a double-click on a paused video moved the
+  frame → the undo restores it; fps reads in tests could see "≈25" → wait for it. All fixed. The speed-while-playing
+  smoke check does not catch the old re-sync on the tiny test clips (their seeks are instant).
+  The same reviewer confirmed every fix and found nothing new (noted, left: at ×4 clips may drift up to 1.2 s before a
+  re-seek; in the lightbox click → Space → click within 250 ms counts the last click as the undo).
+
+## 0.175.1 — 2026-12-04 — CI: fewer Actions minutes (no automatic phone / Linux / branch builds)
+- **What:** GitHub warned the account's Actions quota is spent. The phone app workflow is now manual only (no push
+  trigger; a manual run on master still deploys Pages). Release builds no longer run on branch pushes (the `changes`
+  job that ran on every push is gone): only a `v*` tag or a manual run. Linux x64 is built only when a manual run ticks
+  *Also build Linux x64* (tag runs skip it). Build artifacts are kept 3 days instead of 14.
+- **Where:** `.github/workflows/phone-app.yml`, `.github/workflows/release.yml` (matrix via `fromJSON(inputs.linux && …)`),
+  README, ARCHITECTURE.
+- **Notes:** this repo is public, so its standard-runner minutes are free; the quota is most likely spent by private
+  repos — `notify-coreline.yml` makes Coreline (private) run its sync + CI on every master push that touches
+  `app/static/**/*.js`. That workflow was left as is (Coreline track); throttle it there if needed. After a push of
+  mobile files, deploy the phone app by hand. Check a release.yml change with a manual run.
+  Review (fresh agent): no logic bugs; flagged a stale ARCHITECTURE line, the Release body's Linux line and the README
+  archive count — all fixed; the same reviewer confirmed
+  the fixes.
+
+## 0.175.0 — 2026-12-04 — Compare: X cycles the layer order; one Over / Difference button; bars without the hint line, icons in fixed places; library click / Space shows the file in Single
+- **What:** Compare's X (and its new two-pictures-round-arrows button) turns the layer order round instead of soloing
+  the next layer: the first visible chip goes to the end, nothing is hidden; Shift+X / Shift+click / right-click /
+  long-press the other way; works in every layout. Over / Difference is one button showing the blend in use (click or
+  D toggles). The "Hit ? …" hint line is gone from the compare and lightbox bars. The compare bar's right end now
+  mirrors the lightbox's (mode ▾, notes, eye, ✎, mirror, flip, guides, ◱, ?, ✕; same gap / padding), so a mode switch
+  moves no icon. With the library beside the viewer (Tab), a click or Space on a file shows it in the viewer in
+  *Single*: an open compare closes, a sequence ends, the file already shown stays (Space no longer closes it).
+- **Where:** `app/static/compare.js` (`ICON.cycle`, `flip(back)` / `flipOn`, `[data-a=blend]` painted in `paintBar`,
+  `.cmp-maskb` place-holder, `.cmp-helpb` moved, `.cmp-seg` CSS removed, `.cmp-bar` gap 12 / padding 16, X rows in
+  `helpGroups`), `app/static/labels.js`, `app/static/index.html` (`showFromLibrary`, grid click, the Space branch;
+  `syncLightHint` removed), `app/static/key-help.js` (`HELP_HINT` removed), tests `r0_compare_e2e.cjs`,
+  `r5_compare_host_e2e.cjs`, `r0_ui_snapshot.json` (rewritten), MANUAL, ARCHITECTURE.
+- **Notes:** `flip` turns only the visible layers (hidden ones keep their slots; all of them when fewer than two are
+  visible) and leaves the selection; it changes `structureKey`, so each press is a skeleton rebuild like a chip drag
+  (media nodes are moved in the same task, videos do not pause). ◱ in the compare is a disabled place-holder (hidden for
+  a host without `paintModes`, e.g. Coreline). The bars still differ when the compare bar wraps (narrow, library beside
+  it) — its left tools do not fit; not solved. iOS Safari fires no `contextmenu`, so there touch cycles forward only
+  (enough to reach every order). Space in the split over one of 2+ selected videos now shows Single (it used to start
+  their Sequence) — on purpose. The e2e needs ffmpeg on PATH (copy the runtime's `imageio_ffmpeg` binary as `ffmpeg.exe`).
+  Review (fresh agent) found: a click on the viewer's own file removed in the compare landed on another layer (onClose's
+  microtask), and a click on another kept layer brought the removed file back into the set. Both fixed in
+  `showFromLibrary` (the picked file leaves `gone` / `cmpGone`; the set is filtered after `showInLight`), with an e2e
+  check that fails without the fix. The same reviewer confirmed both fixes (a re-picked removed file, the lightbox's own or
+  another, and a kept layer) and found nothing new.
+
+## 0.174.1 — 2026-12-04 — Sequence bar: clips' real lengths from the start
+- **What:** the sequence bar's segments are as long as the clips as soon as the sequence opens; they no longer
+  change size when the playhead reaches a new clip.
+- **Where:** `app/static/index.html` (`seqQueueDurs` / `seqProbeDur`, called from `openSequence` and `seqAppend`),
+  `tests/r0_compare_e2e.cjs` (a 2 s / 3 s / 4 s sequence, paused on clip 1: segments 22 / 33 / 44 %),
+  `tests/test_r0_views.py` (new fixture `v_3.mp4`, 4 s).
+- **Notes:** root cause: `assets.duration` is never filled for videos (always NULL), so every clip but the one on
+  screen and the preloaded next one borrowed the average (`seqDurs`), and the real length arrived only when the clip
+  loaded — re-splitting the bar at each cut. Now each clip's metadata is read up front by a hidden `<video
+  preload=metadata>`, 4 at a time (like `seqQueueMarks`), separate from `seqProbe` (that one is one-at-a-time and
+  about playability / conversions). A file the browser cannot read still borrows the average until its converted copy
+  plays or preloads. Deliberately not done: writing the duration into the DB (the scanner does not probe videos).
+  Review (fresh agent): no bugs in the fix; it found the first test (two clips) passing on the old code too, since the
+  second clip is preloaded. Now three clips, paused on the first (played on, later clips' players give their lengths):
+  the old code fails it (26.7 / 40 / 33.3 %), checked by disabling the call.
+  The same reviewer confirmed the test change (no autoplay race after the pause, the `v_3.mp4` fixture disturbs no other
+  R0 step).
+
 ## 0.174.0 — 2026-12-04 — A drop on a single file switches the mode; a layer removed in Compare stays removed
 - **What:** library files dropped on the viewer in *Single* (or the touch *Add the N selected* row there) switch the
   mode at once: videos dropped on a video → *Sequence* (the next mode after Single), anything else (pictures, a mix,

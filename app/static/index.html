@@ -296,6 +296,12 @@ body.light-split .touch-selbar { left: calc(var(--light-l, 50vw) / 2); max-width
 #filterPop .flt-days { flex: 1 1 140px; display: flex; align-items: center; gap: 6px; color: var(--subtle); font-size: 12px; }
 #filterPop .flt-days .flt-v { width: 80px; flex: none; }
 #filterPop .flt-row.incomplete .flt-v { border-color: color-mix(in srgb, var(--accent) 55%, var(--border)); }
+/* a condition / group's on-off box (unticked: kept, filters nothing, dimmed) */
+#filterPop .flt-onl { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 30px; cursor: pointer; }
+#filterPop .flt-onl input { width: 15px; height: 15px; margin: 0; padding: 0; accent-color: var(--accent); cursor: pointer; }
+#filterPop .flt-row.off > :not(.flt-onl):not(.flt-x), #filterPop .flt-group.off > :not(.flt-ghead),
+#filterPop .flt-group.off > .flt-ghead > :not(.flt-onl):not(.flt-x) { opacity: .45; }
+#filterPop .flt-row.off.incomplete .flt-v { border-color: var(--border); }
 #filterPop .flt-none { color: var(--subtle); font-size: 12px; padding: 4px 2px; }
 #filterPop button { width: auto; height: 30px; display: inline-flex; padding: 0 10px; font-size: 12px; }
 #filterPop button.flt-x { width: 30px; justify-content: center; padding: 0; color: var(--subtle); }
@@ -307,7 +313,7 @@ body.light-split .touch-selbar { left: calc(var(--light-l, 50vw) / 2); max-width
 #filterPop .flt-smart b { color: var(--fg); font-weight: 600; }
 #filterPop .flt-note { color: var(--subtle); font-size: 12px; }
 #filterPop .flt-note[hidden] { display: none; }
-@media (pointer: coarse) { #filterPop select, #filterPop input, #filterPop button { height: 38px; } #filterPop button.flt-x { width: 38px; } }
+@media (pointer: coarse) { #filterPop select, #filterPop input, #filterPop button { height: 38px; } #filterPop button.flt-x { width: 38px; } #filterPop .flt-onl { width: 38px; height: 38px; } #filterPop .flt-onl input { width: 20px; height: 20px; } }
 /* a narrow window: across the window under the top bar (the top tools may run past its edge); top set on open */
 @media (max-width: 720px) { #filterPop { position: fixed; left: 8px; right: 8px; width: auto; } }
 input::placeholder, textarea::placeholder { color: var(--subtle); }
@@ -717,6 +723,7 @@ body.light-split .cmp { left: var(--light-l, 0px); border-left: 1px solid var(--
 .seq-marks { position: absolute; inset: 0; pointer-events: none; }
 .seq-mk { position: absolute; top: 0; width: 2px; height: 5px; margin-left: -1px; border-radius: 1px; background: var(--muted); }
 .seq-mk.note { height: 7px; width: 4px; margin-left: -2px; background: color-mix(in oklab, var(--accent) 70%, var(--fg)); }
+.seq-mk.txt::after { content: ""; position: absolute; top: 8px; left: 50%; width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; background: var(--fg); }  /* a picture text waiting for the note in the making (inside the track: it clips) */
 .seq-head { position: absolute; top: 0; bottom: 0; left: 0; width: 2px; margin-left: -1px; background: var(--fg); pointer-events: none; box-shadow: 0 0 0 1px rgb(0 0 0 / .35); }
 .light-stage:has(> .seq-hold) { position: relative; }
 .seq-hold { position: absolute; pointer-events: none; z-index: 4; overflow: hidden; }
@@ -2665,6 +2672,7 @@ const cmpAnnot = createAnnotator({
   dropForCompare: (ids) => viewerDropIds(ids),
   // The compare runs every clip on one clock: the annotator stops / moves that clock, not the element.
   pauseVideo: () => cmp.pause(),
+  isPlaying: () => cmp.isPlaying(),   // the shared clock, not the layer's element (paused while buffering / past its end)
   seekVideo: (t) => cmp.seekLayer(cmp.selectedId(), t),
   noteExtra: () => { const sess = cmp.session(); return sess && sess.ids.length > 1 ? { compare: sess } : null; },
   passThrough: (e) => cmp.wantsPress(e) || !!e.target.closest?.(".gd-hit, .gd-edit"),   // a split / Alt+drag, or a guide
@@ -7038,7 +7046,7 @@ function paintSeqBar(segs){
       `<div class="seq-seg${k === s.i ? " cur" : ""}" style="width:${(d[k] / total * 100).toFixed(4)}%" title="${esc(`${k + 1}. ${a.name}`)}"><span class="seq-caches"></span>${esc(a.name)}</div>`).join("");
     let acc = 0, mk = "";
     s.list.forEach((a, k) => {
-      for (const m of s.marks?.[k] || []) if (m.t <= d[k]) mk += `<i class="seq-mk${m.note ? " note" : ""}" style="left:${((acc + m.t) / total * 100).toFixed(4)}%"></i>`;
+      for (const m of s.marks?.[k] || []) if (m.t <= d[k]) mk += `<i class="seq-mk${m.note ? " note" : ""}${m.txt ? " txt" : ""}" style="left:${((acc + m.t) / total * 100).toFixed(4)}%"></i>`;
       acc += d[k];
     });
     bar.querySelector(".seq-marks").innerHTML = mk;
@@ -8488,19 +8496,23 @@ async function loadPsdLayers(id){
 function v3dSliderRow(label, key, min, max, step, unit){
   return `<div class="opt"><span>${esc(label)}</span><div class="bslider" data-slider="${key}" data-min="${min}" data-max="${max}" data-step="${step}" data-unit="${unit || ""}"></div></div>`;
 }
+// A light's colour and sliders show only while it is on (data-v3d-light-of: the checkbox key that
+// shows / hides it — renderV3DPanel toggles `hidden` on change).
 function v3dLightRows(n){
-  const v = state.v3d;
+  const v = state.v3d, on = !!v["l" + n + "on"], off = on ? "" : "hidden";
   return `
     <div class="opt"><span>Light ${n}</span>
       <span style="display:flex;align-items:center;gap:8px">
-        <input type="color" data-v3d-color="l${n}color" value="${v["l" + n + "color"]}">
-        <input type="checkbox" data-v3d-check="l${n}on" ${v["l" + n + "on"] ? "checked" : ""}>
+        <input type="color" data-v3d-color="l${n}color" data-v3d-light-of="l${n}on" value="${v["l" + n + "color"]}" ${off}>
+        <input type="checkbox" data-v3d-check="l${n}on" ${on ? "checked" : ""}>
       </span>
     </div>
-    ${v3dSliderRow("Intensity", "l" + n + "i", 0, 4, 0.05, "")}
-    ${v3dSliderRow("Azimuth", "l" + n + "az", -180, 180, 1, "°")}
-    ${v3dSliderRow("Elevation", "l" + n + "el", -90, 90, 1, "°")}
-    ${v3dSliderRow("Size (softness)", "l" + n + "size", 0, 45, 0.5, "°")}
+    <div data-v3d-light-of="l${n}on" ${off}>
+      ${v3dSliderRow("Intensity", "l" + n + "i", 0, 4, 0.05, "")}
+      ${v3dSliderRow("Azimuth", "l" + n + "az", -180, 180, 1, "°")}
+      ${v3dSliderRow("Elevation", "l" + n + "el", -90, 90, 1, "°")}
+      ${v3dSliderRow("Size (softness)", "l" + n + "size", 0, 45, 0.5, "°")}
+    </div>
   `;
 }
 // Shared by the mesh and splat panels — both viewers get the same fly / saved-view camera.
@@ -8566,7 +8578,10 @@ function renderV3DPanel(){
     ${v3dSliderRow("Strength", "envStrength", 0, 3, 0.05, "")}
   `;
   el.querySelectorAll("[data-v3d-check]").forEach((inp) => {
-    inp.onchange = () => { state.v3d[inp.dataset.v3dCheck] = inp.checked; saveV3D(); };
+    inp.onchange = () => {
+      state.v3d[inp.dataset.v3dCheck] = inp.checked; saveV3D();
+      el.querySelectorAll(`[data-v3d-light-of="${inp.dataset.v3dCheck}"]`).forEach((x) => { x.hidden = !inp.checked; });
+    };
   });
   el.querySelectorAll("[data-v3d-color]").forEach((inp) => {
     inp.oninput = () => { state.v3d[inp.dataset.v3dColor] = inp.value; saveV3D(); };
@@ -10910,18 +10925,20 @@ function placeTopPop(id){
   if (x < lo) x = lo;                     // wider than the bar: from its left end
   pop.style.left = uiPx(x - box.left) + "px";   // (right stays auto: the CSS right: 0 of some menus would stretch it)
 }
+// (a pick in the in-page select list / color picker belongs to a control inside the menu: not "outside" — the
+// Filter menu used to close on every field / operator / value picked)
 document.addEventListener("pointerdown", (e) => {
   if (!topPopOpen) return;
+  if (e.target.closest?.("#selPop, #colorPop")) return;
   const pop = $(topPopOpen);
   const btn = $(TOP_POP_BTN[topPopOpen]);
   if (pop && !pop.contains(e.target) && !btn.contains(e.target)) closeTopPops();
 }, true);
 registerAutoClose($("sortPop"), closeTopPops, $("sortBtn"));
 registerAutoClose($("viewOptPop"), closeTopPops, $("viewOptBtn"));
-// (not while a value is being typed in it: the pointer wandering off must not drop the field under the caret)
-// (nor while a field / list in it has focus: a native select's list or date picker reaches past it, and the pointer
-// wandering off must not drop the row being edited — a tap or click outside still closes it)
-registerAutoClose($("filterPop"), () => { if (!$("filterPop").contains(document.activeElement)) closeTopPops(); }, $("filterBtn"));
+// Filter ▾ has no close-on-leave (owner, 0.183.0: it must stay open while conditions are picked — a pick in #selPop
+// blurs the select and a picked field repaints its row, so the focus check it used to have let it close as soon as
+// the pointer went to the grid): a click / tap outside, Esc or the Filter button close it.
 
 const sideScrollEl = $("sideScroll");
 // Shared middle-click-drag-to-scroll behavior — every scrollable menu/panel gets it, not just

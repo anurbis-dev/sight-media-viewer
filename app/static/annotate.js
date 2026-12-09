@@ -637,6 +637,9 @@ export function createAnnotator(host){
     fps: 25, raf: 0, lastSig: "", dirty: new Set(), saveTimer: 0, views: new Map(), curVk: null,
     status: "", versions: [], prevOpen: null, filter: readJSON("sight.annotate.filter", "all"),
     plate: null, shotView: null, shotFit: null, adopt: new Set(), dict: null, dictTa: null,
+    // Picture texts typed before the note exists (saveDraft): key -> {pic, text, at, view}; capKey: the key the
+    // composer's second field shows; capStash: asset id -> its drafts while another file is set (this session).
+    capDrafts: new Map(), capKey: null, capStash: new Map(),
     editId: null,  // the note card in edit mode (editNote): its text field, × on its pictures, the + block
     curPg: null,   // picture / PSD: the drawing sheet of the picked note on screen (curSheet; FORMAT ctx.pg)
     pgNew: null,   // the empty sheet the + block of the note in edit mode just opened (shown on its card until drawn on)
@@ -1145,17 +1148,24 @@ export function createAnnotator(host){
     S.undo.push(e);
     afterChange();
   }
-  // a: {text, cap, shots} of a note made by addNote. back = true: into the composer (a field already typed in
-  // gets it on a new line, so nothing is lost); false (redo): out of it again when the field still holds it.
+  // a: {text, caps, shots} of a note made by addNote (caps: the picture texts' drafts, [key, {pic, text, at}]).
+  // back = true: into the composer (a field / picture already typed in gets it on a new line, so nothing is lost);
+  // false (redo): out of it again when the field / picture still holds it.
   function composerBack(a, back){
-    const fields = [[S.ui?.querySelector(".an-compose .an-input"), a.text || ""], [S.ui?.querySelector(".an-cin"), a.cap || ""]];
+    const f = S.ui?.querySelector(".an-compose .an-input"), v = a.text || "";
     if (back){
       for (const sid of a.shots) if (!S.pending.some((p) => p.id === sid)) S.pending.push({ id: sid, url: store.shotUrl(sid) });
-      for (const [f, v] of fields) if (f && v){ f.value = f.value.trim() ? f.value.trimEnd() + "\n" + v : v; f.style.height = "auto"; f.style.height = Math.min(160, f.scrollHeight + 2) + "px"; }
+      if (f && v){ f.value = f.value.trim() ? f.value.trimEnd() + "\n" + v : v; f.style.height = "auto"; f.style.height = Math.min(160, f.scrollHeight + 2) + "px"; }
+      for (const [k, d] of a.caps || []){
+        const was = S.capDrafts.get(k)?.text || "";
+        S.capDrafts.set(k, { ...d, text: was.trim() ? was.trimEnd() + "\n" + d.text : d.text });
+      }
     } else {
       S.pending = S.pending.filter((p) => !a.shots.includes(p.id));
-      for (const [f, v] of fields) if (f && v && f.value.trim() === v){ f.value = ""; f.style.height = ""; }
+      if (f && v && f.value.trim() === v){ f.value = ""; f.style.height = ""; }
+      for (const [k, d] of a.caps || []) if (S.capDrafts.get(k)?.text.trim() === d.text.trim()) S.capDrafts.delete(k);
     }
+    S.capKey = null;  // the field shows the draft of the picture on screen again (syncDraft, from renderPending)
     renderPending();
   }
   let notesSig = "", notesTimer = 0, looseSig = null;
@@ -1267,6 +1277,8 @@ export function createAnnotator(host){
       const old = prev.get(v.vk);
       if (old && old.explode != null && added.has(v.vk)){ v.explode = old.explode; v.explodeAt = old.explodeAt; }
     }
+    // A view a picture text was typed at (saveDraft made it) has no row yet: it stays while the text waits.
+    for (const d of S.capDrafts.values()) if (d.view && !made.has(d.view.vk)) made.set(d.view.vk, d.view);
     S.views.clear();
     for (const v of [...made.values()].sort((a, b) => a.created - b.created)) S.views.set(v.vk, v);
   }
@@ -1425,7 +1437,7 @@ export function createAnnotator(host){
     // Loose drawings from before (never attached to a note) do not count: only the ones drawn since
     // this file was opened are a new note in the making.
     const compose = !!(inp && (document.activeElement === inp || inp.value.trim())) || !!(cin && (document.activeElement === cin || cin.value.trim())) || !!(D && (D.stroke || D.shape)) || !!(S.edit && S.edit.isNew)
-      || S.pending.length > 0 || [...S.items.values()].some((it) => isDrawing(it) && !it.data.note && ((it.data.created || 0) >= S.composeSince || S.adopt.has(it.id)));
+      || S.pending.length > 0 || S.capDrafts.size > 0 || [...S.items.values()].some((it) => isDrawing(it) && !it.data.note && ((it.data.created || 0) >= S.composeSince || S.adopt.has(it.id)));
     const note = (id) => (id && S.items.get(id)?.kind === "note" ? id : null);
     // With onion skin on, a picked note does not narrow what shows (its frame is sought, every drawing keeps its
     // ghost): picking notes in the panel must not break the onion view.
@@ -3840,9 +3852,9 @@ export function createAnnotator(host){
       if (hotkey(e, "Enter")){ e.preventDefault(); addNote(); }
       else if (hotkey(e, "Escape")){ e.preventDefault(); cin.blur(); }
     });
-    cin.addEventListener("input", () => { cin.style.height = "auto"; cin.style.height = Math.min(120, cin.scrollHeight + 2) + "px"; modeChanged(); });
-    cin.addEventListener("focus", modeChanged);
-    cin.addEventListener("blur", modeChanged);
+    cin.addEventListener("input", () => { cin.style.height = "auto"; cin.style.height = Math.min(120, cin.scrollHeight + 2) + "px"; saveDraft(); modeChanged(); });
+    cin.addEventListener("focus", () => { syncDraft(true); modeChanged(); });   // (the picture on screen's text, before typing)
+    cin.addEventListener("blur", () => { syncDraft(); modeChanged(); if (S.kind === "video") renderMarks(); });
     el.querySelector(".an-filt").addEventListener("click", (e) => {
       const b = e.target.closest?.("[data-filt]");
       if (!b) return;
@@ -4872,15 +4884,18 @@ export function createAnnotator(host){
     const away = pendingDrawings().filter((it) => !ctxShown(it)).length;
     const cin = el.querySelector(".an-cin");
     if (cin) cin.placeholder = T(S.kind === "video" ? "compose.capFrame" : S.kind === "model3d" ? "compose.capView" : "compose.capPicture");
-    el.querySelector(".an-ctx").textContent = [c, n ? T("compose.drawings", { count: n }) + (away ? T(S.kind === "model3d" ? "compose.awayViews" : "compose.awayFrames", { count: away }) : "") : ""].filter(Boolean).join("  ·  ");
+    syncDraft();
+    const texts = [...S.capDrafts.keys()].filter((k) => k !== S.capKey && S.capDrafts.get(k).text.trim()).length;
+    el.querySelector(".an-ctx").textContent = [c, n ? T("compose.drawings", { count: n }) + (away ? T(S.kind === "model3d" ? "compose.awayViews" : "compose.awayFrames", { count: away }) : "") : "",
+      texts ? T(S.kind === "model3d" ? "compose.textsViews" : "compose.textsFrames", { count: texts }) : ""].filter(Boolean).join("  ·  ");
     renderViews();
   }
-  // 3D view numbers, right above the composer's field: the views holding drawings not added to a note yet — always
-  // (0.179.2: before, only while a note was being made, so an earlier sketch's views were out of sight until the next
-  // stroke), the 3D counterpart of a video's loose-drawing marks on the timeline. While a note is being made also the
-  // camera on screen, where the note itself goes (a camera that is no view yet shows as the next number, dimmed: the
-  // view the note will make). A chip restores its view, turning drawing on as a timeline mark does (renderMarks).
-  // Added notes show their views on their cards (the previews), so they get no chips.
+  // 3D view numbers, right above the composer's field: the views holding drawings or picture texts not added to a
+  // note yet — always (0.179.2), the 3D counterpart of a video's loose-drawing marks on the timeline; the one on screen
+  // is outlined. Nothing else: a view that is only the camera on screen (0.46.2–0.181.0 listed it while a note was
+  // being made, so a click on an added note's picture showed that note's view as a chip) or a view of an added note
+  // gets none (0.181.1, the owner: chips are for drawings not in a note). A chip restores its view, turning drawing
+  // on as a timeline mark does (renderMarks). Added notes show their views on their cards (the previews).
   function renderViews(){
     const el = S.ui?.querySelector(".an-views");
     if (!el) return;
@@ -4888,12 +4903,15 @@ export function createAnnotator(host){
     if (S.kind === "model3d" && S.b3){
       const compose = viewMode().compose, vks = [];
       for (const it of pendingDrawings()){ const k = it.data.ctx?.vk; if (k && S.views.has(k) && !vks.includes(k)) vks.push(k); }
-      const cur = ctxNow(false)?.vk || null, here = compose ? cur : (vks.includes(S.curVk) ? S.curVk : null);
-      if (compose && here && !vks.includes(here)) vks.push(here);
+      for (const d of S.capDrafts.values()){ const k = d.pic?.vk; if (k && d.text.trim() && S.views.has(k) && !vks.includes(k)) vks.push(k); }
+      const cur = ctxNow(false)?.vk || null, here = vks.includes(cur) ? cur : null;
       vks.sort((a, b) => viewNumber(a) - viewNumber(b));
-      if (vks.length || compose){
-        html = `<span>${TH(compose ? "views.label" : "views.loose")}</span>` + vks.map((vk) => { const v = S.views.get(vk); return `<button type="button" class="an-vchip${vk === here ? " on" : ""}" data-vk="${vk}" title="${TH(v.v3d ? (v.hidden?.length ? "views.restoreAllHidden" : "views.restoreAll") : v.hidden?.length ? "views.restoreHidden" : "views.restore")}">${viewNumber(vk)}</button>`; }).join("")
-          + (!compose || here ? "" : `<span class="an-vchip new" title="${TH("views.new.title", { n: S.views.size + 1 })}">${S.views.size + 1}</span>`);
+      if (vks.length){
+        html = `<span>${TH(compose ? "views.label" : "views.loose")}</span>` + vks.map((vk) => {
+          const v = S.views.get(vk), txt = S.capDrafts.get("vk:" + vk)?.text.trim() || "";
+          const tip = TH(v.v3d ? (v.hidden?.length ? "views.restoreAllHidden" : "views.restoreAll") : v.hidden?.length ? "views.restoreHidden" : "views.restore") + (txt ? "\n" + esc(txt) : "");
+          return `<button type="button" class="an-vchip${vk === here ? " on" : ""}${txt ? " txt" : ""}" data-vk="${vk}" title="${tip}">${viewNumber(vk)}</button>`;
+        }).join("");
       }
     }
     // The chips' markup is kept on the element (a new panel starts empty), rebuilt only on a change: a chip
@@ -5439,6 +5457,68 @@ export function createAnnotator(host){
     if (S.kind === "model3d") return c?.vk ? { vk: c.vk } : {};
     return {};
   }
+  // Picture texts typed in the composer before the note exists (0.182.0): the second field holds the text of the
+  // picture on screen, and each picture keeps its own (S.capDrafts) as the frame / view changes, so a note's frames /
+  // views get their texts typed one by one and the note is made with all of them in one go (addNote). Key: the
+  // picture's caption key (RC.picKey: "t:<frame>", "vk:<view>"; a 3D camera that is no view yet becomes one as a
+  // text is typed there); "here" for an image / PSD: the picture the note is made on. Drafts wait per file (capStash). Typing always saves under the key the field shows
+  // (S.capKey); a frame / view change shows that picture's text (syncDraft, from renderPending).
+  const noDrafts = () => S.kind === "audio" || isBoard();
+  // The picture on screen: null for "here" (an image / PSD); undefined while a video / model is not bound yet (setAsset
+  // runs before the viewer mounts: nothing to key by). 3D: make turns a camera that is no view yet into one (a text
+  // typed there is that view's: it cannot drift to another camera); without make such a camera is "here" (no text).
+  function draftPic(make = false){
+    if (S.kind !== "video" && S.kind !== "model3d") return null;
+    const c = ctxNow(false, make);
+    if (!c) return undefined;
+    if (S.kind === "video") return c.t != null ? { t: c.t } : undefined;
+    return c.vk ? { vk: c.vk } : null;
+  }
+  function saveDraft(){
+    const cin = S.ui?.querySelector(".an-cin");
+    if (!cin || noDrafts()) return;
+    const v = cin.value;
+    let k = S.capKey;
+    if (k == null || (k === "here" && S.kind === "model3d" && v.trim()) || (k.startsWith("vk:") && !S.views.has(k.slice(3)))){
+      const p = draftPic(S.kind === "model3d" && !!v.trim());
+      if (p === undefined) return;   // (not bound: the field keeps the text, saved with the next keystroke)
+      k = S.capKey = p ? RC.picKey(p) : "here";
+    }
+    const was = draftMarksSig();
+    if (v.trim()) S.capDrafts.set(k, { pic: k === "here" ? null : picOfKey(k), text: v, at: S.capDrafts.get(k)?.at || Date.now(), view: k.startsWith("vk:") ? S.views.get(k.slice(3)) || null : null });
+    else S.capDrafts.delete(k);
+    // A video: the frame's timeline mark comes / goes with its text (as a 3D view's chip); its title follows on blur.
+    if (draftMarksSig() !== was) renderMarks();
+  }
+  // The field shows the text of the picture on screen. While it has the focus its key stays as long as the picture
+  // moves by itself (a playing video / Compare clock, a playing 3D animation, a camera still gliding: the typing must
+  // not scatter or be cut off); a move to another picture that then holds still for a moment (a chip, a mark, a frame
+  // step, a seek) takes the focus off the field, so it shows that picture's text (the blur handler syncs it).
+  let capSeen = null;   // {k, at}: the other picture the focused field saw, since when (it must hold still)
+  function syncDraft(force = false){
+    const cin = S.ui?.querySelector(".an-cin");
+    if (!cin || noDrafts()) return;
+    const p = draftPic();
+    if (p === undefined) return;
+    const k = p ? RC.picKey(p) : "here";
+    if (!force && S.capKey != null && document.activeElement === cin){
+      const m = S.b2?.isVid ? S.b2.media : null;
+      const moving = host.isPlaying ? host.isPlaying() : (!!m && !m.paused && !m._blip);   // (_blip: a scrub's audio run)
+      if (k === S.capKey || moving || S.b3?.getAnimState?.()?.playing){ capSeen = null; return; }
+      const now = performance.now(), cam = S.kind === "model3d" ? curCam() : null;
+      // (Re-checked: still means the key and the 3D camera both — a gliding camera keeps k "here" all the way.)
+      if (capSeen?.k !== k || (cam && !(capSeen.cam && camMatch(capSeen.cam, cam)))){ capSeen = { k, at: now, cam: cam && JSON.parse(JSON.stringify(cam)) }; setTimeout(() => syncDraft(), 260); return; }
+      if (now - capSeen.at < 250) return;
+      capSeen = null;
+      cin.blur();   // (the blur handler runs syncDraft again, unfocused)
+      return;
+    }
+    capSeen = null;
+    if (k === S.capKey) return;
+    S.capKey = k;
+    const want = S.capDrafts.get(k)?.text || "";
+    if (cin.value !== want){ cin.value = want; cin.style.height = "auto"; cin.style.height = want ? Math.min(120, cin.scrollHeight + 2) + "px" : ""; }
+  }
   const numOfNote = (id) => { const i = notesSorted().findIndex((n) => n.id === id); return i >= 0 ? i + 1 : ""; };
   const noteCls = (n) => n.data.status === "done" ? "done" : n.data.status === "progress" ? "progress" : "open";
   function setCaptionFor(id, pic, text){
@@ -5558,12 +5638,14 @@ export function createAnnotator(host){
   async function addNote(){
     if (!allowed("write")) return;
     const inp = S.ui?.querySelector(".an-compose .an-input"), cin = S.ui?.querySelector(".an-cin");
-    // (audio has no picture text: its field is hidden, a text left in it from another file is not taken)
-    const text = (inp?.value || "").trim(), capText = S.kind === "audio" ? "" : (cin?.value || "").trim();
+    // The picture texts typed so far, each for its own picture (draftKey; the field on screen saved first).
+    // (audio and boards have no picture text: the field is hidden, a text left in it from another file is not taken)
+    saveDraft();
+    const text = (inp?.value || "").trim(), drafts = noDrafts() ? [] : [...S.capDrafts].filter(([, d]) => d.text.trim()).map(([k, d]) => [k, { ...d }]);
     // Something of this note must be here: words, a screenshot, or a drawing on screen / just made. Old sketches on
     // other frames alone do not make an empty note (they go into the next real one).
     const fresh = (it) => ctxShown(it) || (it.data.created || 0) >= S.composeSince || S.adopt.has(it.id);
-    if (!text && !capText && !S.pending.length && !pendingDrawings().some(fresh)){ toast(TH("msg.emptyNote")); return; }
+    if (!text && !drafts.length && !S.pending.length && !pendingDrawings().some(fresh)){ toast(TH("msg.emptyNote")); return; }
     // Compare: the picture is the comparison as shown. The frame and the file are read when that
     // picture is taken — the upload can take a while, and the playhead or the selected layer may move.
     const assetId = S.asset?.id || null;
@@ -5586,9 +5668,19 @@ export function createAnnotator(host){
     // The host's context for the note (the version compare: the comparison it was written in, FORMAT.md `compare`).
     const extra = host.noteExtra?.();
     if (extra) Object.assign(note.data, extra);
-    // The picture's own text goes to the picture the note is made on (its frame / view / the image).
-    const caps = capText ? RC.withCaption(note.data, picOfCtx(ctx), capText, sameFrame) : null;
-    if (caps) note.data.captions = caps;
+    // Each picture text goes to its picture (a frame / view); the one typed where no picture key was known (an image,
+    // a 3D camera that is no view yet) to the picture the note is made on. Two for one picture are joined.
+    // A 3D view only a text was typed at (no row carries its camera: no drawing there, not the note's own view) would
+    // be an unknown view after a reload ("View ?"): its text goes to the note's own picture too.
+    // So does a view the note's own picture stands for (same camera, meshes, explode and pose under another key: its
+    // drawings take the note's view below, so no row would keep that key).
+    const rowView = (vk) => vk === ctx?.vk || [...S.items.values()].some((it) => it.data?.ctx?.vk === vk);
+    const sameAsNote = (vk) => { const pv = S.views.get(vk); return !!(ctx?.cam && pv && camMatch(pv.cam, ctx.cam) && sameHidden(pv.hidden, ctx.hidden ?? null) && explodeSame(pv, ctx.explode) && RC.animMatch(pv.anim, ctx.anim ?? null)); };
+    for (const [k, d] of drafts){
+      const pic = k === "here" || (d.pic?.vk && (!rowView(d.pic.vk) || sameAsNote(d.pic.vk))) ? picOfCtx(ctx) : d.pic, was = RC.captionOf(note.data, pic, sameFrame);
+      const caps = RC.withCaption(note.data, pic, was ? was + "\n" + d.text.trim() : d.text, sameFrame);
+      if (caps) note.data.captions = caps;
+    }
     const linked = pendingDrawings();
     // (refused — the rights changed while the pictures uploaded: the words and pictures stay in the composer)
     if (!commit([note.id, ...linked.map((it) => it.id)], () => {
@@ -5606,8 +5698,9 @@ export function createAnnotator(host){
     })) return;
     // Marks the step, so undoing it puts the screenshots and the words back into the composer.
     const step = S.undo[S.undo.length - 1];
-    if (step) step.added = { text, cap: capText, shots: note.data.shots.slice() };
+    if (step) step.added = { text, caps: drafts, shots: note.data.shots.slice() };
     S.pending = [];
+    S.capDrafts.clear(); S.capKey = null;
     for (const it of linked) S.adopt.delete(it.id);
     S.composeSince = Date.now();  // drawings made from here on count as the next note in the making (viewMode)
     S.cleanPic = true;            // the picture goes clean: the drawings are on the new note's card (modeAllows)
@@ -5637,6 +5730,10 @@ export function createAnnotator(host){
         const m = e.target.closest?.("[data-t]");
         if (!m) return;
         e.stopPropagation(); e.preventDefault();
+        // The picture text field lets go first: while it has the focus it keeps its frame's text (syncDraft), so the
+        // frame tapped would not show its own.
+        const cf = S.ui?.querySelector(".an-cin");
+        if (cf && document.activeElement === cf) cf.blur();
         const vid = video();
         if (!S.on) toggle(true);
         // The note first (it goes to its first frame), then this mark's frame: a note has a mark on each.
@@ -5653,8 +5750,10 @@ export function createAnnotator(host){
       // (the compare's look, video-timeline.js .tl-mk: a tall tick for a note's frame, a short one for drawings, in the
       // track's --mk colour; an-mk / note / done / prog stay for the selectors; the dot CSS below skips .tl-mk through
       // :not(:where(…)), which adds no specificity: index.html's .wave-marks rules must still beat it)
-      html += n ? `<i class="an-mk tl-mk note${n.data.status === "done" ? " done" : n.data.status === "progress" ? " prog" : ""}" data-t="${t}" data-note="${n.id}" style="left:${at(t)}%" title="${esc(m.num + ". " + (n.data.text || "").slice(0, 80))}"></i>`
-        : `<i class="an-mk tl-mk" data-t="${t}" style="left:${at(t)}%" title="${TH("mark.drawing", { time: esc(fmtTime(t, S.fps)) })}"></i>`;
+      // A frame with a picture text waiting for the new note: a dot on its tick, the text in its title.
+      const tx = m.txt ? " txt" : "", tt = m.txt ? "\n" + esc(m.txt.slice(0, 200)) : "";
+      html += n ? `<i class="an-mk tl-mk note${n.data.status === "done" ? " done" : n.data.status === "progress" ? " prog" : ""}${tx}" data-t="${t}" data-note="${n.id}" style="left:${at(t)}%" title="${esc(m.num + ". " + (n.data.text || "").slice(0, 80))}${tt}"></i>`
+        : `<i class="an-mk tl-mk${tx}" data-t="${t}" style="left:${at(t)}%" title="${m.txt && !hasDrawingAt(t) ? TH("mark.text", { time: esc(fmtTime(t, S.fps)) }) : TH("mark.drawing", { time: esc(fmtTime(t, S.fps)) })}${tt}"></i>`;
     });
     box.innerHTML = html;
     host.marksChanged?.(); // a sequence of clips (index.html) shows this clip's marks on its own bar too
@@ -5704,9 +5803,10 @@ export function createAnnotator(host){
     renderMarks();
     renderPending();
   }
-  // The timeline's marks: {t, note?, num?}. A note has a mark on each frame it stands on (noteFrames:
+  // The timeline's marks: {t, note?, num?, txt?}. A note has a mark on each frame it stands on (noteFrames:
   // its drawings' and its picture texts' frames — not the frame it was written on); a frame with only
-  // loose drawings or a reply's has a plain one.
+  // loose drawings or a reply's has a plain one; so has a frame with a picture text typed for the note in the making
+  // (S.capDrafts, 0.182.0: txt — the video counterpart of a 3D view chip with a text).
   function marks(){
     const out = [], seen = [];
     const has = (t) => seen.some((x) => sameFrame(x, t));
@@ -5719,8 +5819,17 @@ export function createAnnotator(host){
       if (!isDrawing(it) || t == null || has(t)) continue;
       seen.push(t); out.push({ t });
     }
+    if (S.kind === "video") for (const d of S.capDrafts.values()){
+      const t = d.pic?.t, txt = d.text.trim();
+      if (t == null || !txt) continue;
+      const m = out.find((x) => sameFrame(x.t, t));
+      if (m) m.txt = txt; else { seen.push(t); out.push({ t, txt }); }
+    }
     return out;
   }
+  // The frames with a picture text waiting, as a signature: the marks are redrawn when it changes (saveDraft).
+  const draftMarksSig = () => S.kind !== "video" ? "" : [...S.capDrafts.keys()].filter((k) => k.startsWith("t:") && S.capDrafts.get(k).text.trim()).sort().join();
+  const hasDrawingAt = (t) => [...S.items.values()].some((it) => isDrawing(it) && it.data.ctx?.t != null && sameFrame(it.data.ctx.t, t));
   function markerTimes(){
     return marks().map((m) => m.t).sort((a, b) => a - b);
   }
@@ -5920,6 +6029,7 @@ export function createAnnotator(host){
     if (sig !== S.lastSig){
       S.lastSig = sig;
       if (!S.on && S.layer && shownOff()){ syncViewBox(); paintVisibility(); }
+      if (!S.on && S.ui && !S.ui.hidden) syncDraft();   // (the composer shows with drawing off too: its picture text follows the frame)
       if (S.on){
         syncViewBox();
         paintVisibility();
@@ -6786,6 +6896,7 @@ export function createAnnotator(host){
     S.asset = null;
     S.items.clear(); S.saved.clear(); S.createdAt.clear(); S.sel.clear();
     S.undo = []; S.redo = []; S.pending = []; S.adopt.clear();
+    S.capDrafts.clear(); S.capKey = null; S.capStash.clear();
     resetPF();
     host.onModeChange?.(false);
   }
@@ -6817,6 +6928,11 @@ export function createAnnotator(host){
     settle();
     obFlush();
     cancelRegion();
+    // The picture texts typed on this file wait for it (a Compare layer switch sets another file each time).
+    saveDraft();
+    if (S.asset?.id != null){ if (S.capDrafts.size) S.capStash.set(S.asset.id, S.capDrafts); else S.capStash.delete(S.asset.id); }
+    S.capDrafts = S.capStash.get(a.id) || new Map(); S.capStash.delete(a.id); S.capKey = null;
+    { const cin = S.ui?.querySelector(".an-cin"); if (cin){ cin.value = ""; cin.style.height = ""; } }   // (syncDraft fills it once the file is bound)
     S.asset = a;
     S.kind = a.ext === ".psd" ? "psd" : a.kind;
     focusPending(a.id);   // a waiting focusNote: its file, or the next one set
@@ -6995,7 +7111,7 @@ export function createAnnotator(host){
     // The lightbox's audio player (index.html mountWave) and the box over its waveform for the notes' marks.
     bindAudio: (el, marksBox) => bindAudio(el, marksBox),
     // The open video's timeline marks: [{t, note}] (note: true for a note's frame), for a sequence's bar.
-    marks: () => (S.kind === "video" ? marks().map((m) => ({ t: m.t, note: !!m.note })) : []),
+    marks: () => (S.kind === "video" ? marks().map((m) => ({ t: m.t, note: !!m.note, ...(m.txt ? { txt: m.txt, draw: !!m.note || hasDrawingAt(m.t) } : {}) })) : []),
     // Held R + Alt-drag turns the view while annotating (index.html rotHeld); a bare R also picked the rectangle
     // tool, so the viewer takes the tool before it (toolNow) and puts it back once the turn starts (restoreTool).
     toolNow: () => ({ tool: S.tool, shape: S.styles.rect.shape }),
@@ -7190,11 +7306,11 @@ function injectStyles(){
 .an-vrow .an-ib[disabled] { opacity: .35; pointer-events: none; }
 .an-vrow.carry { padding: 5px 4px 5px 8px; border-radius: 8px; background: rgb(255 159 10 / .12); color: var(--an-fg, var(--fg)); }
 .an-views { display: flex; align-items: center; gap: 4px; padding: 0 0 6px; flex-wrap: wrap; color: var(--an-subtle, var(--subtle)); font-size: 11px; }
-.an-vchip.new { display: inline-grid; place-items: center; opacity: .55; box-shadow: inset 0 0 0 1px var(--an-border, var(--border)); border-style: dashed; }
 .an-views[hidden] { display: none; }
 .an-views > span:first-child { margin-right: 4px; }
 .an-vchip { min-width: 24px; height: 22px; border-radius: 6px; background: var(--an-surface-2, var(--surface-2)); color: var(--an-muted, var(--muted)); font-size: 11px; }
 .an-vchip.on { color: var(--an-accent, var(--accent)); box-shadow: inset 0 0 0 1px var(--an-accent, var(--accent)); }
+.an-vchip.txt { text-decoration: underline; text-underline-offset: 2px; }
 .an-filt { display: flex; margin: 8px 14px 0; }
 .an-filt[hidden] { display: none; }
 .an-filt button { flex: 1; padding: 0 4px; white-space: nowrap; display: inline-flex; align-items: center; justify-content: center; gap: 4px; }

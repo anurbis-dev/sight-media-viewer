@@ -92,7 +92,8 @@
   groups from the file's hierarchy separate first and then come apart themselves. Next to the 90° turn button: Floor, Grid, Shadow only
   (an invisible floor that still catches the shadow) and the light anchor — globe = lights fixed
   to the world, camera = lights follow the camera. The gear panel has the camera's field of view
-  and the Solid shading material (color, metallic, roughness).
+  and the Solid shading material (color, metallic, roughness). Each of the three lights shows its colour
+  and sliders (intensity, azimuth, elevation, size) only while its box is ticked.
 - **UV editor** — in the lightbox of a 3D model press `U` (or the *UV* button at the left end of the
   bottom toolbar): the view splits into the UV layout on the left and the model on the right; drag the
   divider to resize. The UV side pans/zooms like an image (middle-drag, right-drag, wheel, 1–9,
@@ -280,7 +281,16 @@
     shows its first (main) drawing layer. In the PDF / zip report each drawing is a picture of the note.
     **Picture texts** — the note's text is its topic; each of its pictures (the image, a video frame,
     a 3D view, an attached screenshot) can carry a text of its own. The second field under *Add a
-    note…* (*Text for this frame / view / picture*) gives one to the picture the note is made on.
+    note…* (*Text for this frame / view / picture*) gives one to the picture on screen, before the note
+    exists: on a video or a 3D model each frame / view keeps its own text while you move between them,
+    even with the cursor still in the field (only while a video plays does the typing stay on the frame
+    you began on) (go back and the field shows it again; the line under the field counts the texts on other frames /
+    views, a 3D view chip with a text is underlined, a video frame with a text gets a timeline mark with
+    a dot on top — click or tap it to go back there), so you can draw and comment frame by frame and
+    make the whole note with one *Add* — every text lands on its own picture. Undo puts them back; the
+    texts wait while you switch Compare layers or files, until the viewer is closed. (3D: a text typed
+    at a camera that is no view makes it a view; if that view gets no drawing, its text joins the
+    note's own view when the note is added.)
     While a note is picked and one of its pictures is on screen (its frame, a frame it was drawn on,
     its view), a half-transparent plate over the picture shows the note's text with the picture's
     text under it; the pencil on the plate edits that picture's text (Enter saves, Shift+Enter new
@@ -371,8 +381,9 @@
     meshes as they were. Orbiting away hides the drawings; a click on the note (or on one of its
     view pictures) brings the camera, settings and meshes back. While you make a note (draw, or type in
     its field), the numbered *Views of this note* chips sit right above its field: the views the new note
-    will hold — those of its waiting drawings and the camera on screen (a dimmed next number when that
-    camera is no view yet: adding the note makes it); a chip goes to its view. Drawings not added to a note
+    will hold — those of its waiting drawings and picture texts (the one on screen outlined; a view
+    that is only the camera on screen, or a view of a note already added, gets no chip); a chip goes to
+    its view. Drawings not added to a note
     yet (left from earlier, or drawn and never sent) keep their views listed there as *Views with drawings
     not added* at all times, even with drawing off: a click or tap on a chip turns drawing on and goes to
     that view, as a drawing's mark on a video's timeline does. Once the note is added the
@@ -550,12 +561,14 @@
   on / before / after a day, Path, Note, Review state, Extension), *All* / *Any* at the top decides whether every row
   or one of them must hold, and *+ Group* adds a box of rows with its own All / Any (e.g. *Name contains sh010* AND
   *(Type is Video OR Rating greater than 3)*). A row still missing its value is outlined and filters nothing; *✕*
-  removes a row or group, *Clear* removes them all. While any condition is on, the funnel is filled. The conditions stay
+  removes a row or group, *Clear* removes them all. The box at the start of a row or group switches it off without
+  removing it (dimmed, filters nothing; tick it again to use it) — keep a set of conditions and turn on the ones you
+  need. While any condition is on, the funnel is filled. The conditions stay
   while you move between sources, collections and tags (like the search text) and are remembered. While a ShotGrid
   project is open the same button filters its Versions by the site's Version fields (Status is…, Link contains…,
   Date Created in the last … days, any text / number / date / checkbox field) — kept apart from the library's.
-  Works with a mouse or a finger (on a narrow window it spans the width under the top bar; a tap outside closes it);
-  Esc closes it.
+  Works with a mouse or a finger (on a narrow window it spans the width under the top bar). It stays open while you
+  pick fields and values and move the pointer away; a click / tap outside, the funnel again or Esc closes it.
 - **Smart collections** — *Save as smart collection…* at the bottom of Filter ▾ keeps the conditions as a row with a
   funnel icon: under **Collections** for the library, under its project (Sources → ShotGrid) for a ShotGrid project.
   Click / tap the row to show what its conditions match; while it is open, Filter ▾ shows and edits *its*
