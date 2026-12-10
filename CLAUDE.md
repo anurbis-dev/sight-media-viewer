@@ -66,6 +66,12 @@ Don't paste large tool output into the context (whole files, long listings) when
     still finds real problems, fix and confirm once more; past that, report the open points to the user.
   - One review per block — don't batch several blocks into one late review. Review findings go into the commit
     message; the RECENT entry mentions them only if they changed a design decision.
+  - **Checked stamp — never verify twice.** A block left uncommitted after its review / tests gets a last line in
+    its RECENT entry: `- **Checked:** review (fresh agent, N rounds; findings: …), tests <names> green[, UI via
+    Playwright] — uncommitted.` A session told to commit everything trusts that stamp and does **not** re-review or
+    re-test that block: it copies the findings into the commit message and deletes the Checked line. Only a block
+    with **no** stamp (and not docs-only / trivial) needs checking — ask the user once whether it was checked
+    rather than re-running the whole review on your own; if you do check it, check only its files.
 - **Session length:** prefer a new session for each new block of work; the docs carry the state. End every
   finished piece of work with one line on how best to go on — new session, this one after a compact, or this one
   as is — and why (context size, a reviewer agent that lives only here, whether the docs carry the state).
