@@ -144,6 +144,10 @@ build_app_macos.sh       macOS build (dist/Sight.app); on Linux the same script 
   app, no module imports — it keeps its own one-line rule).
 - Popups: every menu/popover closes via `registerAutoClose(el, close, anchor)` (cursor more than
   25 px away, never while a button is held; a popup anchored inside another keeps its parent open).
+  Submenus of `#ctx` (0.186): `bindCtxSubs(menu, {key: {html(), pick(act)}})` after the menu's innerHTML, parent
+  items carry `data-sub="key"`; `openCtxSub` fills the one `#ctxSub` (`.ctx` too), placed by `placeMenu` beside
+  the item (flipped left at the window edge), its autoClose anchor = that item (so the menu stays). Hover opens
+  (tap on touch); resting on another menu item closes it after 250 ms; `hideCtx` closes both.
   Every `<input type="color">` opens the in-page `#colorPop` picker, never the native popup, which
   the page cannot close. It fires `input` while changing and `change` on close.
   Likewise every `<select>` opens the in-page `#selPop` list (always inside the window, flips

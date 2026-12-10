@@ -115,20 +115,36 @@ side-by-side/stacked); header button `#splitBtn` toggles the grid pane.
   - *Gotchas:* a loose drawing (no note) joins the NEXT note whatever its place on the board (lightbox rule:
     `pendingDrawings`); a board's notes panel is hidden-and-stale until shown (renderPanel skips a hidden panel,
     as in the lightbox).
-- **Board file** (0.185, `.scnv`) — one board as JSON: `{format: "sight-board", version: 1, app, exported_at,
+- **Board file** (0.185, binding 0.186, `.scnv`) — one board as JSON: `{format: "sight-board", version: 1, app, exported_at,
   board: {id, name, color, icon, bg_color, viewport_*}, items: [board_items row less board_id / revision / deleted_at,
   + asset {id, name, path, size, kind}], groups: [...], annotations: [board rows less scope / board_id], shots: {id:
-  data URL}}`. Written by `Library.board_file` + `POST /api/boards/{id}/export` (Downloads, `review.embed_shots` — the
-  same picture embedding as a .srev), read by `review.parse_board_file` + `POST /api/boards/import` →
-  `Library.import_board_file`: always a NEW board, fresh ids for board / items / groups / rows, and every string in a
+  data URL}}`. Written by `Library.board_file` + `POST /api/boards/{id}/save` (`review.embed_shots` — the same picture
+  embedding as a .srev; `review.write_board_file`: temp file + `os.replace`), read by `review.parse_board_file` →
+  `Library.import_board_file`: a NEW board (or, with `into`, the board's own items / groups / rows soft-deleted and
+  replaced, name / look / camera from the file), fresh ids for items / groups / rows, and every string in a
   row's `data` equal to an old id (or a renamed shot id) is rewritten, so `data.note` links survive; group / item links
   are remapped by column. Inserts are generic (the row's keys ∩ the table's columns), one transaction. An item's asset:
   same id if ready → the saved path if on a local disk (`add_dropped_file`, outside the lock; `_local_abs_path`: only a
   drive-letter path on Windows, `/…` elsewhere — UNC and NT forms like `\??\UNC\…` are never probed: SMB timeouts,
   NTLM to a crafted host) → a ready asset of the same name + size → the saved id (a *Missing* card
-  from the snapshot). Items with no asset id are dropped. index.html: `saveBoardFile` (flushes `canvasCtl.flush()`
-  first), `loadBoardFile` (a drop of a `.scnv` anywhere on the window, or `pickBoardFile` from `showBoardCtx`; the
-  Canvas header's menu passes `bid = null` → only *Load*). `.scnv` names are kept out of `/api/files/drop`.
+  from the snapshot). Items with no asset id are dropped.
+  **Binding (0.186):** `boards.file_path` (the file the board was last saved to / loaded from) + `file_dirty`. Routes:
+  `POST /api/boards/{id}/save` `{path?}` (Save as with a path from the folder browser — `review.board_file_path`: an
+  absolute path in an existing folder, `.scnv` added; Save without one = the bound path), `POST /api/boards/{id}/load`
+  `{path}` (replace + bind), `POST /api/boards/probe-drop` (a dropped file's disk path via `drop_file_paths` + size, and
+  `Library.boards_for_file`: the board with the file's board id → bound to the same path → bound to a file of the same
+  name), `POST /api/boards/import?into|after|name|path|fname` (raw file body; `path` binds only when the bytes on disk
+  equal the body). Dirty: every board / annotation edit route calls `board_edited(bid)` → `Library.mark_board_edited`
+  (only a bound board, clean → dirty) → SSE `{type: "board-file", board, path, dirty}` (index.html `paintBoardFile`);
+  `update_board` marks it for name / colour / icon / bg changes, never for the camera alone. index.html:
+  `saveBoardFile(bid, as)` (flushes `canvasCtl.flush()` first), `loadBoardInto`, `dropBoardFile` (asks with
+  `askChoice`: update in place / a copy after it, unbound), `replaceBoard` (an open board: `canvasCtl.release()` —
+  closed, boardId and undo forgotten — then reopened), `fbPickFile(mode)` = the Add Source folder browser in a file
+  mode (`fbFile`; `/api/fs/list?ext=.scnv` adds `files`; its folder is kept apart from Add Source's `fbLastPath`).
+  `.scnv` names are kept out of `/api/files/drop`.
+  The Canvas header's + (`showNewBoardCtx`, 0.187): *New Canvas* / *Load Canvas…* — `loadBoardNew` picks a file,
+  fetches its bytes (`GET /api/boards/file?path=`) and hands them to `dropBoardFile` as a `File` with that path, so a
+  picked file and a dropped one take the same probe / question / bind route (no second import path).
 - Not built yet (planned): groups UI,
   frames/connectors, opacity/desaturate UI, real multi-user/sync (groundwork only:
   revision/updated_at/deleted_at columns, single mutation path).

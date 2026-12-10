@@ -15,7 +15,7 @@
 // to items. This file only hosts it — mounts its bar / panel in the view, binds the viewport (geometry =
 // the camera), saves / reloads it per board, gives it the keys while its mode is on, and adds the touch pinch.
 
-import { runHotkeys } from "/static/keys.js";
+import { hotkey, runHotkeys } from "/static/keys.js";
 import { FINE, dragButtons, pinchTracker, wheelDelta, zoomFactorDrag, zoomFactorWheel } from "/static/viewer-input.js";
 import { setCursor, zoomCursor } from "/static/cursors.js";
 
@@ -24,6 +24,7 @@ const DEFAULT_SIZE = 240;
 const MIN_ITEM = 24; // smallest item side, world units
 const TRACKED = ["x", "y", "w", "h", "z_index", "rotation", "flip_x", "flip_y", "crop_x", "crop_y", "crop_w", "crop_h"]; // fields a layout command may change
 const GRID = 24; // world units between snap-grid points (Ctrl while moving/resizing)
+const LONG_PRESS_MS = 500; // a touch long press on the empty canvas = a right-click (index.html's LONG_PRESS_MS)
 
 async function api(path, opts){
   const r = await fetch(path, opts);
@@ -168,7 +169,7 @@ function fullResUrl(a){
 
 // annButton: the host's toggle for annotating the board (index.html puts it in the top bar, where the lightbox's
 // pen is: one place for every view). Without it the board gets its own button in the corner.
-export function createCanvasView({ mount, getZoomSettings, combineSelection, markSmallSrc, syncPixelation, keysEnabled, onContextMenu, annot, annButton }){
+export function createCanvasView({ mount, getZoomSettings, combineSelection, markSmallSrc, syncPixelation, keysEnabled, onContextMenu, onFileKey, annot, annButton }){
   injectStyles();
   const zoomSettings = getZoomSettings || (() => ({ zoomButton: "right", zoomSpeed: 1, zoomInvert: false }));
 
@@ -999,10 +1000,12 @@ export function createCanvasView({ mount, getZoomSettings, combineSelection, mar
     }
     if ((drag.kind === "zoomdrag" || drag.kind === "pan") && drag.menu && !drag.moved && onContextMenu){
       // Same rule as the library grid: right-clicking an item outside the selection selects just it.
-      const hit = drag.itemId && items.has(drag.itemId) ? drag.itemId : null;
+      const hit = drag.itemId && items.has(drag.itemId) ? drag.itemId : null, drag0 = drag;
       if (hit && !selection.has(hit)) setSelection([hit]);
       drag = null;
+      // (on empty canvas: the board's own menu — Change icon, Canvas › Save / Save as / Load)
       if (hit) onContextMenu(e.clientX, e.clientY);
+      else if (drag0.bg) onContextMenu(e.clientX, e.clientY, true);
       return;
     }
     if (drag.ids && drag.moved){
@@ -1025,10 +1028,11 @@ export function createCanvasView({ mount, getZoomSettings, combineSelection, mar
   viewportEl.addEventListener("pointerdown", (e) => {
     const btn = dragButtons(zoomSettings());
     const menuOn = e.button === 2 ? e.target.closest?.(".citem")?.dataset.id || null : undefined; // (the item a right click's menu is for)
+    const bg = e.button === 2 && (e.target === viewportEl || e.target === worldEl);   // (…or the empty canvas: the board's menu)
     if (e.button === btn.pan || (e.button === 0 && e.altKey)){
       e.preventDefault();
       drag = { kind: "pan", startClient: { x: e.clientX, y: e.clientY }, startVx: vx, startVy: vy, fine: e.shiftKey,
-        x0: e.clientX, y0: e.clientY, menu: e.button === 2, moved: e.button !== 2, itemId: menuOn };
+        x0: e.clientX, y0: e.clientY, menu: e.button === 2, moved: e.button !== 2, itemId: menuOn, bg };
       el_setPointerCapture(e);
       syncDragCursor();
       return;
@@ -1037,7 +1041,7 @@ export function createCanvasView({ mount, getZoomSettings, combineSelection, mar
       e.preventDefault();
       const r = viewportEl.getBoundingClientRect();
       // A right-click that never turns into a zoom drag opens the item menu (see onPointerUp).
-      drag = { kind: "zoomdrag", x: e.clientX, y: e.clientY, mx: e.clientX - r.left, my: e.clientY - r.top, scale: zoom, scale0: zoom, moved: false, fine: e.shiftKey, menu: e.button === 2, itemId: menuOn };
+      drag = { kind: "zoomdrag", x: e.clientX, y: e.clientY, mx: e.clientX - r.left, my: e.clientY - r.top, scale: zoom, scale0: zoom, moved: false, fine: e.shiftKey, menu: e.button === 2, itemId: menuOn, bg };
       el_setPointerCapture(e);
       return;
     }
@@ -1055,8 +1059,15 @@ export function createCanvasView({ mount, getZoomSettings, combineSelection, mar
     if (e.target !== viewportEl && e.target !== worldEl) return; // clicked an item — its own handler deals with it
     if (!e.shiftKey){
       e.preventDefault();
-      drag = { kind: "marquee", startClient: { x: e.clientX, y: e.clientY }, mode: "replace", active: false, origin: [...selection] };
+      const box = drag = { kind: "marquee", startClient: { x: e.clientX, y: e.clientY }, mode: "replace", active: false, origin: [...selection] };
       el_setPointerCapture(e);
+      // Touch: a long press that never grew into a box (nor a pinch) opens the board's menu, as a right-click does.
+      if (e.pointerType === "touch" && onContextMenu) setTimeout(() => {
+        if (drag !== box || box.active || !isOpen) return;
+        drag = null;
+        setSelection([]);
+        onContextMenu(box.startClient.x, box.startClient.y, true);
+      }, LONG_PRESS_MS);
     }
   });
   // Ctrl (or Cmd) held: arrow cursor, so it is clear the box-select mode is armed. Tracked from the
@@ -1462,6 +1473,9 @@ export function createCanvasView({ mount, getZoomSettings, combineSelection, mar
     ["ArrowUp", ifSelected(() => restack("front"))], ["ArrowDown", ifSelected(() => restack("back"))],
     ["BracketRight", ifSelected(() => restack("up"))], ["BracketLeft", ifSelected(() => restack("down"))], // one layer
     ["Ctrl+KeyZ", () => undo()], ["Ctrl+Shift+KeyZ", () => redo()],
+    // Canvas › Save / Save as… / Load… of the board menu (index.html; false: no board, the browser keeps the key)
+    ["Ctrl+KeyS", (e) => (e.repeat || onFileKey?.("save"))], ["Ctrl+Shift+KeyS", (e) => (e.repeat || onFileKey?.("saveas"))],
+    ["Ctrl+Shift+KeyL", (e) => (e.repeat || onFileKey?.("load"))],
     ["KeyX", ifSelected(deleteSelection)], ["Delete", ifSelected(deleteSelection)], ["Backspace", ifSelected(deleteSelection)],
     ["Escape", () => { setSelection([]); return false; }], // clears the selection but leaves Esc to the rest of the app
   ];
@@ -1469,14 +1483,19 @@ export function createCanvasView({ mount, getZoomSettings, combineSelection, mar
   // ---- keyboard -------------------------------------------------------------------------------
   // While the annotation mode is on, the annotator gets every key first (tools, Ctrl+Z, Delete … — it ignores keys
   // typed into a field) and the board's own item commands are off, so X / Delete / arrows can never remove or
-  // restack items by accident; only the view keys (F, A, Esc) still reach the board.
-  const VIEW_KEYS = new Set(["KeyF", "KeyA", "Escape"]);
+  // restack items by accident; only the view keys (F, A, Esc) and the file keys (Ctrl+S …) still reach the board.
+  const FILE_KEYS = ["Ctrl+KeyS", "Ctrl+Shift+KeyS", "Ctrl+Shift+KeyL"];
+  const VIEW_KEYS = new Set(["KeyF", "KeyA", "Escape", ...FILE_KEYS]);
   document.addEventListener("keydown", (e) => {
     // index.html's handler runs first: a key it already acted on (Esc closing the palette / a popup) is not the board's.
     if (!isOpen || e.defaultPrevented || (keysEnabled && !keysEnabled())) return;
     if (annot?.onKey(e)) return;
     const tag = e.target.tagName;
-    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT"){
+      // typing in a field on the board: the file keys do nothing, but never the browser's "Save page"
+      if (FILE_KEYS.some((k) => hotkey(e, k))) e.preventDefault();
+      return;
+    }
     runHotkeys(e, annot?.isOn() ? KEYMAP.filter((r) => VIEW_KEYS.has(r[0])) : KEYMAP);
   });
 
@@ -1596,8 +1615,18 @@ export function createCanvasView({ mount, getZoomSettings, combineSelection, mar
     }
   }
 
+  // The board's content is about to be replaced on the server (Load, a dropped file's update): close it as a board
+  // switch would (pending edits, drawings and the camera saved) and forget it, so the next open() writes nothing of
+  // the old content back; its undo steps name items that are gone.
+  async function release(){
+    if (isOpen) await close();   // (left earlier: close() already saved it; the annotator may be someone else's now)
+    boardId = null;
+    clearWorld();
+    undoStack = []; redoStack = [];
+  }
+
   return {
-    open, close, selectAll, assetOf, selectedAssetIds, refreshMissing,
+    open, close, release, currentBoard: () => boardId, selectAll, assetOf, selectedAssetIds, refreshMissing,
     flush: persistCurrent,  // pending item edits, drawings and the camera — before the board is saved to a file
     // For index.html and the annotator's host (see createAnnotator's `board` host): camera hook, mode state.
     // Files dropped from outside (index.html adds them to the library first). The drop point is taken in board

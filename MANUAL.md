@@ -1089,12 +1089,28 @@
     picture, so there are no screenshots, review state, versions or export formats here — only
     *Copy notes as text*. Deleting a board deletes its drawings and notes.
   - Boards, their items, crops and the camera position are saved automatically.
-  - **Save a board to a file:** right-click a board (long press on touch) → *Save board to file…* writes
-    `<board name>.scnv` to Downloads and shows it in Explorer / Finder: the items (place, size, crop, mirror,
-    layer, groups), the camera, and every note and drawing with their pictures. **Drop a `.scnv` file on the
-    window** (anywhere) to load it as a **new board** — it opens at once; loading the same file twice gives two
-    boards. Without a drag (a phone, a tablet): *Load board from file…* in the same menu, or right-click / long
-    press the **Canvas** header. The board refers to the files, it does not carry them: each card finds its
+  - **Canvas files (`.scnv`):** right-click a board in the sidebar, or right-click the empty canvas of the open
+    board (long press on touch) → **Canvas** ›
+    - *Save as…* — pick a folder and a name in Sight's folder browser; the board is written there (the items with
+      place, size, crop, mirror, layer and groups, the camera, every note and drawing with their pictures) and
+      stays **bound** to that file.
+    - *Save* — writes the board to the file it is bound to (greyed while it has none; the submenu's first line
+      names the file, or says *Not saved to a file yet*).
+    - *Load…* — pick a `.scnv` file; after a warning the board's content is **replaced** by the file and the
+      board is bound to it.
+    - A bound board with changes not saved to its file shows a **blue dot** left of its name (moving the camera
+      is not a change). Hovering the row shows the file's path.
+    - **Keys** (cursor over the open board): `Ctrl+S` *Save* — "Saved changes to …", or "No changes to save" when
+      there is no blue dot (a board with no file yet opens *Save as…*); `Ctrl+Shift+S` *Save as…*;
+      `Ctrl+Shift+L` *Load…*. They work in the annotation mode too.
+  - The **+** in the Canvas header opens a small menu: **New Canvas** (an empty board) or **Load Canvas…** (pick a
+    `.scnv` in the folder browser; it loads as a new board exactly like a dropped file, below). Also in the command
+    palette: *Load canvas from file…*.
+  - **Drop a `.scnv` file on the window** (anywhere) to load it as a **new board** — it opens at once. When the
+    file is a saved copy of a board you already have, Sight asks: *Update canvas* (that board's content is
+    replaced by the file) or *Make a copy* (a new board "<name> (copy)" right below it, e.g. to compare). A new
+    board is bound to the dropped file when Sight can tell where it lies on disk.
+  - The board refers to the files, it does not carry them: each card finds its
     file by the same path (a local file that is not in the library yet is added, as a drop on a board does;
     network paths are not looked up), else by the same name and size in the library; the rest show as *Missing* cards and the message
     says how many were not found.

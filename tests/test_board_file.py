@@ -112,5 +112,71 @@ class BoardFileTest(unittest.TestCase):
                 review.parse_board_file(raw, 1)
 
 
+    # ---- 0.186: a board bound to its file (Save / Save as / Load, a dropped file's update / copy) ----
+
+    def pkg(self) -> dict:
+        return json.loads(json.dumps(self.lib.board_file(self.bid)))
+
+    def test_load_into_replaces_the_content_and_binds(self) -> None:
+        other = self.lib.add_board("Other")["id"]
+        self.lib.add_board_item(other, {"asset_id": "a1"})
+        self.lib.add_annotation({"scope": "board", "board_id": other, "kind": "stroke", "data": {}})
+        res = self.lib.import_board_file(self.pkg(), into=other, path="/f/mood.scnv")
+        self.assertEqual(res["board"], other)
+        full = self.lib.board_full(other)
+        self.assertEqual((full["board"]["name"], len(full["items"]), len(full["annotations"]), len(full["groups"])),
+                         ("Mood", 2, 2, 1))
+        self.assertEqual((full["board"]["file_path"], full["board"]["file_dirty"]), ("/f/mood.scnv", 0))
+        self.assertEqual(len(self.lib.board_full(self.bid)["items"]), 2)  # the source board is untouched
+        with self.assertRaises(LookupError):
+            self.lib.import_board_file(self.pkg(), into="nope")
+
+    def test_update_without_a_path_keeps_the_binding(self) -> None:
+        self.lib.set_board_file(self.bid, "/f/mood.scnv")
+        self.lib.import_board_file(self.pkg(), into=self.bid, dirty=True)
+        b = self.lib.board_by_id(self.bid)
+        self.assertEqual((b["file_path"], b["file_dirty"]), ("/f/mood.scnv", 1))
+        self.lib.import_board_file(self.pkg(), into=self.bid, dirty=False)
+        self.assertEqual(self.lib.board_by_id(self.bid)["file_dirty"], 0)
+
+    def test_copy_is_placed_after_its_board(self) -> None:
+        last = self.lib.add_board("Last")["id"]
+        res = self.lib.import_board_file(self.pkg(), after=self.bid, name="Mood (copy)")
+        order = [b["id"] for b in self.lib.boards()]
+        self.assertEqual(order, [self.bid, res["board"], last])
+        self.assertEqual(self.lib.board_by_id(res["board"])["name"], "Mood (copy)")
+        self.assertIsNone(self.lib.board_by_id(res["board"])["file_path"])
+
+    def test_edits_mark_only_a_bound_board_unsaved(self) -> None:
+        self.assertFalse(self.lib.mark_board_edited(self.bid))  # not bound: no dot
+        self.lib.set_board_file(self.bid, "/f/mood.scnv")
+        self.assertTrue(self.lib.mark_board_edited(self.bid))
+        self.assertFalse(self.lib.mark_board_edited(self.bid))  # already unsaved: no second event
+        self.lib.set_board_file(self.bid, "/f/mood.scnv")
+        self.assertFalse(self.lib.update_board(self.bid, {"viewport_x": 99})["edited"])  # the camera is no edit
+        self.assertTrue(self.lib.update_board(self.bid, {"name": "Mood 2"})["edited"])  # (the route marks it)
+        self.assertEqual(self.lib.annotation_board(self.note["id"]), self.bid)
+
+    def test_a_dropped_file_finds_its_board(self) -> None:
+        self.assertEqual(self.lib.boards_for_file(self.bid, None, "x.scnv")["id"], self.bid)
+        self.assertIsNone(self.lib.boards_for_file("gone", None, "mood.scnv"))
+        self.lib.set_board_file(self.bid, str(self.tmp / "Mood.scnv"))
+        self.assertEqual(self.lib.boards_for_file("gone", None, "mood.scnv")["id"], self.bid)
+        self.assertEqual(self.lib.boards_for_file("gone", str(self.tmp / "Mood.scnv"), "other.scnv")["id"], self.bid)
+        self.lib.delete_board(self.bid)
+        self.assertIsNone(self.lib.boards_for_file(self.bid, None, "mood.scnv"))
+
+    def test_board_file_path(self) -> None:
+        self.assertEqual(review.board_file_path(str(self.tmp / "a")), self.tmp / "a.scnv")
+        self.assertEqual(review.board_file_path(str(self.tmp / "b.SCNV")), self.tmp / "b.SCNV")
+        for bad in ("", "rel.scnv", str(self.tmp / "no" / "x.scnv"), str(self.tmp / ".scnv"), str(self.tmp / "a?.scnv")):
+            with self.assertRaises(ValueError, msg=bad):
+                review.board_file_path(bad)
+        out = self.tmp / "w.scnv"
+        review.write_board_file({"format": "sight-board"}, out)
+        self.assertEqual(json.loads(out.read_text(encoding="utf-8")), {"format": "sight-board"})
+        self.assertEqual([p.name for p in self.tmp.iterdir() if p.name.endswith(".tmp")], [])
+
+
 if __name__ == "__main__":
     unittest.main()

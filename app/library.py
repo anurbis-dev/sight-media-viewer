@@ -1655,6 +1655,13 @@ class Library:
             # and a board card must still say which file it was. Backfilled once from the live rows.
             self.conn.execute("ALTER TABLE board_items ADD COLUMN asset_name TEXT")
             self.conn.execute("ALTER TABLE board_items ADD COLUMN asset_path TEXT")
+        # 0.186.0: a board bound to its .scnv file (Save / Save as / Load, ARCHITECTURE.md "Board file") and whether it
+        # changed since (the sidebar's blue dot).
+        bcols = {r[1] for r in self.conn.execute("PRAGMA table_info(boards)")}
+        if "file_path" not in bcols:
+            self.conn.execute("ALTER TABLE boards ADD COLUMN file_path TEXT")
+        if "file_dirty" not in bcols:
+            self.conn.execute("ALTER TABLE boards ADD COLUMN file_dirty INTEGER NOT NULL DEFAULT 0")
         # Idempotent (also repairs a crash between the ALTER and the commit): rows that still lack a snapshot whose asset exists.
         self.conn.execute(
             "UPDATE board_items SET asset_name=(SELECT name FROM assets WHERE assets.id=board_items.asset_id), "
@@ -4677,10 +4684,12 @@ class Library:
     # deleted_at so a future sync layer can diff by timestamp and learn about a remote
     # deletion from the tombstone, without a schema change. See app/static/canvas.js.
 
+    _BOARD_COLS = ("id, name, sort_order, color, icon, bg_color, viewport_x, viewport_y, viewport_zoom, created_at, "
+                   "updated_at, file_path, file_dirty")
+
     def boards(self) -> list[dict]:
         rows = [dict(r) for r in self.query(
-            "SELECT id, name, sort_order, color, icon, bg_color, viewport_x, viewport_y, "
-            "viewport_zoom, created_at, updated_at FROM boards WHERE deleted_at IS NULL "
+            "SELECT " + self._BOARD_COLS + " FROM boards WHERE deleted_at IS NULL "
             "ORDER BY sort_order, created_at"
         )]
         counts = {
@@ -4705,7 +4714,7 @@ class Library:
         return {
             "id": bid, "name": name, "sort_order": nxt, "color": None, "icon": None, "bg_color": None,
             "viewport_x": 0.0, "viewport_y": 0.0, "viewport_zoom": 1.0,
-            "created_at": now, "updated_at": now, "itemCount": 0,
+            "created_at": now, "updated_at": now, "file_path": None, "file_dirty": 0, "itemCount": 0,
         }
 
     def update_board(self, bid: str, body: dict) -> dict | None:
@@ -4721,14 +4730,16 @@ class Library:
         vy = float(body.get("viewport_y", cur["viewport_y"]))
         vz = float(body.get("viewport_zoom", cur["viewport_zoom"]))
         now = int(time.time() * 1000)
+        # The camera alone is no edit for the file (it is saved on every board switch); the rest is.
+        edited = (name, color, icon, bg_color) != (cur["name"], cur["color"], cur["icon"], cur["bg_color"])
         self.execute(
             "UPDATE boards SET name=?, color=?, icon=?, bg_color=?, viewport_x=?, viewport_y=?, "
             "viewport_zoom=?, updated_at=?, revision=revision+1 WHERE id=?",
             (name, color, icon, bg_color, vx, vy, vz, now, bid),
         )
-        rows = self.query("SELECT id, name, sort_order, color, icon, bg_color, viewport_x, viewport_y, "
-                           "viewport_zoom, created_at, updated_at FROM boards WHERE id=?", (bid,))
-        return dict(rows[0]) if rows else None
+        rows = self.query("SELECT " + self._BOARD_COLS + " FROM boards WHERE id=?", (bid,))
+        # `edited`: the route marks a bound board unsaved (server.board_edited, which also tells the pages)
+        return {**dict(rows[0]), "edited": edited} if rows else None
 
     def reorder_boards(self, ids: list[str]) -> None:
         if not ids:
@@ -4748,8 +4759,7 @@ class Library:
             self.conn.commit()
 
     def board_full(self, bid: str) -> dict | None:
-        rows = self.query("SELECT id, name, sort_order, color, icon, bg_color, viewport_x, viewport_y, "
-                           "viewport_zoom, created_at, updated_at FROM boards WHERE id=? AND deleted_at IS NULL", (bid,))
+        rows = self.query("SELECT " + self._BOARD_COLS + " FROM boards WHERE id=? AND deleted_at IS NULL", (bid,))
         if not rows:
             return None
         board = dict(rows[0])
@@ -4844,10 +4854,64 @@ class Library:
     def _table_cols(self, table: str) -> set[str]:
         return {r["name"] for r in self.query(f"PRAGMA table_info({table})")}
 
-    def import_board_file(self, pkg: dict, shot_map: dict[str, str] | None = None) -> dict:
-        """Creates a NEW board from a checked .scnv body (fresh ids for the board, items, groups and rows; links
-        between them — note <-> drawing, group, item — follow the new ids). -> {board, items, found}.
-        Raises ValueError for a damaged file; the inserts are one transaction."""
+    # ---- A board bound to its file: the blue "unsaved" dot (index.html renderCanvasBoards) ---------------------
+
+    def mark_board_edited(self, bid: str | None) -> bool:
+        """A board bound to a file changed: True when this turned it from saved to unsaved (the caller tells the pages)."""
+        if not bid:
+            return False
+        with self.lock:
+            cur = self.conn.execute("UPDATE boards SET file_dirty=1 WHERE id=? AND file_path IS NOT NULL AND file_dirty=0",
+                                    (bid,))
+            self.conn.commit()
+            return cur.rowcount > 0
+
+    def annotation_board(self, aid: str) -> str | None:
+        """The board a board-scope annotation lives on (None for a picture's note)."""
+        r = self.query("SELECT board_id FROM annotations WHERE id=? AND scope='board'", (aid,))
+        return r[0]["board_id"] if r else None
+
+    def set_board_file(self, bid: str, path: str | None, dirty: bool = False) -> None:
+        """Binds the board to `path` (None: unbinds), saved unless `dirty`."""
+        self.execute("UPDATE boards SET file_path=?, file_dirty=? WHERE id=?", (path, int(dirty), bid))
+
+    def board_by_id(self, bid: str) -> dict | None:
+        r = self.query("SELECT " + self._BOARD_COLS + " FROM boards WHERE id=? AND deleted_at IS NULL", (bid,))
+        return dict(r[0]) if r else None
+
+    def boards_for_file(self, file_board_id: str, path: str | None, name: str) -> dict | None:
+        """The board a dropped .scnv is a copy of: the one with the file's board id, else the one bound to the same path,
+        else the one bound to a file of the same name (case ignored). None: none (the drop makes a new board)."""
+        if file_board_id:
+            b = self.board_by_id(file_board_id)
+            if b:
+                return b
+        live = [dict(r) for r in self.query("SELECT " + self._BOARD_COLS + " FROM boards WHERE deleted_at IS NULL "
+                                             "AND file_path IS NOT NULL ORDER BY sort_order, created_at")]
+        if path:
+            key = os.path.normcase(os.path.abspath(path))
+            for b in live:
+                try:
+                    if os.path.normcase(os.path.abspath(b["file_path"])) == key:
+                        return b
+                except (OSError, ValueError):
+                    continue
+        low = (name or "").lower()
+        if low:
+            for b in live:
+                if os.path.basename(str(b["file_path"]).replace("\\", "/")).lower() == low:
+                    return b
+        return None
+
+    def import_board_file(self, pkg: dict, shot_map: dict[str, str] | None = None, *, into: str | None = None,
+                          after: str | None = None, path: str | None = None, dirty: bool | None = None,
+                          name: str | None = None) -> dict:
+        """Builds a board from a checked .scnv body (fresh ids for the items, groups and rows; links between them —
+        note <-> drawing, group, item — follow the new ids). -> {board, name, items, found, notes}.
+        Default: a NEW board (placed right after the board `after` when given). `into`: that board's content is replaced
+        instead (its items, groups and rows are deleted; name, colours, icon and camera come from the file).
+        `path`: the board is bound to that file, saved; else `into` keeps its binding, marked unsaved when `dirty`.
+        `name` overrides the file's board name. Raises ValueError for a damaged file; the writes are one transaction."""
         b = pkg.get("board") if isinstance(pkg.get("board"), dict) else {}
         # (an item that names no file at all is dropped: board_items.asset_id must name one)
         items = [x for x in pkg.get("items") or [] if isinstance(x, dict)
@@ -4855,8 +4919,8 @@ class Library:
         groups = [x for x in pkg.get("groups") or [] if isinstance(x, dict)]
         rows = [x for x in pkg.get("annotations") or [] if isinstance(x, dict)]
         now = int(time.time() * 1000)
-        name = str(b.get("name") or "").strip()[:500] or "Untitled board"
-        bid = asset_id(f"board:{time.time_ns()}:{secrets.token_hex(8)}:{name}")
+        name = (name if name is not None else str(b.get("name") or "")).strip()[:500] or "Untitled board"
+        bid = into or asset_id(f"board:{time.time_ns()}:{secrets.token_hex(8)}:{name}")
         ids: dict[str, str] = {}
         for pre, lst in (("bitem", items), ("bgroup", groups), ("anno", rows)):
             for x in lst:
@@ -4910,12 +4974,33 @@ class Library:
 
         with self.lock:
             try:
-                nxt = self.conn.execute("SELECT COALESCE(MAX(sort_order), -1) + 1 FROM boards").fetchone()[0]
-                self.conn.execute(
-                    "INSERT INTO boards(id, name, sort_order, color, icon, bg_color, viewport_x, viewport_y, "
-                    "viewport_zoom, created_at, updated_at, revision) VALUES (?,?,?,?,?,?,?,?,?,?,?,1)",
-                    (bid, name, nxt, cell(b.get("color")), cell(b.get("icon")), cell(b.get("bg_color")), vx, vy, vz, now, now),
-                )
+                look = (cell(b.get("color")), cell(b.get("icon")), cell(b.get("bg_color")), vx, vy, vz)
+                if into:
+                    if not self.conn.execute("SELECT 1 FROM boards WHERE id=? AND deleted_at IS NULL", (into,)).fetchone():
+                        raise LookupError("no such board")
+                    for t in ("annotations", "board_items", "board_groups"):
+                        self.conn.execute(f"UPDATE {t} SET deleted_at=?, updated_at=? WHERE board_id=? AND deleted_at IS NULL",
+                                          (now, now, into))
+                    self.conn.execute(
+                        "UPDATE boards SET name=?, color=?, icon=?, bg_color=?, viewport_x=?, viewport_y=?, viewport_zoom=?, "
+                        "updated_at=?, revision=revision+1, "
+                        "file_path=CASE WHEN ? IS NOT NULL THEN ? ELSE file_path END, "
+                        "file_dirty=CASE WHEN ? IS NOT NULL THEN 0 WHEN file_path IS NULL THEN 0 ELSE ? END WHERE id=?",
+                        (name, *look, now, path, path, path, int(bool(dirty)), into),
+                    )
+                else:
+                    ref = self.conn.execute("SELECT sort_order FROM boards WHERE id=? AND deleted_at IS NULL",
+                                            (after,)).fetchone() if after else None
+                    if ref:  # right after `after`: the boards below it move down one
+                        nxt = ref[0] + 1
+                        self.conn.execute("UPDATE boards SET sort_order=sort_order+1 WHERE sort_order>=?", (nxt,))
+                    else:
+                        nxt = self.conn.execute("SELECT COALESCE(MAX(sort_order), -1) + 1 FROM boards").fetchone()[0]
+                    self.conn.execute(
+                        "INSERT INTO boards(id, name, sort_order, color, icon, bg_color, viewport_x, viewport_y, "
+                        "viewport_zoom, created_at, updated_at, revision, file_path, file_dirty) VALUES (?,?,?,?,?,?,?,?,?,?,?,1,?,0)",
+                        (bid, name, nxt, *look, now, now, path),
+                    )
                 for g in groups:
                     src = {**g, "parent_group_id": remap.get(str(g.get("parent_group_id") or ""))}
                     insert("board_groups", src, {"id": g["_new"], "board_id": bid,

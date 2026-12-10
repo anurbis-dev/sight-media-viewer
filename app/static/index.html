@@ -793,6 +793,16 @@ body.k-alt:not(.k-rot) .view.vid, body.k-alt:not(.k-rot) .view.vid .view-media, 
 .ctx button:hover { background: var(--surface-3); }
 .ctx .sep { height: 1px; margin: 4px 6px; background: var(--border); }
 .ctx .sub { padding: 6px 10px 2px; font-size: 10px; letter-spacing: .1em; text-transform: uppercase; }
+/* A submenu (openCtxSub): a parent item with data-sub shows an arrow and stays lit while its submenu is open. */
+.ctx button[data-sub] { display: flex; align-items: center; gap: 8px; }
+.ctx button[data-sub]::after { content: "›"; margin-left: auto; color: var(--subtle); font-size: 15px; }
+.ctx button[data-sub].open { background: var(--surface-3); }
+.ctx button:disabled { color: var(--subtle); background: none; cursor: default; }
+.ctx .ctx-note { padding: 4px 10px 6px; font-size: 11px; color: var(--subtle); max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A board bound to a .scnv file with changes not saved to it (renderCanvasBoards): a blue dot left of the name,
+   laid over the row's padding so the name never moves. */
+.board-row { position: relative; }
+.board-dirty { position: absolute; left: 1px; top: 50%; width: 6px; height: 6px; margin-top: -3px; border-radius: 50%; background: var(--accent); pointer-events: none; }
 .row-icon { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; color: var(--subtle); }
 .row-icon svg { display: block; }
 .row-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; }
@@ -851,6 +861,9 @@ body.k-alt:not(.k-rot) .view.vid, body.k-alt:not(.k-rot) .view.vid .view-media, 
 .fb-empty { padding: 24px; text-align: center; color: var(--subtle); font-size: 13px; }
 .fb-foot { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-top: 1px solid var(--border); flex: none; }
 .fb-path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--subtle); }
+.fb-name { flex: 2; min-width: 0; height: 32px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface-2); color: var(--fg); }
+.fb-name[hidden], .fb-tabs[hidden] { display: none; }
+.fb-item.fb-file.on { background: var(--surface-3); }
 /* OS folders / files dragged onto the window. pointer-events none so the drop still lands on the page. */
 .src-drop { position: fixed; inset: 0; z-index: 90; pointer-events: none; }
 .src-drop[hidden] { display: none; }
@@ -916,6 +929,7 @@ body.k-alt:not(.k-rot) .view.vid, body.k-alt:not(.k-rot) .view.vid .view-media, 
   </aside>
   <div class="panel-handle" id="sideHandle" title="Drag to resize · double-click to reset"></div>
   <div id="ctx" class="ctx" hidden></div>
+  <div id="ctxSub" class="ctx" hidden></div>
   <div class="touch-selbar" id="touchSelBar" hidden>
     <span class="ts-count" id="tsCount"></span>
     <button class="btn" id="tsView" type="button" hidden></button>
@@ -942,6 +956,7 @@ body.k-alt:not(.k-rot) .view.vid, body.k-alt:not(.k-rot) .view.vid .view-media, 
         </div>
         <div class="fb-foot">
           <span class="fb-path" id="fbPath"></span>
+          <input id="fbName" class="fb-name" type="text" spellcheck="false" aria-label="File name" hidden>
           <button class="btn ghost" id="fbCancel" type="button">Cancel</button>
           <button class="btn" id="fbSelect" type="button">Add this folder</button>
         </div>
@@ -1496,7 +1511,7 @@ function trkHandOver(b){
   const t = b.key && (trackerByKey(b.key) || pausedByKey(b.key));
   if (!t || !trkOpen.has(b)) return false;
   dropTrkBlock(b);
-  if (!$("fbOverlay").hidden && fbTab === "tracker") fbClose();
+  if (!$("fbOverlay").hidden && fbTab === "tracker" && !fbFile) fbClose();
   flash(`${t.name} · ${t.host || t.site} connected — it is under Sources`, 3000);
   return true;
 }
@@ -5342,8 +5357,15 @@ function ensureCanvasCtl(){
       // Shared with the library grid rather than re-implemented: the marquee modifier rules and the
       // nearest-neighbour switch for small (pixel-art) sources.
       combineSelection, markSmallSrc, syncPixelation,
-      keysEnabled: () => !light && !paletteOpen && !keyHelpOpen() && $("fbOverlay").hidden && $("trkSetOverlay").hidden && $("aboutOverlay").hidden && !cmp.isOpen() && canvasPaneActive(),
+      keysEnabled: () => !light && !paletteOpen && !keyHelpOpen() && $("fbOverlay").hidden && $("trkSetOverlay").hidden && $("aboutOverlay").hidden && !document.querySelector(".ask-overlay") && !cmp.isOpen() && canvasPaneActive(),
       onContextMenu: showCanvasCtx,
+      // Ctrl+S / Ctrl+Shift+S / Ctrl+Shift+L: the board menu's Canvas › Save / Save as… / Load…
+      onFileKey: (act) => {
+        const bid = state.canvasBoardId;
+        if (!bid || !boardById(bid)) return false;
+        if (act === "load") loadBoardInto(bid);
+        else saveBoardFile(bid, act === "saveas", act === "save");
+      },
       annot: boardAnnot,
       annButton: $("boardAnnoBtn"),
     });
@@ -5371,18 +5393,17 @@ async function openBoard(id){
 function renderCanvasBoards(){
   const boards = state.meta.boards || [];
   // A board the user made stays even with nothing on it; the header's + is why an empty section stays.
-  addNavSection("canvas", "Canvas", "pin", `<button type="button" class="sec-add" aria-label="New board" title="New board">+</button>`, {
+  addNavSection("canvas", "Canvas", "pin", `<button type="button" class="sec-add" aria-label="New or load canvas" title="New Canvas / Load Canvas…">+</button>`, {
     className: "nav-canvas",  // hidden beside the lightbox (Tab): boards are not a source of pictures there
     keep: true,
     items: boards.map(() => ({ keep: true })),
     onHead(head){
-      head.querySelector("button").onclick = async (e) => {
+      const add = head.querySelector("button");
+      add.onclick = (e) => {
         e.stopPropagation();
-        const b = await api("/api/boards", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: "Untitled board" }) });
-        await refreshMeta();
-        openBoard(b.id);
+        const r = add.getBoundingClientRect();
+        showNewBoardCtx(r.left, r.bottom + 2);
       };
-      bindRowLongPress(head, (x, y) => showBoardCtx(x, y, null));
     },
     fill(wrap){
   if (!boards.length){
@@ -5397,7 +5418,8 @@ function renderCanvasBoards(){
     b.className = "row board-row" + (state.view === "canvas" && state.canvasBoardId === bd.id ? " on" : "");
     b.dataset.bid = bd.id;
     const iconHtml = state.showIcons ? iconSpan(bd.icon || "pin", bd.color || "var(--subtle)", 15) : "";
-    b.innerHTML = `${iconHtml}<span>${esc(bd.name)}</span><em class="badge">${bd.itemCount || 0}</em><button class="tiny" data-act="del" aria-label="Delete board">×</button>`;
+    b.innerHTML = `${bd.file_path && bd.file_dirty ? `<i class="board-dirty"></i>` : ""}${iconHtml}<span>${esc(bd.name)}</span><em class="badge">${bd.itemCount || 0}</em><button class="tiny" data-act="del" aria-label="Delete board">×</button>`;
+    b.title = bd.file_path || "";   // (the file it is bound to; the dot: changes not saved to it)
     b.onclick = (e) => {
       if (e.target.closest("button")) return;
       if (navDblClick("board:" + bd.id)){ startRename(); return; }
@@ -7734,6 +7756,8 @@ function browserHelpGroups(){
     [["Shift+A"], "Draw and write notes on the board"],
     [["Tab", "◧"], "Library beside the board"],
     [["Ctrl+Z", "Ctrl+Shift+Z"], "Undo / redo"],
+    [["Ctrl+S"], "Save the canvas to its file (none yet: Save as…)"],
+    [["Ctrl+Shift+S", "Ctrl+Shift+L"], "Save the canvas as… / load a file into it"],
     [["Ctrl+D"], "Duplicate the selection"],
     [["X", "Del"], "Remove the selection from the board"],
     [["↑", "↓"], "Bring to front / send to back"],
@@ -8814,8 +8838,62 @@ document.addEventListener("scroll", (e) => { if (!selPop.contains(e.target)) clo
 function hideCtx(){
   const m = $("ctx");
   if (m) m.hidden = true;
+  closeCtxSub();
 }
 registerAutoClose($("ctx"), hideCtx);
+// Submenus of the #ctx menu (ARCHITECTURE.md "Popups"): the same .ctx box and rules as the menu. A parent item carries
+// data-sub="<key>"; bindCtxSubs(menu, subs) gives the menu its submenus: subs[key] = { html(), pick(act, button) }.
+// The submenu opens beside its item on hover (a tap / click on touch) and keeps the menu open (its anchor is that item,
+// see registerAutoClose); the cursor resting on another item of the menu closes it (after a short grace, so a
+// diagonal move into the submenu does not), and an item with its own submenu opens that one instead.
+const ctxSub = $("ctxSub");
+const ctxSubEntry = registerAutoClose(ctxSub, () => closeCtxSub());
+let ctxSubTimer = 0;
+function closeCtxSub(){
+  clearTimeout(ctxSubTimer); ctxSubTimer = 0;
+  if (ctxSub.hidden) return;
+  ctxSub.hidden = true;
+  ctxSubEntry.anchor?.classList.remove("open");
+  ctxSubEntry.anchor = null;
+}
+function openCtxSub(item, sub){
+  clearTimeout(ctxSubTimer); ctxSubTimer = 0;
+  if (!ctxSub.hidden && ctxSubEntry.anchor === item) return;
+  closeCtxSub();
+  ctxSub.innerHTML = sub.html();
+  ctxSub.hidden = false;
+  ctxSub.style.left = "0px";
+  ctxSub.style.top = "0px";
+  item.classList.add("open");
+  ctxSubEntry.anchor = item;
+  ctxSubEntry.armed = true;   // (the cursor is on its item: moving away from both closes it)
+  const r = item.getBoundingClientRect(), w = ctxSub.offsetWidth * uiK(), pad = 4 * uiK();
+  // Right of the item, overlapping the menu's padding; flipped to the left where the window ends.
+  placeMenu(ctxSub, r.right + w + pad + 8 > innerWidth ? r.left - w - pad : r.right + pad, r.top - pad);
+  ctxSub.onclick = (e) => {
+    const b = e.target.closest("button[data-act]");
+    if (!b || b.disabled) return;
+    hideCtx();
+    sub.pick(b.dataset.act, b);
+  };
+}
+// (called after the menu's innerHTML is set; a menu built without it has no submenus)
+function bindCtxSubs(menu, subs){
+  menu.ctxSubs = subs;
+  menu.onpointerover = (e) => {
+    const it = e.target.closest("button");
+    if (!it || !menu.contains(it)) return;
+    const sub = it.dataset.sub && menu.ctxSubs?.[it.dataset.sub];
+    if (sub){ if (e.pointerType !== "touch") openCtxSub(it, sub); return; }
+    if (!ctxSub.hidden && it !== ctxSubEntry.anchor && !ctxSubTimer) ctxSubTimer = setTimeout(closeCtxSub, 250);
+  };
+}
+$("ctx").addEventListener("click", (e) => {
+  const m = $("ctx"), it = e.target.closest("button[data-sub]");
+  const sub = it && m.contains(it) && m.ctxSubs?.[it.dataset.sub];
+  if (sub) openCtxSub(it, sub);
+});
+ctxSub.addEventListener("pointerenter", () => { clearTimeout(ctxSubTimer); ctxSubTimer = 0; });
 
 function showCtx(x, y, id){
   const menu = $("ctx");
@@ -8899,7 +8977,9 @@ function showCtx(x, y, id){
 
 // Right-click on items selected on a board (canvas.js calls this for a right-click that did not
 // turn into a zoom drag). Find in Folder comes first: it is the reason this menu exists.
-function showCanvasCtx(x, y){
+// background: a right-click (long press on touch) on the empty canvas — the open board's own menu.
+function showCanvasCtx(x, y, background){
+  if (background){ showBoardCtx(x, y, state.canvasBoardId); return; }
   const ids = canvasCtl?.selectedAssetIds() || [];
   const menu = $("ctx");
   if (!ids.length){ menu.hidden = true; return; }
@@ -9097,21 +9177,60 @@ function showCollectionCtx(x, y, cid){
   };
 }
 
-// bid null: the Canvas section's header (only loading a board file).
-function showBoardCtx(x, y, bid){
+// The Canvas header's +: New Canvas (an empty board) / Load Canvas… (a .scnv as a new board, loadBoardNew).
+async function newBoard(){
+  const b = await api("/api/boards", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: "Untitled board" }) });
+  await refreshMeta();
+  openBoard(b.id);
+}
+function showNewBoardCtx(x, y){
   const menu = $("ctx");
+  closeCtxSub();
   menu.className = "ctx";
-  menu.innerHTML = (bid ? `<button type="button" data-act="icon">Change icon…</button><button type="button" data-act="save">Save board to file…</button>` : "")
-    + `<button type="button" data-act="load">Load board from file…</button>`;
+  menu.innerHTML = `<button type="button" data-act="new">New Canvas</button><button type="button" data-act="load">Load Canvas…</button>`;
+  bindCtxSubs(menu, {});
   menu.hidden = false;
   menu.style.left = "0px";
   menu.style.top = "0px";
   placeMenu(menu, x, y);
   menu.onclick = (e) => {
     const act = e.target.closest("[data-act]")?.dataset.act;
-    if (act === "save" || act === "load") menu.hidden = true;
-    if (act === "save"){ saveBoardFile(bid); return; }
-    if (act === "load"){ pickBoardFile(); return; }
+    if (!act) return;
+    hideCtx();
+    if (act === "new") newBoard().catch((err) => flash("Could not make a canvas: " + errText(err), 4000));
+    else if (act === "load") loadBoardNew();
+  };
+}
+
+// A board's menu: its sidebar row (right-click / long press) and the empty canvas of the open board (showCanvasCtx).
+// Canvas › Save (to the file it is bound to) / Save as… (the folder browser) / Load… (replaces this board).
+function showBoardCtx(x, y, bid){
+  const bd = (state.meta.boards || []).find((b) => b.id === bid);
+  const menu = $("ctx");
+  if (!bd){ menu.hidden = true; return; }
+  closeCtxSub();
+  menu.className = "ctx";
+  menu.innerHTML = `<button type="button" data-act="icon">Change icon…</button><button type="button" data-sub="file">Canvas</button>`;
+  bindCtxSubs(menu, { file: {
+    html: () => {
+      const b = (state.meta.boards || []).find((v) => v.id === bid) || bd;
+      return `<div class="ctx-note" title="${esc(b.file_path || "")}">${b.file_path ? esc(pathBase(b.file_path)) + (b.file_dirty ? " · unsaved changes" : "") : "Not saved to a file yet"}</div>`
+        + `<button type="button" data-act="save"${b.file_path ? "" : " disabled"}>Save</button>`
+        + `<button type="button" data-act="saveas">Save as…</button>`
+        + `<button type="button" data-act="load">Load…</button>`;
+    },
+    pick: (act) => {
+      if (act === "save") saveBoardFile(bid, false);
+      else if (act === "saveas") saveBoardFile(bid, true);
+      else if (act === "load") loadBoardInto(bid);
+    },
+  } });
+  menu.hidden = false;
+  menu.style.left = "0px";
+  menu.style.top = "0px";
+  placeMenu(menu, x, y);
+  menu.onclick = (e) => {
+    const act = e.target.closest("[data-act]")?.dataset.act;
     if (act !== "icon") return;
     const bd = (state.meta.boards || []).find((b) => b.id === bid);
     if (!bd) return;
@@ -9623,11 +9742,8 @@ function paletteActions(){
   return [
     { label: "Add folder", run: () => fbOpen("folder") },
     { label: "Add tracker", run: () => fbOpen("tracker") },
-    { label: "New board", run: async () => {
-      const b = await api("/api/boards", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: "Untitled board" }) });
-      await refreshMeta();
-      openBoard(b.id);
-    } },
+    { label: "New board", run: newBoard },
+    { label: "Load canvas from file…", run: loadBoardNew },
     { label: "Import review file (.srev)…", run: () => pickReviewFile() },
     { label: "Compare versions / selected files", hint: "K", run: () => compareFromContext() },
     ...(seqSelection().length >= 2 ? [{ label: "Play selected videos in sequence", hint: "Space", run: () => openSequence(seqSelection()) }] : []),
@@ -9681,39 +9797,151 @@ async function saveAppDefaults(){
   renderOptions(); // the sliders' per-slider "reset" targets were bound to the old defaults
   return true;
 }
-// A board to / from a .scnv file (ARCHITECTURE.md "Board file"): saved to Downloads with its items, groups and
-// notes / drawings; loading one (a drop on the window, or the board menu's picker) makes a new board and opens it.
+// A board to / from a .scnv file (ARCHITECTURE.md "Board file"). Save as picks a folder and a name in the folder browser
+// (fbPickFile) and binds the board to that file; Save writes it again; Load replaces the board with a file (asked
+// first) and binds it. A file dropped on the window makes a new board, or, when it is a copy of a board already here,
+// asks: update that board, or make a copy beside it. A bound board with changes since shows a blue dot (board-file).
 const BOARD_FILE_RE = /\.scnv$/i;
-async function saveBoardFile(bid){
+const pathBase = (p) => String(p || "").replace(/[\\/]+$/, "").split(/[\\/]/).pop() || "";
+const pathDir = (p) => String(p || "").replace(/[\\/][^\\/]*$/, "");
+const errText = (err) => { let why = err.message; try { why = JSON.parse(why).detail || why; } catch {} return why; };
+const boardById = (bid) => (state.meta.boards || []).find((b) => b.id === bid);
+// onlyIfDirty (Ctrl+S): a bound board with nothing unsaved is not written; the message says so.
+async function saveBoardFile(bid, as, onlyIfDirty = false){
+  const bd = boardById(bid);
+  if (!bd) return;
+  let path = null;
+  if (as || !bd.file_path){
+    const stem = (bd.file_path ? pathBase(bd.file_path).replace(BOARD_FILE_RE, "") : bd.name).replace(/[<>:"/\\|?*\x00-\x1f]+/g, "_").trim() || "Canvas";
+    path = await fbPickFile("save", { name: stem + ".scnv", folder: bd.file_path ? pathDir(bd.file_path) : "" });
+    if (!path) return;
+  }
   try {
     if (state.canvasBoardId === bid) await canvasCtl?.flush();
-    const r = await api(`/api/boards/${encodeURIComponent(bid)}/export`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
-    flash(`Saved ${r.name} in Downloads`, 4000);
-  } catch (err) {
-    let why = err.message;
-    try { why = JSON.parse(why).detail || why; } catch {}
-    flash("Could not save the board: " + why, 4000);
-  }
-}
-function pickBoardFile(){
-  const inp = document.createElement("input");
-  inp.type = "file";
-  inp.accept = ".scnv,application/json";
-  inp.onchange = () => { if (inp.files?.[0]) loadBoardFile(inp.files[0]); };
-  inp.click();
-}
-async function loadBoardFile(file){
-  try {
-    const r = await api("/api/boards/import", { method: "POST", headers: { "content-type": "application/json" }, body: await file.text() });
+    const r = await api(`/api/boards/${encodeURIComponent(bid)}/save`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(path ? { path } : { only_if_dirty: onlyIfDirty }) });
+    if (r.unchanged){ flash(`No changes to save · ${r.name}`, 3000); return; }
     await refreshMeta();
-    if (!(state.view === "canvas" && state.canvasBoardId === r.board)) await openBoard(r.board);
-    const lost = r.items - r.found;
-    flash(`Loaded board ${r.name}` + (lost ? ` · ${lost} file${lost === 1 ? "" : "s"} not found` : ""), 4000);
+    flash(`Saved changes to ${r.name}`, 3000);
   } catch (err) {
-    let why = err.message;
-    try { why = JSON.parse(why).detail || why; } catch {}
-    flash("Could not load the board: " + why, 4000);
+    flash("Could not save the canvas: " + errText(err), 4000);
   }
+}
+// The board's content is replaced by the server; an open board is let go first (its pending edits saved, its undo
+// forgotten: the items it names are gone) and opened again after.
+// (the controller keeps a board it showed last even when the canvas view is left: its old camera would be written
+// over the file's at the next open, so it is let go whenever it is this board)
+async function replaceBoard(bid, run){
+  const open = state.view === "canvas" && state.canvasBoardId === bid && canvasCtl;
+  if (canvasCtl?.currentBoard() === bid) await canvasCtl.release();
+  try { return await run(); }
+  finally {
+    await refreshMeta();
+    if (open && state.view === "canvas" && state.canvasBoardId === bid) await ensureCanvasCtl().open(bid).catch(() => {});
+  }
+}
+async function loadBoardInto(bid){
+  const bd = boardById(bid);
+  if (!bd) return;
+  const path = await fbPickFile("open", { folder: bd.file_path ? pathDir(bd.file_path) : "" });
+  if (!path) return;
+  const ok = await askChoice({
+    title: "Replace this canvas?",
+    text: `"${bd.name}" will be replaced by ${pathBase(path)}. Everything on it now — pictures, groups, notes and drawings — is lost.`,
+    buttons: [{ act: "cancel", label: "Cancel" }, { act: "load", label: "Replace", primary: true }],
+  });
+  if (ok !== "load") return;
+  try {
+    const r = await replaceBoard(bid, () => api(`/api/boards/${encodeURIComponent(bid)}/load`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ path }) }));
+    flashBoardLoaded(r);
+  } catch (err) {
+    flash("Could not load the canvas: " + errText(err), 4000);
+  }
+}
+function flashBoardLoaded(r){
+  const lost = r.items - r.found;
+  flash(`Loaded canvas ${r.name}` + (lost ? ` · ${lost} file${lost === 1 ? "" : "s"} not found` : ""), 4000);
+}
+// + › Load Canvas…: a .scnv picked in the folder browser, loaded as if dropped from that path (a new board bound to the
+// file, or, when it is a copy of a board already here, the same update / copy question).
+async function loadBoardNew(){
+  const bound = (state.meta.boards || []).find((b) => b.file_path);   // (fbPickFile: else the last folder it showed)
+  const path = await fbPickFile("open", { folder: fbFileLast ? "" : bound ? pathDir(bound.file_path) : "" });
+  if (!path) return;
+  let blob;
+  try { blob = await (await api("/api/boards/file?path=" + encodeURIComponent(path))).blob(); }
+  catch (err) { flash("Could not load the canvas: " + errText(err), 4000); return; }
+  await dropBoardFile(new File([blob], pathBase(path)), [path]);
+}
+// A .scnv dropped on the window (`uris`: the drop's uri list, where the path may be).
+async function dropBoardFile(file, uris){
+  try {
+    const text = await file.text();
+    let fid = "";
+    try { fid = String(JSON.parse(text)?.board?.id || ""); } catch {}
+    const paths = [...(typeof file.path === "string" && file.path ? [file.path] : []), ...uris];
+    const probe = await api("/api/boards/probe-drop", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: fid, name: file.name, size: file.size, paths, names: [file.name] }) });
+    const q = new URLSearchParams({ fname: file.name });
+    if (probe.path) q.set("path", probe.path);
+    let into = null;
+    if (probe.match){
+      const pick = await askChoice({
+        title: "This canvas is already here",
+        text: `${file.name} is a saved copy of the canvas "${probe.match.name}". Update that canvas from the file (what is on it now is replaced), or add the file as a copy beside it, to compare?`,
+        buttons: [{ act: "cancel", label: "Cancel" }, { act: "copy", label: "Make a copy" }, { act: "update", label: "Update canvas", primary: true }],
+      });
+      if (pick === "update"){ into = probe.match.id; q.set("into", into); }
+      else if (pick === "copy"){ q.delete("path"); q.set("after", probe.match.id); q.set("name", probe.match.name + " (copy)"); }
+      else return;
+    }
+    const send = () => api("/api/boards/import?" + q, { method: "POST", headers: { "content-type": "application/json" }, body: text });
+    const r = into ? await replaceBoard(into, send) : await send();
+    if (!into){
+      await refreshMeta();
+      if (!(state.view === "canvas" && state.canvasBoardId === r.board)) await openBoard(r.board);
+    }
+    flashBoardLoaded(r);
+  } catch (err) {
+    flash("Could not load the canvas: " + errText(err), 4000);
+  }
+}
+// The unsaved dot of one board row, from a board-file event (refreshMeta repaints the whole list otherwise).
+function paintBoardFile(ev){
+  const bd = boardById(ev.board);
+  if (!bd) return;
+  bd.file_path = ev.path; bd.file_dirty = ev.dirty ? 1 : 0;
+  const row = document.querySelector(`.board-row[data-bid="${CSS.escape(ev.board)}"]`);
+  if (!row) return;
+  const want = !!(ev.path && ev.dirty);
+  let dot = row.querySelector(".board-dirty");
+  if (want && !dot){ dot = document.createElement("i"); dot.className = "board-dirty"; row.prepend(dot); }
+  else if (!want) dot?.remove();
+  row.title = ev.path || "";
+}
+// A small in-page question (the look of the other fb-overlay dialogs): resolves the picked button's act, or null
+// (Escape, a click outside). buttons: [{ act, label, primary }].
+function askChoice({ title, text, buttons }){
+  return new Promise((resolve) => {
+    const ov = document.createElement("div");
+    ov.className = "fb-overlay ask-overlay";
+    ov.innerHTML = `<div class="fb-modal relogin-modal" role="alertdialog" aria-modal="true">
+      <div class="fb-head"><h2>${esc(title)}</h2></div>
+      <div class="relogin-body"><p>${esc(text)}</p></div>
+      <div class="fb-foot"><span class="fb-gap"></span>${buttons.map((b) => `<button class="btn${b.primary ? "" : " ghost"}" data-act="${esc(b.act)}" type="button">${esc(b.label)}</button>`).join("")}</div>
+    </div>`;
+    document.body.appendChild(ov);
+    const done = (act) => { window.removeEventListener("keydown", onKey, true); ov.remove(); resolve(act); };
+    const onKey = (e) => {
+      if (hotkey(e, "Escape")){ e.preventDefault(); e.stopImmediatePropagation(); done(null); }
+      else if (hotkey(e, "Enter")){   // (the focused button, else the primary one)
+        e.preventDefault(); e.stopImmediatePropagation();
+        done((ov.contains(document.activeElement) && document.activeElement.dataset.act) || (buttons.find((b) => b.primary)?.act ?? null));
+      }
+    };
+    window.addEventListener("keydown", onKey, true);
+    ov.addEventListener("pointerdown", (e) => { if (e.target === ov) done(null); });
+    ov.querySelector(".fb-foot").onclick = (e) => { const b = e.target.closest("[data-act]"); if (b) done(b.dataset.act); };
+    ov.querySelector(".btn:not(.ghost)")?.focus();
+  });
 }
 // A .srev review package (annotate.js / app/review.py; legacy .sightreview too) opens on the same media in this library.
 function pickReviewFile(){
@@ -9857,7 +10085,7 @@ window.addEventListener("drop", (e) => {
   if (review) annot.importFile(review);
   const boardFiles = files.filter((x) => BOARD_FILE_RE.test(x.name));
   if (boardFiles.length){
-    (async () => { for (const f of boardFiles) await loadBoardFile(f); })();
+    (async () => { for (const f of boardFiles) await dropBoardFile(f, uris); })();
     if (files.every((x) => BOARD_FILE_RE.test(x.name) || /\.(srev|sightreview)$/i.test(x.name))) return;
   }
   if (!kind) return;
@@ -10216,6 +10444,7 @@ function connectEvents(){
     else if (ev.type === "source") canvasCtl?.refreshMissing({ sweep: "all" });
     else if (ev.type === "scan" && !ev.scanning) canvasCtl?.refreshMissing({ sweep: "bad" });
     if (ev.type === "batch"){ scheduleRefreshItems(); scheduleMeta(); pull(false); }
+    if (ev.type === "board-file" && ev.board) paintBoardFile(ev);
     if (ev.type === "scan" || ev.type === "source"){
       scheduleMeta();
       if (ev.scanning || ev.type === "source") pull(false);
@@ -11022,7 +11251,7 @@ attachPanScroll($("fbList"));
 attachPanScroll(insp);   // (the Details panel: renderInsp replaces its content, the element stays)
 document.addEventListener("pointerdown", (e) => {
   const m = $("ctx");
-  if (m && !m.hidden && !m.contains(e.target) && !$("colorPop").contains(e.target)) hideCtx();
+  if (m && !m.hidden && !m.contains(e.target) && !ctxSub.contains(e.target) && !$("colorPop").contains(e.target)) hideCtx();
 }, true);
 
 // In-app folder browser — replaces the native OS folder-picker dialog (feedback #1): the
@@ -11052,10 +11281,11 @@ let fbNavToken = 0;
 async function fbNavigate(path){
   const token = ++fbNavToken; // a slower, older listing (network drive) must not replace a newer one
   try {
-    const data = await api("/api/fs/list?path=" + encodeURIComponent(path || ""));
+    const data = await api("/api/fs/list?path=" + encodeURIComponent(path || "") + (fbFile ? "&ext=.scnv" : ""));
     if (token !== fbNavToken) return;
+    if (fbFile && fbState?.path !== data.path) fbFile.pick = "";   // (a file picked in another folder is not shown here)
     fbState = data;
-    fbLastPath = data.path;
+    if (!fbFile) fbLastPath = data.path;   // (a canvas file dialog's folder is its own: fbFileLast)
     fbRender();
   } catch {
     if (token !== fbNavToken) return;
@@ -11081,10 +11311,23 @@ function fbRender(failedPath){
   $("fbCrumbs").querySelectorAll(".fb-crumb").forEach((b) => { b.onclick = () => fbNavigate(b.dataset.path); });
   const dirs = fbState.dirs || [];
   const fail = failedPath !== undefined ? `<div class="fb-empty">Can't open ${esc(failedPath || "this folder")}.</div>` : "";
-  $("fbList").innerHTML = fail + (dirs.length
+  const files = fbFile ? fbState.files || [] : [];
+  $("fbList").innerHTML = fail + (dirs.length || files.length
     ? dirs.map((d) => `<button type="button" class="fb-item" data-path="${esc(d.path)}"><span>📁</span><span>${esc(d.name)}</span></button>`).join("")
-    : (fail ? "" : fbState.denied ? `<div class="fb-empty">${esc(fbDeniedText())}</div>` : `<div class="fb-empty">No subfolders here.</div>`));
-  $("fbList").querySelectorAll(".fb-item").forEach((b) => { b.onclick = () => fbNavigate(b.dataset.path); });
+      + files.map((f) => `<button type="button" class="fb-item fb-file${fbFile.pick === f.path ? " on" : ""}" data-file="${esc(f.path)}"><span>▦</span><span>${esc(f.name)}</span></button>`).join("")
+    : (fail ? "" : fbState.denied ? `<div class="fb-empty">${esc(fbDeniedText())}</div>` : `<div class="fb-empty">${fbFile ? "No subfolders or canvas files here." : "No subfolders here."}</div>`));
+  $("fbList").querySelectorAll(".fb-item[data-path]").forEach((b) => { b.onclick = () => fbNavigate(b.dataset.path); });
+  // A canvas file: Save as takes its name (to write over it), Load picks it (a double click / second tap loads it).
+  $("fbList").querySelectorAll(".fb-item[data-file]").forEach((b) => {
+    b.onclick = () => {
+      if (fbFile.mode === "save"){ $("fbName").value = pathBase(b.dataset.file); $("fbName").focus(); return; }
+      if (fbFile.pick === b.dataset.file){ $("fbSelect").click(); return; }
+      fbFile.pick = b.dataset.file;
+      $("fbList").querySelectorAll(".fb-file").forEach((x) => x.classList.toggle("on", x === b));
+      $("fbSelect").disabled = false;
+    };
+  });
+  if (fbFile?.mode === "open") $("fbSelect").disabled = !fbFile.pick;
 }
 function fbDeniedText(){
   return /Mac/.test(navigator.platform || navigator.userAgent)
@@ -11104,9 +11347,43 @@ function fbShowTab(tab){
     else [...trkOpen][0]?.focus();
   }
 }
-async function fbOpen(tab){
+// The folder browser as a Save as / Load dialog for a canvas file (saveBoardFile / loadBoardInto): mode "save" (a folder +
+// the name field) or "open" (a .scnv file of the list). -> the file's full path, or null (closed). opts { name, folder }.
+let fbFile = null, fbFileLast = "";
+function fbPickFile(mode, opts = {}){
+  if (fbFile) fbFile.resolve(null);
+  return new Promise((resolve) => {
+    fbFile = { mode, resolve, pick: "" };
+    $("fbTabs").hidden = true;
+    $("fbFolderPane").hidden = false;
+    $("fbTrkPane").hidden = true;
+    document.querySelector("#fbOverlay .fb-title").textContent = mode === "save" ? "Save canvas" : "Load canvas";
+    $("fbName").hidden = mode !== "save";
+    $("fbName").value = opts.name || "";
+    $("fbPath").hidden = mode === "save";
+    $("fbSelect").textContent = mode === "save" ? "Save" : "Load";
+    $("fbSelect").disabled = mode === "open";
+    fbOpen(null, opts.folder || fbFileLast).then(() => { if (mode === "save"){ const n = $("fbName"); n.focus(); n.setSelectionRange(0, n.value.replace(BOARD_FILE_RE, "").length); } });
+  });
+}
+// Back to the Add Source dialog (the overlay is shared).
+function fbEndFile(path){
+  if (!fbFile) return;
+  const f = fbFile;
+  fbFile = null;
+  if (fbState) fbFileLast = fbState.path;
+  $("fbTabs").hidden = false;
+  document.querySelector("#fbOverlay .fb-title").textContent = "Add Source";
+  $("fbName").hidden = true;
+  $("fbPath").hidden = false;
+  $("fbSelect").textContent = "Add this folder";
+  $("fbSelect").disabled = false;
+  fbState = null;   // (the next Add Source lists its own last folder, without the files)
+  f.resolve(path);
+}
+async function fbOpen(tab, folder){
   $("fbOverlay").hidden = false;
-  fbShowTab(tab || fbTab);
+  if (!fbFile) fbShowTab(tab || fbTab);
   // Asked on every open: a drive plugged in or a share mounted since the last time shows up.
   try { fbRootsCache = await api("/api/fs/roots"); } catch { fbRootsCache = fbRootsCache || { drives: [], shortcuts: [] }; }
   $("fbSide").innerHTML = [
@@ -11115,9 +11392,10 @@ async function fbOpen(tab){
     fbRootsCache.drives.map((d) => `<button type="button" class="fb-item" data-path="${esc(d.path)}"><span>${esc(d.name)}</span></button>`).join(""),
   ].join("");
   $("fbSide").querySelectorAll(".fb-item").forEach((b) => { b.onclick = () => fbNavigate(b.dataset.path); });
-  await fbNavigate(fbLastPath || fbRootsCache.shortcuts[0]?.path || "");
+  const downloads = fbRootsCache.shortcuts.find((s) => /downloads/i.test(s.name))?.path;
+  await fbNavigate((fbFile ? folder || downloads : fbLastPath) || fbRootsCache.shortcuts[0]?.path || "");
 }
-function fbClose(){ $("fbOverlay").hidden = true; }
+function fbClose(){ $("fbOverlay").hidden = true; fbEndFile(null); }
 
 // About dialog: the brand mark opens it; the facts come from GET /api/app-info (one text list, Copy-able).
 let aboutText = "";
@@ -11195,6 +11473,23 @@ $("fbCancel").onclick = fbClose;
 $("fbOverlay").addEventListener("pointerdown", (e) => { if (e.target === $("fbOverlay")) fbClose(); });
 $("fbSelect").onclick = async () => {
   if (!fbState) return;
+  if (fbFile){
+    if (fbFile.mode === "open"){ if (fbFile.pick){ const p = fbFile.pick; $("fbOverlay").hidden = true; fbEndFile(p); } return; }
+    let name = $("fbName").value.trim();
+    if (!name.replace(BOARD_FILE_RE, "").trim()){ $("fbName").focus(); return; }
+    if (/[<>:"/\\|?*\x00-\x1f]/.test(name)){ flash("A file name cannot contain < > : \" / \\ | ? *", 3000); $("fbName").focus(); return; }
+    if (!BOARD_FILE_RE.test(name)) name += ".scnv";
+    const sep = fbState.path.includes("\\") ? "\\" : "/";
+    const path = fbState.path.replace(/[\\/]+$/, "") + sep + name;
+    if ((fbState.files || []).some((f) => f.name.toLowerCase() === name.toLowerCase())){
+      const ok = await askChoice({ title: "Replace the file?", text: `${name} is already in this folder. Write this canvas over it?`,
+        buttons: [{ act: "cancel", label: "Cancel" }, { act: "replace", label: "Replace", primary: true }] });
+      if (ok !== "replace") return;
+    }
+    $("fbOverlay").hidden = true;
+    fbEndFile(path);
+    return;
+  }
   try {
     await api("/api/sources", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ path: fbState.path }) });
     fbClose();
@@ -11207,6 +11502,7 @@ $("fbSelect").onclick = async () => {
   }
 };
 bindTrackerSettings();
+$("fbName").addEventListener("keydown", (e) => { if (hotkey(e, "Enter")){ e.preventDefault(); $("fbSelect").click(); } });
 $("fbTabs").onclick = (e) => { const b = e.target.closest("[data-tab]"); if (b) fbShowTab(b.dataset.tab); };
 $("menu").onclick = () => $("side").classList.toggle("open");
 function setViewMode(mode){

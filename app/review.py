@@ -22,6 +22,7 @@ import io
 import json
 import os
 import re
+import secrets
 import shutil
 import sqlite3
 import tempfile
@@ -571,6 +572,33 @@ def parse_board_file(raw: bytes, newest: int) -> dict:
         if not isinstance(pkg.get(k), (list, type(None))):
             raise ValueError("Board file is incomplete")
     return pkg
+
+
+def board_file_path(raw: object) -> Path:
+    """The file a board is saved to / loaded from, as the folder browser gave it: an absolute path in a folder that
+    exists; `.scnv` is added when the name has no such ending. ValueError otherwise."""
+    if not isinstance(raw, str) or not raw.strip() or "\x00" in raw or len(raw) > 4000:
+        raise ValueError("A file path is required")
+    p = Path(raw.strip())
+    if not p.is_absolute():
+        raise ValueError("The path must be absolute")
+    if p.suffix.lower() != BOARD_EXT:
+        p = p.with_name(p.name + BOARD_EXT)
+    if not p.stem.strip(" .") or p.stem.strip(" ") != p.stem or p.name.startswith(".") or re.search(r'[<>:"/\\|?*\x00-\x1f]', p.name):
+        raise ValueError("That file name cannot be used")
+    if not p.parent.is_dir():
+        raise ValueError("The folder does not exist")
+    return p
+
+
+def write_board_file(pkg: dict, out: Path) -> None:
+    """Writes the .scnv next to its place first and swaps it in, so a failed write never leaves half a file."""
+    tmp = out.with_name(f".{out.name}.{os.getpid()}.{secrets.token_hex(4)}.tmp")   # (two saves at once: two temps)
+    try:
+        tmp.write_text(json.dumps(pkg, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, out)
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 # ---- .srev bundle: several packages (one per clip) in one file; docs/FORMAT.md "Bundle" ---------

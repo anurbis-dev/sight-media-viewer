@@ -170,9 +170,10 @@ def fs_list_dir(path: Path) -> list[dict]:
     return fs_list_dir_checked(path)[0]
 
 
-def fs_list_dir_checked(path: Path) -> tuple[list[dict], bool]:
+def fs_list_dir_checked(path: Path, files_ext: str = "", files: list | None = None) -> tuple[list[dict], bool]:
     """fs_list_dir plus whether the listing was refused (macOS privacy protection gives EPERM for
-    Desktop, Documents, Downloads and external drives until Sight is allowed)."""
+    Desktop, Documents, Downloads and external drives until Sight is allowed). `files_ext` (".scnv"): the files with
+    that ending go to `files` too (the folder browser as a Save as / Load dialog)."""
     out: list[dict] = []
     try:
         entries = sorted(path.iterdir(), key=lambda e: e.name.lower())
@@ -186,6 +187,8 @@ def fs_list_dir_checked(path: Path) -> tuple[list[dict], bool]:
         try:
             if e.is_dir():
                 out.append({"name": e.name, "path": str(e)})
+            elif files_ext and files is not None and e.name.lower().endswith(files_ext) and e.is_file():
+                files.append({"name": e.name, "path": str(e)})
         except OSError:
             continue
     return out, False
@@ -1249,6 +1252,9 @@ def build_app(lib: Library, settings: SettingsStore | None = None, dev: bool = F
         board = lib.update_board(bid, body)
         if not board:
             raise HTTPException(404)
+        if board.pop("edited", False):
+            board_edited(bid)
+            board = lib.board_by_id(bid) or board
         return board
 
     @app.delete("/api/boards/{bid}")
@@ -1276,7 +1282,9 @@ def build_app(lib: Library, settings: SettingsStore | None = None, dev: bool = F
         body = await json_body(request)
         if not body.get("asset_id"):
             raise HTTPException(400, "asset_id required")
-        return lib.add_board_item(bid, body)
+        item = lib.add_board_item(bid, body)
+        board_edited(bid)
+        return item
 
     @app.patch("/api/boards/{bid}/items/{item_id}")
     async def update_board_item(bid: str, item_id: str, request: Request) -> dict:
@@ -1284,23 +1292,27 @@ def build_app(lib: Library, settings: SettingsStore | None = None, dev: bool = F
         item = lib.update_board_item(item_id, body)
         if not item:
             raise HTTPException(404)
+        board_edited(item.get("board_id"))
         return item
 
     @app.post("/api/boards/{bid}/items/batch")
     async def batch_update_board_items(bid: str, request: Request) -> dict:
         body = await json_body(request)
         lib.batch_update_board_items(body.get("items") or [])
+        board_edited(bid)
         return {"ok": True}
 
     @app.delete("/api/boards/{bid}/items/{item_id}")
     def drop_board_item(bid: str, item_id: str) -> dict:
         lib.delete_board_items([item_id])
+        board_edited(bid)
         return {"ok": True}
 
     @app.post("/api/boards/{bid}/items/batch-delete")
     async def batch_delete_board_items(bid: str, request: Request) -> dict:
         ids = (await json_body(request)).get("ids") or []
         lib.delete_board_items([str(x) for x in ids])
+        board_edited(bid)
         return {"ok": True}
 
     @app.post("/api/boards/{bid}/groups")
@@ -1308,7 +1320,9 @@ def build_app(lib: Library, settings: SettingsStore | None = None, dev: bool = F
         body = await json_body(request)
         item_ids = [str(x) for x in (body.get("item_ids") or [])]
         annotation_ids = [str(x) for x in (body.get("annotation_ids") or [])]
-        return lib.add_board_group(bid, item_ids, annotation_ids, str(body.get("name") or ""))
+        group = lib.add_board_group(bid, item_ids, annotation_ids, str(body.get("name") or ""))
+        board_edited(bid)
+        return group
 
     @app.patch("/api/boards/{bid}/groups/{gid}")
     async def update_board_group(bid: str, gid: str, request: Request) -> dict:
@@ -1316,16 +1330,19 @@ def build_app(lib: Library, settings: SettingsStore | None = None, dev: bool = F
         group = lib.update_board_group(gid, body)
         if not group:
             raise HTTPException(404)
+        board_edited(group.get("board_id"))
         return group
 
     @app.post("/api/boards/{bid}/groups/{gid}/ungroup")
     def ungroup_board_group(bid: str, gid: str) -> dict:
         lib.ungroup_board_group(gid)
+        board_edited(bid)
         return {"ok": True}
 
     @app.delete("/api/boards/{bid}/groups/{gid}")
     def drop_board_group(bid: str, gid: str) -> dict:
         lib.delete_board_group(gid)
+        board_edited(bid)
         return {"ok": True}
 
     @app.get("/api/annotations")
@@ -1340,9 +1357,12 @@ def build_app(lib: Library, settings: SettingsStore | None = None, dev: bool = F
     async def add_annotation(request: Request) -> dict:
         body = await json_body(request)
         try:
-            return lib.add_annotation(body)
+            anno = lib.add_annotation(body)
         except ValueError as e:
             raise HTTPException(400, str(e))
+        if anno.get("scope") == "board":
+            board_edited(anno.get("board_id"))
+        return anno
 
     @app.patch("/api/annotations/{aid}")
     async def update_annotation(aid: str, request: Request) -> dict:
@@ -1350,17 +1370,23 @@ def build_app(lib: Library, settings: SettingsStore | None = None, dev: bool = F
         anno = lib.update_annotation(aid, body)
         if not anno:
             raise HTTPException(404)
+        if anno.get("scope") == "board":
+            board_edited(anno.get("board_id"))
         return anno
 
     @app.delete("/api/annotations/{aid}")
     def drop_annotation(aid: str) -> dict:
         lib.delete_annotation(aid)
+        board_edited(lib.annotation_board(aid))
         return {"ok": True}
 
     @app.post("/api/annotations/batch")
     async def batch_update_annotations(request: Request) -> dict:
         body = await json_body(request)
-        lib.batch_update_annotations(body.get("items") or [])
+        items = body.get("items") or []
+        lib.batch_update_annotations(items)
+        for b in {lib.annotation_board(str(u.get("id") or "")) for u in items[:50] if isinstance(u, dict)}:
+            board_edited(b)
         return {"ok": True}
 
     # ---- Review sessions (annotations + notes on one asset; see app/review.py) ----------------
@@ -1621,45 +1647,171 @@ def build_app(lib: Library, settings: SettingsStore | None = None, dev: bool = F
 
     # A board to / from a .scnv file (ARCHITECTURE.md "Board file"): saved to Downloads like a .srev; a file
     # dropped on the window (or picked) becomes a new board.
-    @app.post("/api/boards/{bid}/export")
-    async def export_board_file(bid: str, request: Request) -> dict:
-        body = await json_body(request)
+    # ---- Board file (.scnv), ARCHITECTURE.md "Board file": Save / Save as write the board to a file and bind it to that
+    # file; Load replaces a board with a file; a drop makes a new board or (asked) replaces the board it is a copy of.
 
-        def build():
-            pkg = lib.board_file(bid)
-            if not pkg:
-                return None
+    def _board_pkg(bid: str) -> dict | None:
+        pkg = lib.board_file(bid)
+        if pkg:
             pkg["app"] = f"Sight {APP_VERSION}"
             pkg["exported_at"] = int(time.time() * 1000)
             pkg["shots"] = review.embed_shots(pkg["annotations"], lib.root)
-            out = review.unique_path(review.export_dir(lib.root), review.safe_name(pkg["board"]["name"] or "Board"),
-                                     review.BOARD_EXT)
-            out.write_text(json.dumps(pkg, ensure_ascii=False), encoding="utf-8")
-            return out
+        return pkg
 
-        out = await asyncio.to_thread(build)
-        if not out:
-            raise HTTPException(404)
-        return await asyncio.to_thread(_review_out, out, bool(body.get("reveal", True)))
+    def _board_state(bid: str) -> None:
+        b = lib.board_by_id(bid)
+        if b:
+            lib.bus.publish({"type": "board-file", "board": bid, "path": b["file_path"], "dirty": bool(b["file_dirty"])})
 
-    @app.post("/api/boards/import")
-    async def import_board_file(request: Request) -> dict:
-        raw = await request.body()
+    def board_edited(bid: str | None) -> None:
+        """Every board edit route calls this: a board bound to a file shows the unsaved dot from its first change."""
+        if lib.mark_board_edited(bid):
+            _board_state(bid)
+
+    def _import_board_raw(raw: bytes, **kw) -> dict:
+        try:
+            pkg = review.parse_board_file(raw, lib.BOARD_FILE_VERSION)
+        except OverflowError as e:  # e.g. "version": 1e400
+            raise ValueError("Board file is incomplete") from e
+        try:
+            shot_map = review.store_shots(lib.root, pkg.get("shots"))
+            return lib.import_board_file(pkg, shot_map, **kw)
+        except (TypeError, ValueError, AttributeError, KeyError, OSError, OverflowError, RecursionError,
+                sqlite3.Error) as e:  # OverflowError: a huge number (float(), sqlite binding)
+            raise ValueError(f"Board file is damaged ({e})") from e
+
+    # body {path}: Save as (the folder browser's folder + name); no path: Save, to the file the board is bound to.
+    @app.post("/api/boards/{bid}/save")
+    async def save_board_file(bid: str, request: Request) -> dict:
+        body = await json_body(request)
 
         def run():
+            b = lib.board_by_id(bid)
+            if not b:
+                raise LookupError
+            raw = body.get("path") or b["file_path"]
+            if not raw:
+                raise ValueError("This canvas has no file yet: use Save as…")
+            out = review.board_file_path(raw)
+            # Ctrl+S (only_if_dirty): a bound board with no change since its last save is not written again.
+            if body.get("only_if_dirty") and not body.get("path") and not b["file_dirty"]:
+                return {"path": str(out), "name": out.name, "unchanged": True}
+            # Marked saved BEFORE the board is read: an edit landing while the file is written marks it unsaved again
+            # (mark_board_edited), never the other way round. A failed write leaves it unsaved, bound as before.
+            lib.set_board_file(bid, str(out))
             try:
-                pkg = review.parse_board_file(raw, lib.BOARD_FILE_VERSION)
-            except OverflowError as e:  # e.g. "version": 1e400
-                raise ValueError("Board file is incomplete") from e
-            try:
-                shot_map = review.store_shots(lib.root, pkg.get("shots"))
-                return lib.import_board_file(pkg, shot_map)
-            except (TypeError, ValueError, AttributeError, KeyError, OSError, OverflowError, RecursionError,
-                    sqlite3.Error) as e:  # OverflowError: a huge number (float(), sqlite binding)
-                raise ValueError(f"Board file is damaged ({e})") from e
+                pkg = _board_pkg(bid)
+                if not pkg:
+                    raise LookupError
+                review.write_board_file(pkg, out)
+            except OSError as e:
+                lib.set_board_file(bid, b["file_path"], dirty=bool(b["file_path"]))
+                raise ValueError(f"Could not write {out}: {e.strerror or e}") from e
+            except Exception:
+                lib.set_board_file(bid, b["file_path"], dirty=bool(b["file_path"]))
+                raise
+            return {"path": str(out), "name": out.name}
 
         try:
             res = await asyncio.to_thread(run)
+        except LookupError:
+            raise HTTPException(404)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        if not res.get("unchanged"):
+            _board_state(bid)
+        return res
+
+    # body {path}: the board's content is replaced by that file (the page asked first), and the board is bound to it.
+    @app.post("/api/boards/{bid}/load")
+    async def load_board_file(bid: str, request: Request) -> dict:
+        body = await json_body(request)
+
+        def run():
+            src = review.board_file_path(body.get("path"))
+            try:
+                raw = src.read_bytes()
+            except OSError as e:
+                raise ValueError(f"Could not read {src}: {e.strerror or e}") from e
+            return _import_board_raw(raw, into=bid, path=str(src))
+
+        try:
+            res = await asyncio.to_thread(run)
+        except LookupError:
+            raise HTTPException(404)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        lib.bus.publish({"type": "batch", "n": 0})
+        return res
+
+    # The bytes of a .scnv the folder browser picked (the sidebar's + › Load Canvas…): the page then treats it as a file
+    # dropped from that path (probe-drop, import), so a copy of a board already here asks the same question.
+    @app.get("/api/boards/file")
+    def read_board_file(path: str = "") -> Response:
+        try:
+            src = review.board_file_path(path)
+            raw = src.read_bytes()
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        except OSError as e:
+            raise HTTPException(400, f"Could not read {path}: {e.strerror or e}")
+        return Response(raw, media_type="application/octet-stream", headers={"Cache-Control": "no-store"})
+
+    # A .scnv dropped on the window, before it is loaded: the file on disk it came from (File.path / file:// / the
+    # Explorer selection, as other drops; only when its size matches) and the board it is a copy of, if any (the page
+    # then asks: update that board, or make a copy beside it). body {id (the file's board id), name, size, paths, names}.
+    @app.post("/api/boards/probe-drop")
+    async def probe_board_drop(request: Request) -> dict:
+        body = await json_body(request)
+        name = str(body.get("name") or "")
+        paths = [p for p in (body.get("paths") or []) if isinstance(p, str)][:16]
+        names = [n for n in (body.get("names") or []) if isinstance(n, str)][:16]
+
+        def run():
+            path = None
+            if name:
+                found, _missed = drop_file_paths(paths, names or [name])
+                for p in found:
+                    try:
+                        if drop_name_key(path_basename(p)) == drop_name_key(name) and Path(p).stat().st_size == int(body.get("size") or -1):
+                            path = p
+                            break
+                    except (OSError, ValueError, TypeError):
+                        continue
+            b = lib.boards_for_file(str(body.get("id") or ""), path, name)
+            return {"path": path, "match": {"id": b["id"], "name": b["name"]} if b else None}
+
+        return await asyncio.to_thread(run)
+
+    # A dropped .scnv (the raw file as the body). Query: into=<board> replaces that board (else a new board, placed
+    # after=<board> when given, named name=), path= binds it to that file when its bytes are the body's, fname= the
+    # dropped file's name (an `into` board bound to a file of that name stays saved).
+    @app.post("/api/boards/import")
+    async def import_board_file(request: Request) -> dict:
+        raw = await request.body()
+        q = request.query_params
+        into, after, fname = q.get("into") or None, q.get("after") or None, q.get("fname") or ""
+        cname = q.get("name")
+
+        def run():
+            path = None
+            if q.get("path"):
+                try:
+                    p = review.board_file_path(q.get("path"))
+                    path = str(p) if p.read_bytes() == raw else None
+                except (ValueError, OSError):
+                    path = None
+            dirty = None
+            if into and not path:
+                b = lib.board_by_id(into)
+                bound = (b or {}).get("file_path") or ""
+                dirty = not (fname and drop_name_key(path_basename(bound)) == drop_name_key(fname))
+            return _import_board_raw(raw, into=into, after=after, path=path, dirty=dirty, name=cname)
+
+        try:
+            res = await asyncio.to_thread(run)
+        except LookupError:
+            raise HTTPException(404)
         except ValueError as e:
             raise HTTPException(400, str(e))
         lib.bus.publish({"type": "batch", "n": 0})
@@ -1755,7 +1907,7 @@ def build_app(lib: Library, settings: SettingsStore | None = None, dev: bool = F
         return fs_roots()
 
     @app.get("/api/fs/list")
-    def fs_list_route(path: str = "") -> dict:
+    def fs_list_route(path: str = "", ext: str = "") -> dict:
         # abspath, not resolve(): on Windows resolve() turns a mapped network drive (Z:\) into its
         # UNC path, so the browser would leave the drive the user picked. add_source still resolves.
         try:
@@ -1766,12 +1918,15 @@ def build_app(lib: Library, settings: SettingsStore | None = None, dev: bool = F
             raise HTTPException(400, "not a directory")
         parent = p.parent
         # A refused listing (macOS privacy protection) is reported, not shown as an empty folder.
-        dirs, denied = fs_list_dir_checked(p)
+        ext = ext.lower() if re.fullmatch(r"\.[A-Za-z0-9]{1,8}", ext or "") else ""
+        files: list[dict] = []
+        dirs, denied = fs_list_dir_checked(p, ext, files)
         return {
             "path": str(p),
             "parent": str(parent) if parent != p else None,
             "dirs": dirs,
             "denied": denied,
+            **({"files": files} if ext else {}),
         }
 
     @app.post("/api/sources")
