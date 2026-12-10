@@ -4,8 +4,8 @@
 Entries start with a heading `## <version> — <YYYY-MM-DD> — <title>` (newest first). Archived months
 are append-only history: entries moved here go on top of that month's file (still newest first).
 
-    python tools/archive_changes.py            # keep the newest 15
-    python tools/archive_changes.py --keep 10
+    python tools/archive_changes.py            # keep the newest 10
+    python tools/archive_changes.py --keep 5
     python tools/archive_changes.py --dry-run
 """
 
@@ -42,7 +42,7 @@ def month_of(entry: str) -> str:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--keep", type=int, default=15, help="entries to keep in RECENT.md (default 15)")
+    ap.add_argument("--keep", type=int, default=10, help="entries to keep in RECENT.md (default 10)")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--docs", type=Path, default=DOCS, help="docs folder (default: ./docs of this repo)")
     args = ap.parse_args()

@@ -2,6 +2,121 @@
 
 Older entries moved out of RECENT.md; newest first. Append-only history.
 
+## 0.179.4 — 2026-12-08 — 3D: drawing in a note's edit mode joins the note; a note's views listed in the order added
+- **What:** two 3D note card bugs. (1) With a note in edit mode (the pencil), a stroke stayed loose until the + block,
+  so the card's picture showed the drawing as of the last + and did not follow further strokes. Now a drawing made in
+  edit mode joins the note at once on the view on screen (a new view is made when the camera is on none), as on a
+  picture's sheet. (2) A note's view pictures were in view-number order, so a view added later with a lower number
+  (an older view) came first. Now the note's own view (the big picture) leads and the rest are placed by the note's
+  first drawing there: added later = last; views with only a picture text follow, by number. The report / export uses the same order.
+- **Where:** `app/static/annotate.js` `sheetAttach` (3D branch: needs `d.ctx.vk`, which `ctxNow(false, true)` in
+  newItem / paste / duplicate makes), new `viewsByDrawn(vks, own, vk0)` used by `view3dPreviews` and the export's
+  3D branch; `tests/r0_3d_e2e.cjs` (a second note on view 2, its edit mode, the saved camera back to view 1, two
+  strokes: both join, view 1's picture last and showing both — fails without the fix), MANUAL.
+- **Notes:** video keeps the old behaviour (in edit mode strokes stay loose until +). The "views" chips above the
+  composer keep view-number order (they are views, not a note's pictures). `created` of a drawing attached by + is
+  when it was drawn, not when it was attached: a loose drawing made long before, then +, sorts by its drawing time.
+  Review (fresh agent): no bugs. Nits applied: the own view pinned first (else a sketch made before the note's view
+  led the card and the export's main frame), two comments (sheetAttach, beginMark) corrected; the same reviewer confirmed them, and on its note the own view leads
+  only when it has a drawing (a caption-only own view would else become the export's main frame, unlike the card).
+
+## 0.179.3 — 2026-12-08 — 3D: a click on the picked note's picture after a camera move keeps its drawings
+- **What:** bug fixed: click a 3D note's picture (the note picked, its view and drawings shown), orbit away, click the
+  picture again — the view came back but the drawings did not until a third click. The second click toggled the pick
+  off (`goNote` is a toggle) while still restoring the view; unpicked while drawing with a new note in the making (a
+  draft in the composer, fresh loose drawings) or right after making one (`S.cleanPic`), the note's drawings hide.
+  Now a click on the picked note's **own-view** picture while the camera is off that view (`S.curVk !== ctx.vk`) only
+  goes back to the view (`goView` with the note's v3d / explode) and keeps the pick; on its view the click still lets go.
+- **Where:** `app/static/annotate.js` `onListClick` (the `own3` branch before the `.an-nprev[data-pt]` one);
+  `tests/r0_3d_e2e.cjs` (drawing on, a composer draft, the note picked, orbit, click: still picked, drawing shown —
+  fails without the fix), MANUAL.
+- **Notes:** only the own-view picture (`.an-nprev:not([data-vk])`); other-view pictures already never toggled. A
+  click on the card text still toggles as before. Video note frames (`data-pt`) unchanged. The branch also needs
+  `S.views.has(ctx.vk)` (a ctx without a camera makes no view: goView would do nothing and the click could never let go).
+  Review (fresh agent): no bugs; that guard (nit) and a test for "on its view a click lets go" added on its advice;
+  the same reviewer confirmed both.
+
+## 0.179.2 — 2026-12-08 — 3D: views with drawings not added always listed in the notes panel; a chip turns drawing on
+- **What:** a 3D model's views holding drawings not added to a note were listed (the numbered chips above the
+  composer) only while a note was being made, so an earlier sketch's views stayed out of sight until the next stroke.
+  Now they are always listed, also with drawing off (label *Views with drawings not added*; while composing it stays
+  *Views of this note* with the camera chip and the dashed "new" one). A chip (click / tap) turns drawing on and goes
+  to its view — the same as a loose-drawing mark on a video's timeline (`renderMarks`).
+- **Where:** `app/static/annotate.js` `renderViews()` (label now part of the cached `dataset.sig` markup) and its
+  click; CSS `.an-panel.an-read .an-compose` (read mode hides the composer except a shown `.an-views`, via `:has`);
+  `app/static/labels.js` `views.loose`; `tests/r0_3d_e2e.cjs` (a loose drawing's view listed after reopening, chip
+  turns drawing on and goes back; passes), MANUAL.
+- **Notes:** with drawing off the "on" chip is `S.curVk` (tick's view lookup); with it on, `ctxNow(false)` as before.
+  Without "write" `toggle(true)` refuses and the chip only moves the camera. Review: the fresh reviewer agent was cut
+  off by the API usage limit before reporting — **this change is not reviewed yet**; the next session should run the
+  review (CLAUDE.md) before committing.
+
+## 0.179.1 — 2026-12-08 — Colour correction: lasso cursor with + / −, brush shows + / −, a brush cut draws no tangle
+- **What:** the colour correction tool's cursor shows what a press will do. Lasso mode: a lasso cursor (was a
+  crosshair; with Shift held it showed the "pointer" hand), with a **+** / **−** badge over an area that Shift / Ctrl
+  or the bar's + / − would add to / cut. Brush mode: the + / − in the middle of the brush circle (also while the part
+  is drawn). Shift / Ctrl now update the cursor on key press, not only on the next mouse move. Bug fixed: while a
+  brush **cut** was drawn, the dashed outline showed all the stroke's own overlapping outlines inside the cut (a
+  tangle where the brush passed) until release.
+- **Where:** `app/static/annotate.js`: `gradeOpNow()` (the op a press would do; as onDown: a target area needed, else
+  "" — Ctrl / − outside every area stays the eraser), `lassoCursor(op)` (cached SVG data-URI cursor, hotspot 2 22,
+  fallback crosshair), `updateCursor` grade branch, the brush circle in `renderSel` (`.an-gsign` paths),
+  `S.shiftHeld` + `shiftChanged`, the document key listeners (`modKey`: Ctrl / Shift ignored during a drag, as
+  onMove), `gradeSvg` masks; `tests/grade_parts_e2e.cjs` + `tests/test_grade_parts.py` (cursors, signs, the cut's
+  mask, a brush cut that bakes), MANUAL.
+- **Notes:** outline masks in `gradeSvg` while a part is drawn: an added shape's lines show only outside **every**
+  shape (`angm`: white rect, all shapes black — so the old edge crossing a cut no longer shows inside it); a cut's
+  lines show only inside the final area (`angs`: shapes in order, add white, cut black — the cut's interior, where a
+  brush stroke's overlapping segment outlines lie, is hidden). Each edge still shows one half of its 4 px line. The
+  baked result (rings) is unchanged. Not done: the HTML review page / phone app have no grade add / cut tool.
+  Ctrl key down / up now updates `S.ctrlHeld` at once for every tool (before: on the next pointermove), so e.g. the
+  brush circle turns into the eraser's while Ctrl is held for Ctrl+Z. `onUp` (mouse) resyncs Ctrl / Shift / Meta.
+  Review (fresh agent) found: `effTool()` ignored Shift with the bar's − on (an eraser circle / cursor shown where the
+  press adds or draws a new area); Ctrl+Meta showed − but adds; a modifier released mid-drag left the sign stale
+  until the next move. All fixed (effTool / gradeOpNow honour Shift and `S.metaHeld`, onUp resyncs); effTool's last line also skips Ctrl+Meta, as onDown). The same reviewer confirmed every fix.
+  (0.179.0 is another session's, in progress at the time of writing.)
+
+## 0.178.1 — 2026-12-08 — Colour correction: a new area shows only its outline, no dead transform frame
+- **What:** after drawing an area with the colour correction tool (`G`) the area stays selected (its values in the
+  bar), but it also got the transform frame, whose handles do nothing with that tool. Now, while `G` is active, a
+  selected area shows only its marching outline; the select tool (`V`) still gives it the frame.
+- **Where:** `app/static/annotate.js` `xfSel()` (editSel minus grade areas while `S.tool === "grade"`), used by
+  `handles()` and the `RC.xfSvg` call in `renderSel()`; `tests/grade_parts_e2e.cjs` + `tests/test_grade_parts.py`
+  (`drawnFrame` / `selectFrame`; fails without the fix), MANUAL.
+- **Notes:** handles only ever work with the select tool (pointerdown / updateCursor call `handleAt` only there), so
+  the filter changes drawing only. Deliberately narrow: other non-select tools still show the (dead) frame after
+  Ctrl+A or after typing text — `xfSel = select ? editSel() : []` would drop all of them but also the frame cue after
+  typing text; left as a product call. Review (fresh agent): no bugs found, nothing to confirm.
+
+## 0.178.0 — 2026-12-08 — Note edit mode: × on its pictures, + adds the frame on screen; the last frame's picture goes with its drawings
+- **What:** the pencil on a note card (or double-click its text; touch: tap the card, then the pencil) opens a lasting
+  **edit mode** (dashed edge) instead of a field that closed on blur: the note stays picked while the clip is moved,
+  the model turned and drawn on. Text: Enter saves + leaves, Esc drops the typing + leaves, leaving the field saves and
+  stays. Each own picture gets a **×** (frame / view / the picture: its own non-reply drawings + that caption are
+  deleted; an attached picture: off the note + its caption). A **+** block after the pictures (mouse: on hover; touch:
+  always) adds the frame / view on screen: loose drawings shown there go into the note; with none, the view as shown
+  is uploaded into `shots` (refused with a toast if the note already has that picture). Bug fixed: deleting a video
+  note's last drawing left a clean frame on the card — the card no longer shows the fallback frame (`ctx.t`), for
+  text-only notes too (they keep their timeline mark). Also fixed: double-click on the text of the already picked
+  note did nothing (the first click unpicked and rebuilt the list; the second click now opens editing).
+- **Where:** `app/static/annotate.js` (`S.editId`, `editNote` / `endNoteEdit` / `saveNoteText` / `noteEditor` /
+  `paintNoteEdit` / `removeNotePic` / `addFrameToNote` / `addFrameKind`, renderPanel carries the focused field over,
+  `notePreview` → `noteFrames(n, false)`, onListClick × / + / Go to / reply / second-click edit, a list `mousedown`
+  keeping the field focused, `beginMark` and reference images keep the pick in edit mode, `applyBusy` waits only on a
+  focused field, composer lookups scoped to `.an-compose .an-input`, CSS `.an-xpic` / `.an-addf` / `.editing`),
+  `app/static/labels.js`, `tests/note_edit_e2e.cjs` + `test_r0_annotate.test_note_edit`, MANUAL, ARCHITECTURE.
+- **Notes:** the edit field has class `an-nedit` + `data-ned`, **not** `an-input` (that class is the composer's and is
+  looked up by it). renderPanel keeps the live field only while focused (an unfocused one already saved on blur;
+  rebuilding it from the note's text keeps live updates). Not done: the phone app and the HTML review page have no
+  edit mode / ×/+ yet (their own note editors); report.js / the phone still show the text-only fallback frame.
+  Pre-existing, not from this change: `test_r0_annotate.test_geometry_golden` fails on clean HEAD too (0.01 px diffs).
+  Review (fresh agent) found: the edit field kept `.an-input`, so `querySelector(".an-input")` (addNote, undo of a note,
+  focus-composer, dictation, viewMode) hit it — a note added from the composer took the edited note's text; typing lost
+  when the status filter hid the card; "Go to" dead in edit mode (also audio); a reply opened with unsaved typing was
+  wiped; a stale save over a live update; + capturing a flat copy of the note's own drawings. All fixed; the same
+  reviewer confirmed every fix. Left: hidden (eye off) loose drawings on the frame are attached by + too; an open
+  caption editor in the card is rebuilt by × / + (the existing render pattern).
+
 ## 0.177.1 — 2026-12-08 — ShotGrid form: the sign-in choice is stored, old setups without a key offer the account; "Note status codes" explained
 - **What:** Add Tracker → ShotGrid / Settings… opened on *API script* whenever a script **name** was saved, even
   without its key (the owner's site had `"script": "sight"` left from before 0.177 and never saw the new sign-in).
