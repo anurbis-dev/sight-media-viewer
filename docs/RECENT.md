@@ -11,6 +11,7 @@ Entry format (heading must be exactly `## <version> — <YYYY-MM-DD> — <title>
 - **What:** user-visible change in one or two lines.
 - **Where:** files / functions touched.
 - **Notes:** invariants, gotchas, decisions, things deliberately NOT done — what the next agent must know.
+- **Checked:** only while uncommitted (CLAUDE.md "Checked stamp"); the committing session moves it to the commit.
 ```
 
 Add new entries directly below this line.
