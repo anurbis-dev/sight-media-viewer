@@ -1,7 +1,7 @@
 # Lessons (owner preferences, root causes, test environment)
 
 Things the diff does not show and the next agent must not relearn. Short, grep-able, one bullet per fact.
-Feature details belong in `ARCHITECTURE.md`; history in `RECENT.md` / `docs/archive/`. Add here only what is
+Feature details belong in `docs/arch/` (map: `ARCHITECTURE.md`); history in `RECENT.md` / `docs/archive/`. Add here only what is
 not obvious from either: an owner preference, a rejected approach, a root cause that looked like something else.
 (Moved from the MemPalace palace on 2026-12-10; the palace is no longer part of the workflow.)
 

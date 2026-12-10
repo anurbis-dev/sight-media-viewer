@@ -15,6 +15,13 @@ Entry format (heading must be exactly `## <version> — <YYYY-MM-DD> — <title>
 
 Add new entries directly below this line.
 
+## 0.184.1 — 2026-12-10 — ARCHITECTURE.md split into docs/arch/ parts (docs only)
+- **What:** the 217 KB `docs/ARCHITECTURE.md` is now a ~4 KB map; its text moved verbatim (no line lost) into 10
+  topic files in `docs/arch/` (layout-frontend, backend, canvas, annotator-host, annotations-notes, review-page-api,
+  library-trackers, sequence-compare, phone, phone-viewer).
+- **Notes:** code comments still say `ARCHITECTURE.md "Name"` on purpose — the map lists every bold block name per
+  part, so a grep of the map resolves them. Add a new block's name to the map. CLAUDE.md / LESSONS pointers updated.
+
 ## 0.184.1 — 2026-12-10 — Agent rules revised: cheaper reads, scaled review, MemPalace dropped (docs only)
 - **What:** CLAUDE.md rewritten for token economy: RECENT read top 3–5 / grep, ARCHITECTURE never whole (grep
   `^##`, read one section), review by a fresh agent skipped for docs / trivial edits and capped at one or two
@@ -232,19 +239,3 @@ Add new entries directly below this line.
   then: the shared undo stack would have run it against the new board). The reviewer confirmed all fixes. Not fixed (edge case):
   closing and reopening the same board while files are added can race its `open()` load (the server copy is right;
   a reload shows it). Not checked in a browser: a fresh asset without width / height yet lands as a square.
-
-## 0.179.5 — 2026-12-08 — A note's edit mode: just a cross on its pictures, no round badge under it
-- **What:** the × on a note card's pictures in edit mode (the pencil) sat on a dark round badge with a light rim; the
-  owner asked for the cross alone. Now it is a bare white cross with a dark drop shadow (readable on light pictures),
-  red on hover / focus.
-- **Where:** `app/static/annotate.js` CSS `.an-xpic` / `.an-xpic svg` / `.an-xpic:hover`.
-- **Notes:** the button box stays 22×22 px so it is still easy to tap on a phone; only its background and border went.
-  The composer's pending-shot `×` (`.an-pshot button`) is a different control and is unchanged. Not checked in a
-  browser here (no ffmpeg / Playwright on this machine): run `tests/note_edit_e2e.cjs` where they are.
-  Review (fresh agent): one bug — `.an-nprev svg { position: absolute; inset: 0 }` also caught the cross's svg, so on
-  frame / page / view previews it sat in the button's top-left, not centred (on attached shots it was centred); fixed
-  with `position: static` on `.an-xpic svg`; the same reviewer confirmed the fix.
-- **Also (test only):** `tests/r0_3d_e2e.cjs` checks a note on a splat — the screenshot button's shot and the card's
-  view picture show the splat (a report of "no picture on a splat" turned out to be old notes; both work). Gotcha:
-  Playwright `waitForFunction` with an `async` predicate is always truthy (a Promise) — keep pixel predicates sync.
-  Reviewed by a fresh agent: two nits (label, `#annoBtn` instead of Escape at the end) applied and confirmed.

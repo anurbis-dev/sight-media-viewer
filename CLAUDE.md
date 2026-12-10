@@ -10,8 +10,9 @@ Token budget matters: read the part you need, never a whole big doc "to be safe"
 - `docs/RECENT.md` — latest changes, newest first. Read the top 3–5 entries, or grep it for your topic.
 - `docs/LESSONS.md` — owner preferences, root causes, test environment. Short; read it for any UI or
   non-trivial task.
-- `docs/ARCHITECTURE.md` (~200 KB) — **never read it whole.** `grep -n '^##' docs/ARCHITECTURE.md` for the map,
-  then read only the section(s) you touch, or grep a function / file name.
+- `docs/ARCHITECTURE.md` (~4 KB) — the map of the architecture notes, which are split by topic into
+  `docs/arch/*.md` (11–31 KB each). Read the map, then only the part you touch; code comments cite blocks as
+  `ARCHITECTURE.md "Name"` — the map lists every block name, or `grep -rn 'Name' docs/arch/`.
 - `docs/FORMAT.md` — the review data contract (rows, `.srev`, merge rules) shared with the HTML page and the phone
   app. Read it before touching annotations / review code; merge changes go into both `Library.import_annotations`
   and `app/static/review-core.js` (`python -m unittest tests.test_merge_parity`).
@@ -31,7 +32,8 @@ Don't paste large tool output into the context (whole files, long listings) when
   append-only; supersede them with a new entry. Drop from RECENT what a later entry made obsolete.
 - **Version:** bump `APP_VERSION` in `app/version.py` (minor = feature, patch = fix) and use it in the entry.
   Docs- or tooling-only changes need no bump.
-- **Stable facts** → the right section of `ARCHITECTURE.md`; **user-facing behaviour** (features, shortcuts) →
+- **Stable facts** → the right part in `docs/arch/` (a new bold-headed block: add its name to the map in
+  `ARCHITECTURE.md`); **user-facing behaviour** (features, shortcuts) →
   `MANUAL.md`; **owner preference, rejected approach, misleading root cause** → one bullet in `docs/LESSONS.md`.
   Write each fact once, in one place.
 

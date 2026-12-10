@@ -2,6 +2,22 @@
 
 Older entries moved out of RECENT.md; newest first. Append-only history.
 
+## 0.179.5 — 2026-12-08 — A note's edit mode: just a cross on its pictures, no round badge under it
+- **What:** the × on a note card's pictures in edit mode (the pencil) sat on a dark round badge with a light rim; the
+  owner asked for the cross alone. Now it is a bare white cross with a dark drop shadow (readable on light pictures),
+  red on hover / focus.
+- **Where:** `app/static/annotate.js` CSS `.an-xpic` / `.an-xpic svg` / `.an-xpic:hover`.
+- **Notes:** the button box stays 22×22 px so it is still easy to tap on a phone; only its background and border went.
+  The composer's pending-shot `×` (`.an-pshot button`) is a different control and is unchanged. Not checked in a
+  browser here (no ffmpeg / Playwright on this machine): run `tests/note_edit_e2e.cjs` where they are.
+  Review (fresh agent): one bug — `.an-nprev svg { position: absolute; inset: 0 }` also caught the cross's svg, so on
+  frame / page / view previews it sat in the button's top-left, not centred (on attached shots it was centred); fixed
+  with `position: static` on `.an-xpic svg`; the same reviewer confirmed the fix.
+- **Also (test only):** `tests/r0_3d_e2e.cjs` checks a note on a splat — the screenshot button's shot and the card's
+  view picture show the splat (a report of "no picture on a splat" turned out to be old notes; both work). Gotcha:
+  Playwright `waitForFunction` with an `async` predicate is always truthy (a Promise) — keep pixel predicates sync.
+  Reviewed by a fresh agent: two nits (label, `#annoBtn` instead of Escape at the end) applied and confirmed.
+
 ## 0.179.4 — 2026-12-08 — 3D: drawing in a note's edit mode joins the note; a note's views listed in the order added
 - **What:** two 3D note card bugs. (1) With a note in edit mode (the pencil), a stroke stayed loose until the + block,
   so the card's picture showed the drawing as of the last + and did not follow further strokes. Now a drawing made in
