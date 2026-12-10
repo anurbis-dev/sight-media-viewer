@@ -16,6 +16,12 @@ Entry format (heading must be exactly `## <version> — <YYYY-MM-DD> — <title>
 
 Add new entries directly below this line.
 
+## 0.188.1 — 2026-12-10 — Canvas unsaved dot = the tracker rows' state dot
+- **What:** a board row's unsaved-changes dot is now the shared `.trk-dot` (class `unsaved`, accent colour), placed
+  after the icon like a tracker row's state dot, instead of its own absolutely-positioned `.board-dirty`.
+- **Where:** index.html `boardDirtyHtml()`, `renderCanvasBoards`, `paintBoardFile`; CSS `.trk-dot.unsaved`.
+- **Notes:** the name shifts right while the dot shows, as on tracker rows (owner: reuse that block).
+
 ## 0.188.0 — 2026-12-10 — Canvas file keys: Ctrl+S / Ctrl+Shift+S / Ctrl+Shift+L
 - **What:** over the open board, Ctrl+S = Canvas › Save ("Saved changes to …" / "No changes to save" when not dirty;
   unbound → Save as…), Ctrl+Shift+S = Save as…, Ctrl+Shift+L = Load…. Also in annotation mode; listed in the ? help.
@@ -124,14 +130,3 @@ Add new entries directly below this line.
   (and asked for `box-sizing`, added). The e2e cannot force the stuck-hover case: after a key close and reopen the
   new bar lies under the still mouse, so `:hover` is legitimately true there — the check records `hoverNow`.
   The Tool preview setting was reviewed by the same agent: no bugs (settings.json sync, re-render, an open card).
-
-## 0.183.1 — 2026-12-09 — 3D settings: a light's controls hide while it is off
-- **What:** in the lightbox 3D gear panel, Light 1–3 show only the name and the on box while off; ticking the box
-  brings back the colour and the Intensity / Azimuth / Elevation / Size sliders (unticking hides them again).
-- **Where:** `app/static/index.html` — `v3dLightRows` (colour input and a wrapper `<div>` around the sliders carry
-  `data-v3d-light-of="lNon"` and start `hidden` when off), `renderV3DPanel` (the `[data-v3d-check]` change handler
-  toggles `hidden` on its `data-v3d-light-of` elements); MANUAL.
-- **Notes:** the values stay in `state.v3d` while hidden; sliders are % based, so binding them while hidden is fine.
-  Ambient / Rotate all / Raise all and the Environment rows are unchanged (not per light). Review (fresh agent): no bugs; it noted, not new,
-  that `resetAllSettings()` does not re-render an open 3D panel (unreachable together in practice) — left as is.
-  Not driven in a browser: the panel's functions are module-private and need an open 3D model.

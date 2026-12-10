@@ -2,6 +2,17 @@
 
 Older entries moved out of RECENT.md; newest first. Append-only history.
 
+## 0.183.1 — 2026-12-09 — 3D settings: a light's controls hide while it is off
+- **What:** in the lightbox 3D gear panel, Light 1–3 show only the name and the on box while off; ticking the box
+  brings back the colour and the Intensity / Azimuth / Elevation / Size sliders (unticking hides them again).
+- **Where:** `app/static/index.html` — `v3dLightRows` (colour input and a wrapper `<div>` around the sliders carry
+  `data-v3d-light-of="lNon"` and start `hidden` when off), `renderV3DPanel` (the `[data-v3d-check]` change handler
+  toggles `hidden` on its `data-v3d-light-of` elements); MANUAL.
+- **Notes:** the values stay in `state.v3d` while hidden; sliders are % based, so binding them while hidden is fine.
+  Ambient / Rotate all / Raise all and the Environment rows are unchanged (not per light). Review (fresh agent): no bugs; it noted, not new,
+  that `resetAllSettings()` does not re-render an open 3D panel (unreachable together in practice) — left as is.
+  Not driven in a browser: the panel's functions are module-private and need an open 3D model.
+
 ## 0.183.0 — 2026-12-09 — Filter ▾ stays open while you pick; an on / off box on every condition and group
 - **What:** (1) the Filter menu closed after every field / operator / value picked. Now it stays open until a click /
   tap outside, Esc or the funnel. (2) Every condition row and every group (not the root) has a box at its start:
