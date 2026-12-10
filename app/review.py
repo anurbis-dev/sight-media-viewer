@@ -473,8 +473,8 @@ _ROW_KEYS = ("id", "kind", "shape_kind", "x", "y", "w", "h", "rotation", "z_inde
              "locked", "created_at", "updated_at")
 
 
-def build_package(asset: dict, rows: list[dict], root: Path, author: str, app_version: str,
-                  deleted: list[dict] | None = None) -> dict:
+def embed_shots(rows: list[dict], root: Path) -> dict[str, str]:
+    """{shot id: data URL} of every picture the rows use (a .srev package's / a .scnv board file's `shots`)."""
     shots: dict[str, str] = {}
     def row_shots(d: dict) -> list:
         out = list(d.get("shots") or [])
@@ -491,6 +491,22 @@ def build_package(asset: dict, rows: list[dict], root: Path, author: str, app_ve
             if p and sid not in shots:
                 mime = "image/jpeg" if p.suffix == ".jpg" else "image/png"
                 shots[sid] = f"data:{mime};base64," + base64.b64encode(p.read_bytes()).decode("ascii")
+    return shots
+
+
+def store_shots(root: Path, shots) -> dict[str, str]:
+    """Saves a file's embedded pictures ({id: data URL}) -> {id in the file: id stored here} (put_shot)."""
+    out: dict[str, str] = {}
+    for sid, url in (shots.items() if isinstance(shots, dict) else ()):
+        data = decode_data_url(url) if isinstance(url, str) else None
+        if data:
+            out[str(sid)] = put_shot(root, str(sid), data)
+    return out
+
+
+def build_package(asset: dict, rows: list[dict], root: Path, author: str, app_version: str,
+                  deleted: list[dict] | None = None) -> dict:
+    shots = embed_shots(rows, root)
     return {
         "format": PACKAGE_FORMAT,
         "version": PACKAGE_VERSION,
@@ -529,6 +545,32 @@ def _check_package(pkg) -> dict:
 
 def parse_package(raw: bytes) -> dict:
     return _check_package(_load_json(raw))
+
+
+# ---- .scnv board file: one canvas board, its items and notes (Library.board_file); ARCHITECTURE.md "Board file" --
+
+BOARD_EXT = ".scnv"
+
+
+def parse_board_file(raw: bytes, newest: int) -> dict:
+    try:
+        pkg = json.loads(raw.decode("utf-8-sig"))
+    except Exception as e:
+        raise ValueError("Not a Sight board file") from e
+    if not isinstance(pkg, dict) or pkg.get("format") != "sight-board":
+        raise ValueError("Not a Sight board file")
+    try:
+        version = int(pkg.get("version") or 0)
+    except (TypeError, ValueError):
+        raise ValueError("Board file is incomplete") from None
+    if version > newest:
+        raise ValueError("This board file was made by a newer Sight")
+    if not isinstance(pkg.get("board"), dict) or not isinstance(pkg.get("items"), list):
+        raise ValueError("Board file is incomplete")
+    for k in ("groups", "annotations"):
+        if not isinstance(pkg.get(k), (list, type(None))):
+            raise ValueError("Board file is incomplete")
+    return pkg
 
 
 # ---- .srev bundle: several packages (one per clip) in one file; docs/FORMAT.md "Bundle" ---------
@@ -607,12 +649,7 @@ def import_package(lib, pkg: dict, asset: dict | None = None, restore: bool = Fa
     if not a:
         return {"ok": False, "missing": meta.get("name") or "", "asset": meta}
     rows = [r for r in pkg["annotations"] if isinstance(r, dict)]
-    shot_map: dict[str, str] = {}
-    shots = pkg.get("shots") if isinstance(pkg.get("shots"), dict) else {}
-    for sid, url in shots.items():
-        data = decode_data_url(url) if isinstance(url, str) else None
-        if data:
-            shot_map[str(sid)] = put_shot(lib.root, str(sid), data)
+    shot_map = store_shots(lib.root, pkg.get("shots"))
     deleted = pkg.get("deleted") if isinstance(pkg.get("deleted"), list) else []
     kept: list[str] = []
     try:

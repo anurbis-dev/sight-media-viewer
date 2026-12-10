@@ -27,7 +27,7 @@ Boards: items, viewport, board annotations.
 
 Sections: "Canvas (boards)".
 
-Blocks: Data; API; View (canvas.js); Board annotations (0.63.0).
+Blocks: Data; API; View (canvas.js); Board annotations (0.63.0); Board file.
 
 ## [annotator-host.md](arch/annotator-host.md) (~22 KB)
 

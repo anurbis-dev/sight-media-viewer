@@ -9,6 +9,7 @@ import math
 import os
 import queue
 import re
+import sqlite3
 import subprocess
 import sys
 import time
@@ -1616,6 +1617,52 @@ def build_app(lib: Library, settings: SettingsStore | None = None, dev: bool = F
             raise HTTPException(400, str(e))
         if not res.get("ok"):
             return JSONResponse(res, status_code=404)
+        return res
+
+    # A board to / from a .scnv file (ARCHITECTURE.md "Board file"): saved to Downloads like a .srev; a file
+    # dropped on the window (or picked) becomes a new board.
+    @app.post("/api/boards/{bid}/export")
+    async def export_board_file(bid: str, request: Request) -> dict:
+        body = await json_body(request)
+
+        def build():
+            pkg = lib.board_file(bid)
+            if not pkg:
+                return None
+            pkg["app"] = f"Sight {APP_VERSION}"
+            pkg["exported_at"] = int(time.time() * 1000)
+            pkg["shots"] = review.embed_shots(pkg["annotations"], lib.root)
+            out = review.unique_path(review.export_dir(lib.root), review.safe_name(pkg["board"]["name"] or "Board"),
+                                     review.BOARD_EXT)
+            out.write_text(json.dumps(pkg, ensure_ascii=False), encoding="utf-8")
+            return out
+
+        out = await asyncio.to_thread(build)
+        if not out:
+            raise HTTPException(404)
+        return await asyncio.to_thread(_review_out, out, bool(body.get("reveal", True)))
+
+    @app.post("/api/boards/import")
+    async def import_board_file(request: Request) -> dict:
+        raw = await request.body()
+
+        def run():
+            try:
+                pkg = review.parse_board_file(raw, lib.BOARD_FILE_VERSION)
+            except OverflowError as e:  # e.g. "version": 1e400
+                raise ValueError("Board file is incomplete") from e
+            try:
+                shot_map = review.store_shots(lib.root, pkg.get("shots"))
+                return lib.import_board_file(pkg, shot_map)
+            except (TypeError, ValueError, AttributeError, KeyError, OSError, OverflowError, RecursionError,
+                    sqlite3.Error) as e:  # OverflowError: a huge number (float(), sqlite binding)
+                raise ValueError(f"Board file is damaged ({e})") from e
+
+        try:
+            res = await asyncio.to_thread(run)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        lib.bus.publish({"type": "batch", "n": 0})
         return res
 
     @app.get("/api/events")

@@ -25,7 +25,8 @@ re-adding a folder (same path = same asset ids) or a late thumbnail fixes the ca
 `PATCH …/items/{item}`, `POST …/items/batch`, `DELETE …/items/{item}`, `POST …/items/batch-delete`,
 groups (`POST/PATCH/DELETE …/groups[/{gid}]`, `…/ungroup`), annotations (`GET/POST /api/annotations`,
 `PATCH/DELETE /api/annotations/{id}`, `POST /api/annotations/batch`; `GET /api/annotations` takes
-`asset_id` or `board_id` → `Library.annotations_for_board`). Field whitelist:
+`asset_id` or `board_id` → `Library.annotations_for_board`). Board file: `POST /api/boards/{id}/export`, `POST /api/boards/import`
+(see "Board file"). Field whitelist:
 `Library._BOARD_ITEM_FIELDS`.
 
 **View (canvas.js)** — DOM + CSS-transform "world" (`translate(vx,vy) scale(zoom)`), items are absolutely
@@ -114,6 +115,20 @@ side-by-side/stacked); header button `#splitBtn` toggles the grid pane.
   - *Gotchas:* a loose drawing (no note) joins the NEXT note whatever its place on the board (lightbox rule:
     `pendingDrawings`); a board's notes panel is hidden-and-stale until shown (renderPanel skips a hidden panel,
     as in the lightbox).
+- **Board file** (0.185, `.scnv`) — one board as JSON: `{format: "sight-board", version: 1, app, exported_at,
+  board: {id, name, color, icon, bg_color, viewport_*}, items: [board_items row less board_id / revision / deleted_at,
+  + asset {id, name, path, size, kind}], groups: [...], annotations: [board rows less scope / board_id], shots: {id:
+  data URL}}`. Written by `Library.board_file` + `POST /api/boards/{id}/export` (Downloads, `review.embed_shots` — the
+  same picture embedding as a .srev), read by `review.parse_board_file` + `POST /api/boards/import` →
+  `Library.import_board_file`: always a NEW board, fresh ids for board / items / groups / rows, and every string in a
+  row's `data` equal to an old id (or a renamed shot id) is rewritten, so `data.note` links survive; group / item links
+  are remapped by column. Inserts are generic (the row's keys ∩ the table's columns), one transaction. An item's asset:
+  same id if ready → the saved path if on a local disk (`add_dropped_file`, outside the lock; `_local_abs_path`: only a
+  drive-letter path on Windows, `/…` elsewhere — UNC and NT forms like `\??\UNC\…` are never probed: SMB timeouts,
+  NTLM to a crafted host) → a ready asset of the same name + size → the saved id (a *Missing* card
+  from the snapshot). Items with no asset id are dropped. index.html: `saveBoardFile` (flushes `canvasCtl.flush()`
+  first), `loadBoardFile` (a drop of a `.scnv` anywhere on the window, or `pickBoardFile` from `showBoardCtx`; the
+  Canvas header's menu passes `bid = null` → only *Load*). `.scnv` names are kept out of `/api/files/drop`.
 - Not built yet (planned): groups UI,
-  frames/connectors, opacity/desaturate UI, export, real multi-user/sync (groundwork only:
+  frames/connectors, opacity/desaturate UI, real multi-user/sync (groundwork only:
   revision/updated_at/deleted_at columns, single mutation path).

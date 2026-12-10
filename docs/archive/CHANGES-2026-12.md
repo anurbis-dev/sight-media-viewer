@@ -2,6 +2,59 @@
 
 Older entries moved out of RECENT.md; newest first. Append-only history.
 
+## 0.181.0 — 2026-12-08 — Files from outside dropped on the open viewer join it, as a library drag does
+- **What:** files dragged from Explorer / Finder onto an open lightbox or comparison no longer show the *Library /
+  View* zones or replace the file on screen. They join the viewer exactly as files dragged from the library beside
+  it: on a picture in Single → Compare; videos on a video → a Sequence; an open Sequence gets the clips at the end;
+  an open comparison gets new layers. While annotating, pictures dropped on the frame stay reference images and the
+  other files (videos …) join the viewer the same way (0.180.0 refused them with a toast — superseded).
+- **Where:** `app/static/index.html` new `dropOnViewer` (elements wired by `bindViewerDrop` now carry
+  `data-viewer-drop`), `onOsFileDrag` (no zones over it), the capture `drop` handler (annotator surface → the
+  non-picture rest; then board; then viewer), `addDroppedFiles` mode `"viewer"` (server mode `view`, then the shared
+  `viewerDropIds`), new `droppedAssets` map consulted by `assetById` (a library file outside the grid's current list
+  must still resolve in `addToCompareStack`); `app/static/annotate.js` `onRefDrop` no longer toasts "turn annotating
+  on" for OS files when the host has `dropForCompare` (the window handler already routed them); MANUAL.
+- **Notes:** the code path is the library drag's own (`viewerDropIds`); do not add a second one. Files not yet in
+  the library are opened ephemeral (not added), as a "View" drop. If the viewer closed while the server answered,
+  the old "view" behaviour opens them. Hosts without `dropForCompare` (review page) keep the annotator's hint.
+  Review (fresh agent, the same one as 0.180.0): (1) files the viewer cannot compare (a model / PDF, or anything
+  dropped onto an open 3D model) were swallowed with a toast and no way to open them — now only comparable files go
+  to `viewerDropIds` (onto a comparable file or an open comparison); a drop with none of them opens as "view" does,
+  a mixed one toasts that the rest was not opened; (2) WebView2 with `getAsFile()` null: a picture on the annotator
+  surface went both to the references and to the viewer — the rest filter now tests the entry name too; (3)
+  `droppedAssets` is consulted after the open file, not before (its copy may be older). Dropping the file that is
+  already open in Single still says "Only images and videos can be compared" (same as a library drag; left).
+  The same reviewer confirmed all three fixes (cosmetic: in a mixed drop the "other files were not opened" toast
+  replaces the viewer's own toast).
+
+## 0.180.0 — 2026-12-08 — OS file drops: references while annotating, onto the board when a board is open
+- **What:** (1) With annotating on, dragging files from outside over the lightbox / compare frame lit the two drop
+  zones (*Library* / *View*), as if the drop would open the file. Now no zones show over that frame and the drop is a
+  reference only: pictures become reference images (as before); other files open nothing and get a hint toast (also
+  when mixed with pictures). (2) Files dropped from outside on an open board (canvas) are added to the library and
+  placed on the board at the drop point (several fan out by 24 px), with no zones and nothing opening in the viewer.
+  Elsewhere (sidebar, the library beside a board, annotating off) the zones are unchanged.
+- **Where:** `app/static/index.html` `dropOnAnnotatorSurface` (now pairs `annot`↔`.light-frame`,
+  `cmpAnnot`↔`.cmp-stage`; the board annotator is out: boards take no references), new `dropOnBoard`,
+  `onOsFileDrag` (hides the overlay for both), the capture `drop` handler, `takeDroppedFiles` / `addDroppedFiles`
+  (mode `"board"` + `at {boardId, x, y}`; the server is called with mode `library`); `app/static/canvas.js` new
+  `dropAssets(ids, clientX, clientY)` (→ `placeAssetsAt`); MANUAL.
+- **Notes:** a board item needs a library asset, hence library mode; ephemeral results are not placed (toast). If the
+  board is closed / switched while the files are added, they stay in the library and are not placed. Board annotating
+  on: files still go onto the board (the board annotator never took references). Folder drags are unchanged (folder
+  overlay, sources). A `.srev` dropped anywhere is still imported first. Touch: there is no OS file drag on a phone;
+  the existing ways (library drag / *Add selected*) stay the touch path.
+  Review (fresh agent) of the annotating half: board annotating made every non-picture drop on a board vanish with a
+  wrong toast (boards take no references) — fixed by the per-annotator surface pairing above; also the annotator was
+  not matched to its own surface (fixed the same way); mixed picture + video drop now toasts. The same reviewer
+  confirmed those fixes and, on the board path, found: the drop point was converted to board coordinates only after
+  the server call (a pan / zoom / Tab meanwhile moved it) — now `canvasCtl.toWorld` at drop time, `at.world`; and
+  `placeAssetsAt` read the live `boardId` across its awaits, so switching boards mid-placement put the rest on the
+  new board (library drags too) — now it captures the board id and stops when it changes (and pushes no undo step
+  then: the shared undo stack would have run it against the new board). The reviewer confirmed all fixes. Not fixed (edge case):
+  closing and reopening the same board while files are added can race its `open()` load (the server copy is right;
+  a reload shows it). Not checked in a browser: a fresh asset without width / height yet lands as a square.
+
 ## 0.179.5 — 2026-12-08 — A note's edit mode: just a cross on its pictures, no round badge under it
 - **What:** the × on a note card's pictures in edit mode (the pencil) sat on a dark round badge with a light rim; the
   owner asked for the cross alone. Now it is a bare white cross with a dark drop shadow (readable on light pictures),

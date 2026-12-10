@@ -5382,6 +5382,7 @@ function renderCanvasBoards(){
         await refreshMeta();
         openBoard(b.id);
       };
+      bindRowLongPress(head, (x, y) => showBoardCtx(x, y, null));
     },
     fill(wrap){
   if (!boards.length){
@@ -5432,10 +5433,7 @@ function renderCanvasBoards(){
       }
       await refreshMeta();
     };
-    b.addEventListener("contextmenu", (e) => {
-      e.preventDefault();
-      showBoardCtx(e.clientX, e.clientY, bd.id);
-    });
+    bindRowLongPress(b, (x, y) => showBoardCtx(x, y, bd.id));
     bindRowDrag(b, { mime: "application/x-sight-board", rowSelector: ".board-row", idKey: "bid", reorderUrl: "/api/boards/reorder" });
     wrap.append(b);
   });
@@ -9099,16 +9097,22 @@ function showCollectionCtx(x, y, cid){
   };
 }
 
+// bid null: the Canvas section's header (only loading a board file).
 function showBoardCtx(x, y, bid){
   const menu = $("ctx");
   menu.className = "ctx";
-  menu.innerHTML = `<button type="button" data-act="icon">Change icon…</button>`;
+  menu.innerHTML = (bid ? `<button type="button" data-act="icon">Change icon…</button><button type="button" data-act="save">Save board to file…</button>` : "")
+    + `<button type="button" data-act="load">Load board from file…</button>`;
   menu.hidden = false;
   menu.style.left = "0px";
   menu.style.top = "0px";
   placeMenu(menu, x, y);
   menu.onclick = (e) => {
-    if (!e.target.closest('[data-act="icon"]')) return;
+    const act = e.target.closest("[data-act]")?.dataset.act;
+    if (act === "save" || act === "load") menu.hidden = true;
+    if (act === "save"){ saveBoardFile(bid); return; }
+    if (act === "load"){ pickBoardFile(); return; }
+    if (act !== "icon") return;
     const bd = (state.meta.boards || []).find((b) => b.id === bid);
     if (!bd) return;
     showIconPicker(x, y, {
@@ -9677,6 +9681,40 @@ async function saveAppDefaults(){
   renderOptions(); // the sliders' per-slider "reset" targets were bound to the old defaults
   return true;
 }
+// A board to / from a .scnv file (ARCHITECTURE.md "Board file"): saved to Downloads with its items, groups and
+// notes / drawings; loading one (a drop on the window, or the board menu's picker) makes a new board and opens it.
+const BOARD_FILE_RE = /\.scnv$/i;
+async function saveBoardFile(bid){
+  try {
+    if (state.canvasBoardId === bid) await canvasCtl?.flush();
+    const r = await api(`/api/boards/${encodeURIComponent(bid)}/export`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+    flash(`Saved ${r.name} in Downloads`, 4000);
+  } catch (err) {
+    let why = err.message;
+    try { why = JSON.parse(why).detail || why; } catch {}
+    flash("Could not save the board: " + why, 4000);
+  }
+}
+function pickBoardFile(){
+  const inp = document.createElement("input");
+  inp.type = "file";
+  inp.accept = ".scnv,application/json";
+  inp.onchange = () => { if (inp.files?.[0]) loadBoardFile(inp.files[0]); };
+  inp.click();
+}
+async function loadBoardFile(file){
+  try {
+    const r = await api("/api/boards/import", { method: "POST", headers: { "content-type": "application/json" }, body: await file.text() });
+    await refreshMeta();
+    if (!(state.view === "canvas" && state.canvasBoardId === r.board)) await openBoard(r.board);
+    const lost = r.items - r.found;
+    flash(`Loaded board ${r.name}` + (lost ? ` · ${lost} file${lost === 1 ? "" : "s"} not found` : ""), 4000);
+  } catch (err) {
+    let why = err.message;
+    try { why = JSON.parse(why).detail || why; } catch {}
+    flash("Could not load the board: " + why, 4000);
+  }
+}
 // A .srev review package (annotate.js / app/review.py; legacy .sightreview too) opens on the same media in this library.
 function pickReviewFile(){
   const inp = document.createElement("input");
@@ -9817,6 +9855,11 @@ window.addEventListener("drop", (e) => {
   hideSrcDrop();
   const review = files.find((x) => /\.(srev|sightreview)$/i.test(x.name));
   if (review) annot.importFile(review);
+  const boardFiles = files.filter((x) => BOARD_FILE_RE.test(x.name));
+  if (boardFiles.length){
+    (async () => { for (const f of boardFiles) await loadBoardFile(f); })();
+    if (files.every((x) => BOARD_FILE_RE.test(x.name) || /\.(srev|sightreview)$/i.test(x.name))) return;
+  }
   if (!kind) return;
   if (kind === "folder") takeDroppedFolders(read.pending, uris, mode);
   else {
@@ -9832,7 +9875,7 @@ window.addEventListener("drop", (e) => {
       // By name: WebView2 may give no File (getAsFile null) but an entry name; onRefDrop still takes that picture.
       const rest = read.pending.filter((p) => {
         const nm = p.file?.name || p.entry?.name || "";
-        return !((p.file && refImage(p.file)) || refImage({ name: nm }) || /\.(srev|sightreview)$/i.test(nm));
+        return !((p.file && refImage(p.file)) || refImage({ name: nm }) || /\.(srev|sightreview|scnv)$/i.test(nm));
       });
       if (rest.length) takeDroppedFiles(rest, [], "viewer");
       return;
@@ -9926,12 +9969,12 @@ async function takeDroppedFiles(pending, uris, mode, at = null){
     if (!isFile && sawEntry) continue;
     anyFile = true;
     const name = (handle && handle.name) || p.entry?.name || p.file?.name || "";
-    if (/\.(srev|sightreview)$/i.test(name)) continue;
+    if (/\.(srev|sightreview|scnv)$/i.test(name)) continue;
     if (name) names.push(name);
     const path = typeof p.file?.path === "string" ? p.file.path : "";
-    if (path && !/\.(srev|sightreview)$/i.test(path)) paths.push(path);
+    if (path && !/\.(srev|sightreview|scnv)$/i.test(path)) paths.push(path);
   }
-  const mediaUris = paths.filter((u) => !/\.(srev|sightreview)$/i.test(u));
+  const mediaUris = paths.filter((u) => !/\.(srev|sightreview|scnv)$/i.test(u));
   if (!anyFile && sawEntry) return;
   if (!names.length && !mediaUris.length){
     if (!paths.length) flash("Could not open the file — add its folder with the + of Sources, or copy its path", 4000);

@@ -4762,6 +4762,188 @@ class Library:
         annotations = self.annotations_for_board(bid)
         return {"board": board, "items": items, "groups": groups, "annotations": annotations}
 
+    # ---- Board file (.scnv): one board with its items, groups and notes / drawings -------
+    # ARCHITECTURE.md "Board file". The server adds the pictures (review.embed_shots) and writes the file.
+
+    BOARD_FILE_FORMAT = "sight-board"
+    BOARD_FILE_VERSION = 1
+    _BOARD_FILE_SKIP = ("board_id", "revision", "deleted_at")
+
+    def board_file(self, bid: str) -> dict | None:
+        """The board `bid` as a .scnv body (without `shots`, `app`, `exported_at`), or None. Each item carries
+        `asset` {id, name, path, size, kind}: the library row's, else the item's own snapshot."""
+        full = self.board_full(bid)
+        if not full:
+            return None
+        b = full["board"]
+        aids = list({str(i["asset_id"]) for i in full["items"]})
+        arows: dict[str, dict] = {}
+        for k in range(0, len(aids), 500):
+            chunk = aids[k:k + 500]
+            for r in self.query(f"SELECT id, name, path, size, kind FROM assets WHERE id IN ({','.join('?' * len(chunk))})", tuple(chunk)):
+                arows[r["id"]] = dict(r)
+        items = []
+        for it in full["items"]:
+            a = arows.get(str(it["asset_id"])) or {"id": it["asset_id"], "name": it.get("asset_name"),
+                                                  "path": it.get("asset_path"), "size": None, "kind": None}
+            row = {k: v for k, v in it.items() if k not in self._BOARD_FILE_SKIP}
+            row["asset"] = a
+            items.append(row)
+        strip = lambda r: {k: v for k, v in r.items() if k not in self._BOARD_FILE_SKIP and k != "scope"}
+        return {
+            "format": self.BOARD_FILE_FORMAT,
+            "version": self.BOARD_FILE_VERSION,
+            "board": {k: b.get(k) for k in ("id", "name", "color", "icon", "bg_color", "viewport_x", "viewport_y", "viewport_zoom")},
+            "items": items,
+            "groups": [strip(g) for g in full["groups"]],
+            "annotations": [strip(a) for a in full["annotations"]],
+        }
+
+    def _board_file_asset(self, meta: dict) -> tuple[str, bool]:
+        """The library asset id a saved board item belongs to here -> (id, found): the same id when that file is
+        ready here (same path), else the saved path when the file is on a LOCAL disk (indexed like a file dropped on a
+        board), else a ready file of the same name and size; not found: the saved id (a 'missing' card).
+        Only a plain local absolute path is probed (Windows: a drive letter; elsewhere: one leading slash): a UNC path,
+        and NT forms that reach SMB too (`\\??\\UNC\\...`, `/??/UNC/...`), would stall for the SMB timeout per item, and
+        a crafted file must not make Sight connect out (NTLM)."""
+        aid = str(meta.get("id") or "")
+        a = self.get_asset(aid) if aid else None
+        if a and a.get("status") == "ready":
+            return aid, True
+        path = meta.get("path")
+        if isinstance(path, str) and self._local_abs_path(path):
+            try:
+                on_disk = Path(path).is_file()
+            except (OSError, ValueError):
+                on_disk = False
+            if on_disk:
+                got, _err, _new = self.add_dropped_file(path)
+                if got:
+                    return got["id"], True
+        name = str(meta.get("name") or "").lower()
+        try:
+            size = int(meta.get("size"))
+        except (TypeError, ValueError):
+            size = None
+        if name and size is not None:
+            r = self.query("SELECT id FROM assets WHERE lower(name)=? AND size=? AND status='ready' "
+                           "ORDER BY added_at DESC LIMIT 1", (name, size))
+            if r:
+                return r[0]["id"], True
+        return aid, False
+
+    @staticmethod
+    def _local_abs_path(path: str) -> bool:
+        """A path that names a local disk and nothing else (see _board_file_asset): no share, device or NT prefix."""
+        if not path or "\x00" in path:
+            return False
+        if os.name == "nt":
+            return bool(re.match(r"[A-Za-z]:[\\/]", path)) and "\\??\\" not in path and "/??/" not in path
+        return path.startswith("/") and not path.startswith("//")
+
+    def _table_cols(self, table: str) -> set[str]:
+        return {r["name"] for r in self.query(f"PRAGMA table_info({table})")}
+
+    def import_board_file(self, pkg: dict, shot_map: dict[str, str] | None = None) -> dict:
+        """Creates a NEW board from a checked .scnv body (fresh ids for the board, items, groups and rows; links
+        between them — note <-> drawing, group, item — follow the new ids). -> {board, items, found}.
+        Raises ValueError for a damaged file; the inserts are one transaction."""
+        b = pkg.get("board") if isinstance(pkg.get("board"), dict) else {}
+        # (an item that names no file at all is dropped: board_items.asset_id must name one)
+        items = [x for x in pkg.get("items") or [] if isinstance(x, dict)
+                 and ((isinstance(x.get("asset"), dict) and x["asset"].get("id")) or x.get("asset_id"))]
+        groups = [x for x in pkg.get("groups") or [] if isinstance(x, dict)]
+        rows = [x for x in pkg.get("annotations") or [] if isinstance(x, dict)]
+        now = int(time.time() * 1000)
+        name = str(b.get("name") or "").strip()[:500] or "Untitled board"
+        bid = asset_id(f"board:{time.time_ns()}:{secrets.token_hex(8)}:{name}")
+        ids: dict[str, str] = {}
+        for pre, lst in (("bitem", items), ("bgroup", groups), ("anno", rows)):
+            for x in lst:
+                old = str(x.get("id") or "")
+                new = asset_id(f"{pre}:{time.time_ns()}:{secrets.token_hex(8)}")
+                if old:
+                    ids[old] = new
+                x["_new"] = new
+        remap = {**(shot_map or {}), **ids}
+
+        def deep(v):
+            if isinstance(v, str):
+                return remap.get(v, v)
+            if isinstance(v, list):
+                return [deep(x) for x in v]
+            if isinstance(v, dict):
+                return {k: deep(x) for k, x in v.items()}
+            return v
+
+        def cell(v):  # a value sqlite can bind; objects are stored as JSON text (data, playback_state)
+            if isinstance(v, bool):
+                return int(v)
+            if v is None or isinstance(v, (str, int, float)):
+                return v
+            return json.dumps(v)
+
+        found = 0
+        resolved: list[str] = []
+        for it in items:
+            a0 = it["asset"] if isinstance(it.get("asset"), dict) else {}
+            meta = {**a0, "id": a0.get("id") or it.get("asset_id")}
+            aid, ok = self._board_file_asset(meta)
+            found += ok
+            resolved.append(aid)
+        try:
+            vx, vy, vz = float(b.get("viewport_x") or 0), float(b.get("viewport_y") or 0), float(b.get("viewport_zoom") or 1)
+        except (TypeError, ValueError):
+            vx, vy, vz = 0.0, 0.0, 1.0
+        cols = {t: self._table_cols(t) for t in ("board_items", "board_groups", "annotations")}
+        fixed = {"id", "board_id", "created_at", "updated_at", "revision", "deleted_at"}
+
+        def insert(table: str, src: dict, extra: dict) -> None:
+            vals = {k: cell(v) for k, v in src.items() if k in cols[table] and k not in fixed and k not in extra}
+            vals.update(extra)
+            vals.setdefault("created_at", now)
+            vals["updated_at"] = now
+            vals["revision"] = 1
+            keys = list(vals)
+            self.conn.execute(f"INSERT INTO {table}({','.join(keys)}) VALUES ({','.join('?' * len(keys))})",
+                              tuple(vals[k] for k in keys))
+
+        with self.lock:
+            try:
+                nxt = self.conn.execute("SELECT COALESCE(MAX(sort_order), -1) + 1 FROM boards").fetchone()[0]
+                self.conn.execute(
+                    "INSERT INTO boards(id, name, sort_order, color, icon, bg_color, viewport_x, viewport_y, "
+                    "viewport_zoom, created_at, updated_at, revision) VALUES (?,?,?,?,?,?,?,?,?,?,?,1)",
+                    (bid, name, nxt, cell(b.get("color")), cell(b.get("icon")), cell(b.get("bg_color")), vx, vy, vz, now, now),
+                )
+                for g in groups:
+                    src = {**g, "parent_group_id": remap.get(str(g.get("parent_group_id") or ""))}
+                    insert("board_groups", src, {"id": g["_new"], "board_id": bid,
+                                                 "created_at": cell(g.get("created_at")) or now})
+                for it, aid in zip(items, resolved):
+                    a = it.get("asset") if isinstance(it.get("asset"), dict) else {}
+                    arow = self.conn.execute("SELECT name, path FROM assets WHERE id=?", (aid,)).fetchone()
+                    src = {**it, "group_id": remap.get(str(it.get("group_id") or ""))}
+                    insert("board_items", src, {
+                        "id": it["_new"], "board_id": bid, "asset_id": aid,
+                        "asset_name": arow["name"] if arow else cell(a.get("name") or it.get("asset_name")),
+                        "asset_path": arow["path"] if arow else cell(a.get("path") or it.get("asset_path")),
+                        "created_at": cell(it.get("created_at")) or now,
+                    })
+                for r in rows:
+                    data = deep(r.get("data")) if isinstance(r.get("data"), dict) else {}
+                    src = {**r, "data": data, "kind": str(r.get("kind") or "shape"),
+                           "group_id": remap.get(str(r.get("group_id") or "")),
+                           "target_board_item_id": remap.get(str(r.get("target_board_item_id") or ""))}
+                    insert("annotations", src, {"id": r["_new"], "board_id": bid, "scope": "board",
+                                                "target_asset_id": None, "created_at": cell(r.get("created_at")) or now})
+                self.conn.commit()
+            except Exception:
+                self.conn.rollback()
+                raise
+        return {"board": bid, "name": name, "items": len(items), "found": found,
+                "notes": sum(1 for r in rows if r.get("kind") == "note")}
+
     def add_board_item(self, bid: str, body: dict) -> dict:
         iid = asset_id(f"bitem:{time.time_ns()}:{secrets.token_hex(8)}:{body.get('asset_id', '')}")
         now = int(time.time() * 1000)

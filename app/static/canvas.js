@@ -1598,6 +1598,7 @@ export function createCanvasView({ mount, getZoomSettings, combineSelection, mar
 
   return {
     open, close, selectAll, assetOf, selectedAssetIds, refreshMissing,
+    flush: persistCurrent,  // pending item edits, drawings and the camera — before the board is saved to a file
     // For index.html and the annotator's host (see createAnnotator's `board` host): camera hook, mode state.
     // Files dropped from outside (index.html adds them to the library first). The drop point is taken in board
     // coordinates at drop time (toWorld), so a pan / zoom while the files are added does not move it.

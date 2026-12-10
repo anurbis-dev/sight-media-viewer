@@ -1089,6 +1089,15 @@
     picture, so there are no screenshots, review state, versions or export formats here — only
     *Copy notes as text*. Deleting a board deletes its drawings and notes.
   - Boards, their items, crops and the camera position are saved automatically.
+  - **Save a board to a file:** right-click a board (long press on touch) → *Save board to file…* writes
+    `<board name>.scnv` to Downloads and shows it in Explorer / Finder: the items (place, size, crop, mirror,
+    layer, groups), the camera, and every note and drawing with their pictures. **Drop a `.scnv` file on the
+    window** (anywhere) to load it as a **new board** — it opens at once; loading the same file twice gives two
+    boards. Without a drag (a phone, a tablet): *Load board from file…* in the same menu, or right-click / long
+    press the **Canvas** header. The board refers to the files, it does not carry them: each card finds its
+    file by the same path (a local file that is not in the library yet is added, as a drop on a board does;
+    network paths are not looked up), else by the same name and size in the library; the rest show as *Missing* cards and the message
+    says how many were not found.
 - **Excluding folders** — the × next to a subfolder removes it from the library; everything
   under it goes with it, so its subfolders aren't listed while it's excluded.
 - **Ignore list** — Settings → Scan Filtering → Ignore skips files and folders by name in every source,
