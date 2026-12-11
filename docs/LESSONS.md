@@ -59,6 +59,9 @@ not obvious from either: an owner preference, a rejected approach, a root cause 
 
 ## Root causes that looked like something else
 
+- **Compare stuck on "loading" with every RAM bar green** (0.189.2): not decoding — the media requests sat in
+  Chromium's queue for a socket (6 per host, paused players held theirs). Fixed by capping range responses
+  (backend.md "Video range cap"). Repro needs large files the browser cannot buffer whole.
 - **ShotGrid Filter ▾ "broken for dates"** (0.189.1): every condition failed, not just dates — leaves were sent as
   `{path, relation, values}` (RPC API) instead of REST's `[path, relation, value]`, and the test fake accepted that
   shape. Check fake-server formats against the live site.

@@ -631,14 +631,27 @@ def parse_byte_range(header: str | None, size: int) -> tuple[int, int] | None:
     return a, end
 
 
+# The most one range response of a video carries (see serve_video).
+VIDEO_RANGE_CAP = 2 * 1024 * 1024
+
+
 def serve_video(request: Request, path: str, cache) -> StreamingResponse | Response:
-    """Range-aware video response fed through the sliding RAM window (see SlidingVideoCache)."""
+    """Range-aware video response fed through the sliding RAM window (see SlidingVideoCache).
+
+    A range response carries at most VIDEO_RANGE_CAP bytes (a legal short 206; the player asks for the next part).
+    A media element asks for ``bytes=N-`` (the rest of the file) and, once paused with enough buffered, stops
+    reading that response without closing it: the socket stays taken. The browser has 6 sockets for this server
+    (the event stream holds one), so a compare of 8 clips + their scrub copies left the elements that had to seek
+    queued behind paused ones for 10 s and more ("loading" with every RAM bar green). A short response is read to
+    its end at once and its socket goes back to the pool."""
     size = os.path.getsize(path)
     headers = {"Accept-Ranges": "bytes", "Cache-Control": "no-store"}
     try:
         rng = parse_byte_range(request.headers.get("range"), size)
     except RangeNotSatisfiable:
         return Response(status_code=416, headers={**headers, "Content-Range": f"bytes */{size}"})
+    if rng:
+        rng = (rng[0], min(rng[1], rng[0] + VIDEO_RANGE_CAP))
     start, end = rng or (0, size)
     headers["Content-Length"] = str(end - start)
     if rng:

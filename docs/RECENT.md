@@ -16,6 +16,13 @@ Entry format (heading must be exactly `## <version> — <YYYY-MM-DD> — <title>
 
 Add new entries directly below this line.
 
+## 0.189.2 — 2026-12-11 — Compare no longer sticks on "loading" after a jump (range responses capped)
+- **What:** with 8–9 large clips a jump (playhead to the start, loop wrap) held the clock on "loading" for 10 s+
+  although every RAM bar was green; playback also stalled every few seconds. Now it resumes at once.
+- **Where:** `server.py serve_video` (`VIDEO_RANGE_CAP` = 2 MiB per range response); `tests/test_video_range.py`.
+- **Notes:** cause = Chromium's 6 sockets per host held by paused players' open `bytes=N-` responses (backend.md
+  "Video range cap"). compare.js untouched. Repro: 1080p 30 Mbit/s 40 s clips; small clips buffer whole and pass.
+
 ## 0.189.1 — 2026-12-11 — ShotGrid Filter ▾ conditions refused (400)
 - **What:** every Filter ▾ condition on a ShotGrid view (seen on Created date) failed: "Missing logical operator".
 - **Where:** shotgrid-core.js `toConditions` (leaves now `[path, relation, value]`, two values as a list),

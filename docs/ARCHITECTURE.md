@@ -15,7 +15,7 @@ Blocks: Shortcuts; Loading mark `.ld`; Cursors.
 
 ## [backend.md](arch/backend.md) (~26 KB)
 
-IDs, JSON bodies, table columns, /api/state, manual collection order, folder / file drops, app-info, asset status, meta table, 3D loading (animation, USD, fly, guides, explode, multi-material), ffmpeg and console children, video RAM window / playback / filmstrips / scrub copy / scrub audio, thumbnails and heavy workers, no FastAPI (app/web.py), startup scan, grid refresh, launch order, Windows splash.
+IDs, JSON bodies, table columns, /api/state, manual collection order, folder / file drops, app-info, asset status, meta table, 3D loading (animation, USD, fly, guides, explode, multi-material), ffmpeg and console children, video RAM window / range cap / playback / filmstrips / scrub copy / scrub audio, thumbnails and heavy workers, no FastAPI (app/web.py), startup scan, grid refresh, launch order, Windows splash.
 
 Sections: "Backend conventions".
 

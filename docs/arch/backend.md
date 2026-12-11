@@ -97,6 +97,10 @@ Part of the architecture notes; the map of all parts is `docs/ARCHITECTURE.md`.
   nothing), mapped `byte / size` along
   that clip. A file that fits the budget turns the whole line green: those bytes are in RAM. The bar is
   not the scrub copy, and a full green line does not mean a long-GOP seek is instant.
+- **Video range cap** (`server.py serve_video`, 0.189.2): every range response carries at most `VIDEO_RANGE_CAP`
+  (2 MiB) — a short 206; the player asks for the next part. A paused `<video>` stops reading its open `bytes=N-`
+  response without closing it, and Chromium has 6 sockets per host (the event stream holds one): 8 compare clips +
+  scrub copies kept the seeking ones queued for 10 s+. No-Range requests (200) are still the whole file.
   The sequence segment's shade and the compare lane's faint colour are the clip's place, not the cache.
   Body `gen` is the client's generation for who owns the windows. Compare bumps it on open and again on close;
   the lightbox sends the current one and does not post while compare is open. A lower `gen` does not move or
