@@ -2,6 +2,29 @@
 
 Older entries moved out of RECENT.md; newest first. Append-only history.
 
+## 0.184.1 — 2026-12-10 — Agent rules revised: cheaper reads, scaled review, MemPalace dropped (docs only)
+- **What:** CLAUDE.md rewritten for token economy: RECENT read top 3–5 / grep, ARCHITECTURE never whole (grep
+  `^##`, read one section), review by a fresh agent skipped for docs / trivial edits and capped at one or two
+  confirmation rounds, findings go to the commit message. RECENT keeps 10 entries, ~6 lines each.
+- **Where:** `CLAUDE.md`, new `docs/LESSONS.md`, `docs/RECENT.md` header, `tools/archive_changes.py` (default 10).
+- **Notes:** MemPalace is out of the workflow (search in 19% of sessions, writes 3× reads, mostly changelog copies,
+  low-similarity hits, a stale FastAPI drawer); its owner preferences, root causes and test setup moved to LESSONS.
+  `.mcp.json` and the palace itself were left in place. No version bump (no app change).
+
+## 0.184.1 — 2026-12-09 — Reference image: the shadow follows the alpha with a frame on too
+- **What:** a reference image with transparency, a *Frame* (border) and a *Shadow* cast a rectangular shadow
+  under the whole picture; now the shadow keeps the picture's alpha shape with or without the frame (Sight, the
+  HTML page, the phone app, exports, the tool preview).
+- **Where:** `app/static/review-core.js` `primsOf` image branch — the stacked-box shadow for bordered refs is
+  gone, the shadow-only image prim (0.83.1) is always used; `tests/tool_preview_e2e.cjs` (bordered sample: a filter,
+  no black boxes); MANUAL.
+- **Notes:** supersedes 0.83.1's "bordered refs keep the old stacked-box shadow" (owner's call). The frame is
+  opaque, so it casts its own shadow: 4 stacked black stroke rings on the border's rect, shifted by the same
+  (rotated) offset as the alpha shadow, opacity per ring `1-(1-a)^(1/4)` so the core reaches the shadow alpha.
+  Review (fresh agent): the first version dropped the frame's shadow, so a thick frame (e.g. 30 px on 400×300)
+  hid the whole shadow — fixed with the ring; the same reviewer confirmed it (rotation, flipped sizes, SVG /
+  canvas, draw order), nothing new. A slightly darker overlap just past the picture's corner is cosmetic.
+
 ## 0.184.0 — 2026-12-09 — Tool preview: a sample drawn with the tool's settings while they change
 - **What:** a change to the current tool's settings (a number dragged / typed / scrolled, a colour, a toggle, a
   choice, Reset, a right-click default, a tool's own reset) shows a 168×84 card under the props bar with a sample

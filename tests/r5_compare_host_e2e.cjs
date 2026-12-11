@@ -44,6 +44,9 @@ L.run(async (cfg, t) => {
       await p.goto(cfg.base + "/vendor/sight/__host.html?" + qs);
       await p.waitForFunction(() => window.__ready === true, null, { timeout: 15000 });
       t.ok(`${tag} ${qs}: opens`, await p.evaluate((ids) => window.__open(ids), ids || null));
+      await p.waitForSelector(".cmp.on .cmp-chip", { state: "attached" });
+      // (the chips are in the layers panel, closed until its button left of the timeline opens it; a pref after that)
+      if (await p.$(".cmp-lpan[hidden]")) await tap(".cmp-lpb");
       await p.waitForSelector(".cmp.on .cmp-chip");
       await p.waitForTimeout(150);
     };

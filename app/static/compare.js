@@ -82,6 +82,8 @@ const ICON = {
   over: svg(`<rect x="3" y="3" width="12" height="12" rx="1.5"/><rect x="9" y="9" width="12" height="12" rx="1.5" fill="currentColor" fill-opacity=".45"/>`),
   difference: svg(`<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 0 0 17z" fill="currentColor" stroke="none"/>`),
   // Cycle (X): two pictures, round arrows between them — the layer order turns round.
+  // The layers panel (the files of the comparison, top of the stack first): three stacked sheets.
+  layers: svg(`<path d="M12 3 3 7.5 12 12l9-4.5z"/><path d="M3 12l9 4.5 9-4.5"/><path d="M3 16.5 12 21l9-4.5"/>`),
   cycle: svg(`<rect x="2.5" y="2.5" width="9" height="7.5" rx="1.3"/><rect x="12.5" y="14" width="9" height="7.5" rx="1.3"/><path d="M14.5 5.5h2.5a3 3 0 0 1 3 3v2.5"/><path d="M18 9.5l2 2 2-2"/><path d="M9.5 18.5H7a3 3 0 0 1-3-3V13"/><path d="M2 14.5l2-2 2 2"/>`),
 };
 const SWIPES = [["off", "compare.swipe.off", "swipeOff"], ["x", "compare.dir.x", "swipeX"], ["y", "compare.dir.y", "swipeY"]];
@@ -105,6 +107,9 @@ export const comparable = (a) => !!a && a.status !== "missing" && (a.kind === "i
 // one file at a time and have no such limit. Videos: 8 "decoders", one above ~2.5 MP (QHD, 4K...) counts 2;
 // pictures: 400 megapixels in all (an unknown size counts 12 MP); 16 layers at most.
 export const CMP_LIMIT = { layers: 16, video: 8, mpix: 400 };
+// The timeline's clip lanes: a row each (4 px lane + 1 px gap) from LANE_TOP; the track grows to LANE_ROWS rows,
+// more clips scroll inside it.
+const LANE_TOP = 3, LANE_PITCH = 5, LANE_ROWS = 6;
 const vidCost = (a) => ((a.width || 0) * (a.height || 0) > 2.5e6 ? 2 : 1);
 const picMp = (a) => (a.width && a.height ? (a.width * a.height) / 1e6 : 12);
 // How many of `list` (in its order, after `have` already shown) fit; the rest are left out. At least one always fits.
@@ -148,7 +153,7 @@ export function createCompare(host){
   // Strings by key (labels.js, compare.*): host.t(key, vars) answers them, or English (Sight passes none). Read at call time.
   const { t: T } = makeLabels((key, vars) => host.t?.(key, vars));
   const ea = (key, vars) => esc(T(key, vars)); // (an attribute / HTML text)
-  let P = { layout: "stack", swipe: true, blend: "over", dir: "x", loop: true, thru: false };
+  let P = { layout: "stack", swipe: true, blend: "over", dir: "x", loop: true, thru: false, lpan: false };
   // (host.getSetting(key) → string | null, as the annotator's; without it localStorage, Sight's)
   try { P = { ...P, ...(JSON.parse(host.getSetting ? host.getSetting(PREF_KEY) : localStorage.getItem(PREF_KEY)) || {}) }; } catch {}
   {
@@ -221,13 +226,14 @@ export function createCompare(host){
       </div>
       <div class="cmp-stage"></div>
       <div class="cmp-foot">
-        <div class="cmp-tl" hidden>
+        <div class="v3d-panel cmp-lpan" hidden><div class="cmp-layers"></div></div>
+        <div class="cmp-tl novid">
+          <button type="button" class="tl-ib cmp-lpb" data-a="lpan" title="${ea("compare.layers.title")}" aria-label="${ea("compare.layers.aria")}" aria-expanded="false">${ICON.layers}</button>
           <button type="button" class="tl-fps" data-a="rate"></button>
           <span class="cmp-time tl-time"></span>
-          <div class="cmp-track tline"><div class="cmp-spans"></div><i class="cmp-head tl-head"></i></div>
+          <div class="cmp-track tline"><div class="cmp-spans"></div><div class="cmp-mks"></div><i class="cmp-head tl-head"></i></div>
           <button type="button" class="tl-ib" data-a="loop"></button>
         </div>
-        <div class="cmp-layers"></div>
       </div>
       <div class="cmp-menu" hidden></div>
       <div class="cmp-toast"></div>`;
@@ -283,7 +289,8 @@ export function createCompare(host){
     C.fpsReady = loadFps();
     loadCandidates(focus.a.id);
     // The panel opening / closing (annotating) or anything else that resizes the stage re-places the media.
-    C.ro = new ResizeObserver(() => place());
+    // (and the layers panel's height cap: the stage's own height, so a short window never puts it over the bar)
+    C.ro = new ResizeObserver(() => { if (C) C.el.style.setProperty("--cmp-stage-h", C.stage.clientHeight + "px"); place(); });
     C.ro.observe(C.stage);
     if (mount !== document.body) C.ro.observe(mount); // (a host's container resized: the stage follows it)
     if (cut) setTimeout(() => { if (C?.el === el) toast(T("compare.msg.limit", { n: fit, total: fit + cut }), 4000); }, 300);
@@ -1204,7 +1211,7 @@ export function createCompare(host){
   }
 
   // ---- painting --------------------------------------------------------------------------------
-  function paintAll(){ paintBar(); paintLayers(); paintTimeline(); }
+  function paintAll(){ paintBar(); paintLayers(); paintLayerPanel(); paintTimeline(); }
   function paintBar(){
     const el = C.el;
     // The layout drop-down: the current layout's icon; its menu names them (1–4).
@@ -1318,10 +1325,29 @@ export function createCompare(host){
       el.innerHTML = html;
     });
   }
+  // Lanes scrolled out of the track: a fade on the edge that has more (the scrollbar is hidden — it would narrow the
+  // lanes against the playhead and marks, which span the whole track).
+  function paintLaneFade(){
+    const sp = C?.el.querySelector(".cmp-spans");
+    if (!sp) return;
+    const more = sp.scrollHeight - sp.clientHeight;
+    sp.classList.toggle("up", more > 1 && sp.scrollTop > 1);
+    sp.classList.toggle("dn", more > 1 && sp.scrollTop < more - 1);
+  }
+  // The layers panel (the files of the comparison as a vertical stack, the first on top), over the picture; its
+  // button sits left of the timeline. Open / closed is a preference.
+  function paintLayerPanel(){
+    const pan = C?.el.querySelector(".cmp-lpan"), b = C?.el.querySelector(".cmp-lpb");
+    if (!pan) return;
+    pan.hidden = !P.lpan;
+    b.classList.toggle("on", !!P.lpan);
+    b.setAttribute("aria-expanded", P.lpan ? "true" : "false");
+  }
   function paintTimeline(){
     const tl = C.el.querySelector(".cmp-tl");
     const v = vids();
-    tl.hidden = !v.length;
+    // (stills only: the row keeps just the layers panel's button)
+    tl.classList.toggle("novid", !v.length);
     if (!v.length) return;
     const [lo, hi] = range(), span = Math.max(1e-6, hi - lo);
     const shown = v.filter((l) => l.vis);
@@ -1337,10 +1363,18 @@ export function createCompare(host){
         mks += markHtml({ x, note: m.note, color: l.color, cls: "cmp-mk" + (m.txt ? " txt" : ""), attrs: `data-id="${l.id}" data-t="${m.t}"`, title: T(m.note ? "compare.mark.note" : m.txt && !m.draw ? "compare.mark.text" : "compare.mark.drawing", { name: l.a.name, time: fmtT(m.t, C.fps) }) + (m.txt ? "\n" + m.txt.slice(0, 200) : "") });
       }
     }
-    C.el.querySelector(".cmp-spans").innerHTML = shown.map((l) => {
+    // One row per shown clip (LANE_PITCH px each); the track grows up to LANE_ROWS rows, then the lanes scroll
+    // inside it (wheel, middle-drag, a vertical touch swipe on the track) under the fixed marks and playhead.
+    const spans = C.el.querySelector(".cmp-spans");
+    spans.innerHTML = shown.map((l, i) => {
       const a = (l.start / C.fps - lo) / span * 100, w = (l.dur || 0) / span * 100;
       return laneHtml({ left: a, width: w, color: l.color, cls: "cmp-lane", cachesCls: "cmp-caches", attrs: `data-id="${l.id}"`, title: T("compare.lane", { name: l.a.name }) });
-    }).join("") + mks; // (marks after the lanes: the lanes' nth-child rows count from the first child)
+    }).join("") + `<i class="cmp-lsz" style="top:${LANE_TOP + shown.length * LANE_PITCH}px"></i>`;
+    spans.querySelectorAll(".cmp-lane").forEach((el, i) => { el.style.top = (LANE_TOP + i * LANE_PITCH) + "px"; });
+    const rows = Math.min(LANE_ROWS, Math.max(4, shown.length));
+    C.el.querySelector(".cmp-track").style.height = (LANE_TOP * 2 + rows * LANE_PITCH) + "px";
+    C.el.querySelector(".cmp-mks").innerHTML = mks;
+    paintLaneFade();
     paintLoop(C.el.querySelector("[data-a=loop]"), P.loop, T(P.loop ? "compare.tl.loop" : "compare.tl.once"));
     paintRateBtn();
     paintCmpCaches();
@@ -1639,6 +1673,7 @@ export function createCompare(host){
     C?.userSet?.add(k);
     savePrefs();
     if (k === "loop"){ paintTimeline(); return; }
+    if (k === "lpan"){ paintLayerPanel(); return; }
     if (k === "dir"){ paintBar(); place(); return; }
     if (k === "thru"){ paintBar(); C?.stage.querySelectorAll(".cmp-box").forEach((b) => b.classList.toggle("thru", !!P.thru)); return; } // (no rebuild: only the look)
     retune(); // blend / swipe / layout: blend only restyles; a real skeleton change goes through build()
@@ -1844,6 +1879,12 @@ export function createCompare(host){
     el.querySelector("#mirBtn").onclick = () => toggleMir("x");
     el.querySelector("#mirVBtn").onclick = () => toggleMir("y");
     el.querySelector("[data-a=loop]").addEventListener("click", () => setPref("loop", !P.loop));
+    el.querySelector("[data-a=lpan]").addEventListener("click", () => setPref("lpan", !P.lpan));
+    // Both scroll like the lightbox's panels: the wheel (native) and middle-drag (Sight's attachPanScroll).
+    host.panScroll?.(el.querySelector(".cmp-lpan"));
+    const spans = el.querySelector(".cmp-spans");
+    host.panScroll?.(spans);
+    spans.addEventListener("scroll", () => paintLaneFade(), { passive: true });
     bindRate(el.querySelector("[data-a=rate]"), { fps: () => C?.fps || 25, rate: () => C?.rate || 1, set: (r) => setRate(r) });
     const track = el.querySelector(".cmp-track");
     // The timeline: the playhead goes where the pointer is; with Shift held it moves a tenth as fast from there.
@@ -1854,7 +1895,18 @@ export function createCompare(host){
       if (mk){ e.preventDefault(); seekLayer(mk.dataset.id, Number(mk.dataset.t)); return; }
       const d = { x: 0, T0: 0, fine: false, rel: false };
       const abs = (ev) => { const r = track.getBoundingClientRect(), [lo, hi] = range(); return lo + clamp((ev.clientX - r.left) / r.width, 0, 1) * (hi - lo); };
+      // Lanes scrolled inside the track, on touch: a drag that starts mostly vertical (8 px) scrolls them and leaves
+      // the playhead where the press put it; sideways it scrubs as always.
+      const tv = { x: e.clientX, y: e.clientY, st: spans.scrollTop, t: null, mode: e.pointerType === "mouse" || spans.scrollHeight <= spans.clientHeight + 1 ? "x" : null };
       startScrub(e, track, (ev) => {
+        if (tv.mode !== "x"){
+          const dx = ev.clientX - tv.x, dy = ev.clientY - tv.y;
+          if (!tv.mode && Math.hypot(dx, dy) >= 8) tv.mode = Math.abs(dy) > Math.abs(dx) ? "y" : "x";
+          if (tv.mode === "y"){ spans.scrollTop = tv.st - dy; return tv.t; }
+        }
+        return (tv.t = scrubAt(ev));
+      });
+      function scrubAt(ev){
         // Once Shift has been used the drag stays relative (letting go of Shift must not jump to the pointer).
         if (ev.shiftKey !== d.fine){ d.fine = ev.shiftKey; d.x = ev.clientX; d.T0 = C.T; if (d.fine) d.rel = true; }
         let t;
@@ -1864,7 +1916,7 @@ export function createCompare(host){
           t = d.T0 + (ev.clientX - d.x) / Math.max(1, track.clientWidth) * (hi - lo) * (d.fine ? 0.1 : 1);
         }
         return maybeSnap(t, ev, track.clientWidth);
-      });
+      }
     });
     const layers = el.querySelector(".cmp-layers");
     layers.addEventListener("click", (e) => {
@@ -1901,7 +1953,7 @@ export function createCompare(host){
     // a click without a move types a number (click handler above).
     let offDragAt = -1e9;
     layers.addEventListener("pointerdown", (e) => {
-      if (e.button === 1 && e.target.closest(".cmp-chip")){ e.preventDefault(); return; } // (no autoscroll: a middle-click removes)
+      if (e.button === 1 && e.target.closest(".cmp-chip")){ e.preventDefault(); e._panScroll = true; return; } // (no autoscroll, no panel scroll: a middle-click removes)
       const em = e.target.closest("em[data-a=ov]");
       if (!em || e.button !== 0) return;
       const chip = em.closest(".cmp-chip"), l = layer(chip?.dataset.id);
@@ -1958,7 +2010,7 @@ export function createCompare(host){
       let before = chip?.dataset.id || null;
       if (chip){
         const r = chip.getBoundingClientRect();
-        if (e.clientX > r.left + r.width / 2){
+        if (e.clientY > r.top + r.height / 2){ // (a vertical list: the lower half drops after it)
           const i = C.layers.findIndex((l) => l.id === before);
           before = C.layers[i + 1]?.id || null;
           if (before === id) before = C.layers[i + 2]?.id || null;
@@ -1972,7 +2024,7 @@ export function createCompare(host){
     const dropAt = (x, y, id) => {
       const over = document.elementFromPoint(x, y)?.closest(".cmp-chip");
       if (!over || over.dataset.id === id) return { over: null, before: undefined };
-      const r = over.getBoundingClientRect(), after = x > r.left + r.width / 2;
+      const r = over.getBoundingClientRect(), after = y > r.top + r.height / 2;
       const i = C.layers.findIndex((l) => l.id === over.dataset.id);
       let before = after ? C.layers[i + 1]?.id || null : over.dataset.id;
       if (before === id) before = C.layers[i + 2]?.id || null;
@@ -2024,6 +2076,9 @@ export function createCompare(host){
       setTimeout(() => layers.removeEventListener("click", eat, { capture: true }), 400);
       if (e.type === "pointerup"){ const d = dropAt(e.clientX, e.clientY, h.id); if (d.before !== undefined) moveLayer(h.id, d.before); }
     };
+    // A held chip is being moved: the panel must not scroll under the finger (the chips allow a vertical pan so the
+    // list scrolls on touch; only a cancelled touchmove stops that once the hold has begun).
+    layers.addEventListener("touchmove", (e) => { if (hold?.on && e.cancelable) e.preventDefault(); }, { passive: false });
     layers.addEventListener("pointerup", endHold);
     layers.addEventListener("pointercancel", endHold);
     // (a long press is ours — Windows touch sends its press-and-hold menu after the release)
@@ -2042,6 +2097,7 @@ export function createCompare(host){
       loadFps();
     });
     el.addEventListener("pointerdown", (e) => { if (!menu.hidden && !e.target.closest(".cmp-menu, [data-a=add]")) menu.hidden = true; }, true);
+    el.querySelector(".cmp-lpan").addEventListener("scroll", () => { menu.hidden = true; }, { passive: true }); // (+ Add's menu: its button moved)
     const st = C.stage;
     C.input = bindStageInput(st);
     st.addEventListener("pointermove", (e) => { if (C && !C.input.busy() && !C.scrub) hoverCursor(e); });
@@ -2409,6 +2465,7 @@ export function createCompare(host){
         [["T"], h("thru")],
       ] },
       { group: h("group.layers"), rows: [
+        [[k("layersBtn")], h("layersPanel")],
         [["↑", "↓"], h("selStep")],
         [["H"], h("hideSel")],
         [["X", "Shift+X"], h("flip")],
@@ -2537,20 +2594,37 @@ function injectStyles(){
 .cmp-split.y b { top: -8px; left: calc(50% - 15px); width: 30px; height: 14px; }
 .cmp-stage.lay-stack { grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
 .cmp-empty { display: grid; place-items: center; color: var(--subtle); }
-.cmp-foot { flex: none; border-top: 1px solid var(--border); background: var(--surface, #1b1c20); padding: 8px 16px; display: flex; flex-direction: column; gap: 8px; }
+.cmp-foot { flex: none; position: relative; border-top: 1px solid var(--border); background: var(--surface, #1b1c20); padding: 8px 16px; display: flex; flex-direction: column; gap: 8px; }
 .cmp-tl { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; } /* (a narrow frame, e.g. a phone: the track wraps onto a row of its own) */
-.cmp-tl[hidden] { display: none; }
+.cmp-tl.novid > :not(.cmp-lpb) { display: none; } /* (stills: only the layers panel's button) */
 .cmp-time { min-width: 150px; text-align: center; }
 /* The track, its lanes / marks / playhead, the clock text and the loop / speed buttons: video-timeline.js (.tline,
    .tl-*), the same as the lightbox's video bar. */
 .cmp-track { flex: 1 1 240px; }
-.cmp-layers { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
-.cmp-chip { display: inline-flex; align-items: center; gap: 4px; height: 30px; padding: 0 6px 0 9px; border-radius: 8px; background: var(--surface-2); border: 1px solid transparent; cursor: pointer; max-width: 420px; }
+/* The lanes scroll inside the track (paintTimeline sets each lane's top and the track's height); the marks and the
+   playhead stay over the whole track. touch-action: none again — a scroller resets the inherited one (Chromium), and a
+   finger's native pan would cancel the scrub; the touch lane scroll is the track's own (track pointerdown). No scrollbar (it would narrow the lanes): a fade on the edge with more. */
+.tline .cmp-spans { position: absolute; inset: 0; touch-action: none; overflow: hidden auto; scrollbar-width: none; overscroll-behavior: contain; }
+.tline .cmp-spans::-webkit-scrollbar { display: none; }
+.tline .cmp-spans.dn { -webkit-mask-image: linear-gradient(#000 calc(100% - 7px), transparent); mask-image: linear-gradient(#000 calc(100% - 7px), transparent); }
+.tline .cmp-spans.up { -webkit-mask-image: linear-gradient(transparent, #000 7px); mask-image: linear-gradient(transparent, #000 7px); }
+.tline .cmp-spans.up.dn { -webkit-mask-image: linear-gradient(transparent, #000 7px, #000 calc(100% - 7px), transparent); mask-image: linear-gradient(transparent, #000 7px, #000 calc(100% - 7px), transparent); }
+.tline .cmp-spans > .tl-lane.cmp-lane { height: 4px; }
+.cmp-lsz { position: absolute; left: 0; width: 1px; height: 3px; pointer-events: none; }
+.cmp-mks { position: absolute; inset: 0; pointer-events: none; }
+/* The layers panel: Sight's lightbox panel (.v3d-panel: look, max height, scrolls when it overflows), over the
+   picture above the timeline's left end; the chips are a vertical stack, the first (top of the stack) first. */
+.cmp-foot > .cmp-lpan { position: absolute; left: 16px; right: auto; top: auto; bottom: calc(100% + 8px); width: max-content; min-width: 260px; max-width: min(460px, calc(100% - 32px)); max-height: min(520px, calc(var(--cmp-stage-h, 60vh) - 16px)); overflow: auto; z-index: 6; padding: 6px; border-radius: 12px; background: rgb(18 18 20 / .92); border: 1px solid var(--border); box-shadow: 0 24px 64px rgb(0 0 0 / .5); }
+.cmp-foot > .cmp-lpan[hidden] { display: none; }
+.cmp-layers { display: flex; flex-direction: column; gap: 4px; align-items: stretch; }
+.cmp-chip { display: flex; align-items: center; gap: 4px; height: 30px; flex: none; padding: 0 6px 0 9px; border-radius: 8px; background: var(--surface-2); border: 1px solid transparent; cursor: pointer; }
+.cmp-chip .cmp-nm { flex: 1; max-width: none; }
+.cmp-layers > .cmp-addb { align-self: flex-start; }
 .cmp-chip.sel { border-color: var(--accent); }
-.cmp-chip { touch-action: none; -webkit-touch-callout: none; user-select: none; }
+.cmp-chip { touch-action: pan-y; -webkit-touch-callout: none; user-select: none; } /* (pan-y: the panel scrolls on touch; a held chip cancels it) */
 .cmp-chip.lift { opacity: .7; transform: scale(1.04); box-shadow: 0 6px 18px rgb(0 0 0 / .5); }
-.cmp-chip.dnd-b { box-shadow: inset 3px 0 0 var(--accent); }
-.cmp-chip.dnd-a { box-shadow: inset -3px 0 0 var(--accent); }
+.cmp-chip.dnd-b { box-shadow: inset 0 3px 0 var(--accent); }
+.cmp-chip.dnd-a { box-shadow: inset 0 -3px 0 var(--accent); }
 .cmp-chip.off { opacity: .5; }
 .cmp-nm { min-width: 0; max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-right: 2px; }
 .cmp-chip button { height: 22px; min-width: 20px; padding: 0 3px; border-radius: 5px; color: var(--muted); font-size: 12px; }

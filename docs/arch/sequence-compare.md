@@ -84,6 +84,13 @@ elements' boxes, the layers' `clip-path: inset()` regions, `mix-blend-mode: diff
 (`composeView` draws the drawings there; an area capture offsets its rect).
 
 **Compare** (`compare.js`, `createCompare(host)`) — a fixed overlay above the lightbox (z 60).
+The layer chips live in the **layers panel** (`.cmp-lpan`, also class `.v3d-panel` = Sight's lightbox panel; inside
+`.cmp-foot`, absolute above it; `host.panScroll` middle-drag), a vertical list (reorder by vertical halves), toggled by
+`.cmp-lpb` at the left of `.cmp-tl` — the row stays with stills (`.novid` hides the rest); open state = pref `P.lpan`.
+Chips are `touch-action: pan-y` (the list scrolls on touch); a held chip cancels `touchmove` so the reorder keeps the
+finger. Timeline lanes: a row each (`LANE_TOP` / `LANE_PITCH`), the track grows to `LANE_ROWS` rows, then `.cmp-spans`
+scrolls (no scrollbar: it would narrow the lanes against the playhead; `.up` / `.dn` fades); marks sit in `.cmp-mks` over
+it (pointer-events only on the marks). On touch with overflow, a track drag that starts vertical scrolls the lanes.
 Every layer's media is placed in the frame layer's frame (`frameLayer()` = the first visible chip; there is
 no separate reference layer since 0.114 — a fresh open moves the focus file to the front) (`object-fit: contain`, shared
 zoom / pan as doc-normalised centre + zoom over fit). Layouts: `stack` / `grid` / `row` / `col` (`P.layout`);

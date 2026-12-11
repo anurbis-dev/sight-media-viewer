@@ -23,6 +23,14 @@ Add new entries directly below this line.
 - **Notes:** the REST hash format reads any object in `conditions` as a group; `{path, relation, values}` is the RPC
   API's. Checked live on the site for every field type and an OR group. Coreline's adapter is unaffected.
 
+## 0.189.0 — 2026-12-11 — Compare: layer chips in a layers panel; timeline lanes scroll
+- **What:** the compare's file chips moved from the bottom bar into a panel over the picture (vertical, first = top of
+  the stack), opened by a layers button left of the timeline; reorder / solo / offsets / sound / + Add unchanged. The
+  timeline gives each clip its own lane row (was: 5th+ piled on one line); past 6 rows the lanes scroll in the track.
+- **Where:** compare.js (`paintLayerPanel`, `paintLaneFade`, `paintTimeline`, track pointerdown, chip reorder), labels.js,
+  index.html compare host `panScroll`; ARCHITECTURE "Compare". Tests r0_compare / r0_vbar / r5 host open the panel first.
+- **Notes:** panel closed by default, `P.lpan` remembers it. No hotkey (D / L are taken in compare).
+
 ## 0.188.1 — 2026-12-10 — Canvas unsaved dot = the tracker rows' state dot
 - **What:** a board row's unsaved-changes dot is now the shared `.trk-dot` (class `unsaved`, accent colour), placed
   after the icon like a tracker row's state dot, instead of its own absolutely-positioned `.board-dirty`.
@@ -76,26 +84,3 @@ Add new entries directly below this line.
   library-trackers, sequence-compare, phone, phone-viewer).
 - **Notes:** code comments still say `ARCHITECTURE.md "Name"` on purpose — the map lists every bold block name per
   part, so a grep of the map resolves them. Add a new block's name to the map. CLAUDE.md / LESSONS pointers updated.
-
-## 0.184.1 — 2026-12-10 — Agent rules revised: cheaper reads, scaled review, MemPalace dropped (docs only)
-- **What:** CLAUDE.md rewritten for token economy: RECENT read top 3–5 / grep, ARCHITECTURE never whole (grep
-  `^##`, read one section), review by a fresh agent skipped for docs / trivial edits and capped at one or two
-  confirmation rounds, findings go to the commit message. RECENT keeps 10 entries, ~6 lines each.
-- **Where:** `CLAUDE.md`, new `docs/LESSONS.md`, `docs/RECENT.md` header, `tools/archive_changes.py` (default 10).
-- **Notes:** MemPalace is out of the workflow (search in 19% of sessions, writes 3× reads, mostly changelog copies,
-  low-similarity hits, a stale FastAPI drawer); its owner preferences, root causes and test setup moved to LESSONS.
-  `.mcp.json` and the palace itself were left in place. No version bump (no app change).
-
-## 0.184.1 — 2026-12-09 — Reference image: the shadow follows the alpha with a frame on too
-- **What:** a reference image with transparency, a *Frame* (border) and a *Shadow* cast a rectangular shadow
-  under the whole picture; now the shadow keeps the picture's alpha shape with or without the frame (Sight, the
-  HTML page, the phone app, exports, the tool preview).
-- **Where:** `app/static/review-core.js` `primsOf` image branch — the stacked-box shadow for bordered refs is
-  gone, the shadow-only image prim (0.83.1) is always used; `tests/tool_preview_e2e.cjs` (bordered sample: a filter,
-  no black boxes); MANUAL.
-- **Notes:** supersedes 0.83.1's "bordered refs keep the old stacked-box shadow" (owner's call). The frame is
-  opaque, so it casts its own shadow: 4 stacked black stroke rings on the border's rect, shifted by the same
-  (rotated) offset as the alpha shadow, opacity per ring `1-(1-a)^(1/4)` so the core reaches the shadow alpha.
-  Review (fresh agent): the first version dropped the frame's shadow, so a thick frame (e.g. 30 px on 400×300)
-  hid the whole shadow — fixed with the ring; the same reviewer confirmed it (rotation, flipped sizes, SVG /
-  canvas, draw order), nothing new. A slightly darker overlap just past the picture's corner is cosmetic.

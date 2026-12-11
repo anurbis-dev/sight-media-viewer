@@ -865,7 +865,10 @@
     layer under it. Touch: tap plays / pauses, one finger scrubs, two fingers pinch-zoom and pan. With pictures
     only (no video), a left drag pans. **`Shift` slows every drag down** — scrub, zoom, pan, a split, a clip's
     offset — and can be pressed or let go mid-drag without a jump.
-  - Layers bar at the bottom: **click a chip** shows / hides that layer (`H`; one brought back becomes the
+  - **Layers panel**: the layers button (three stacked sheets) at the left end of the bottom bar, left of the
+    timeline, opens a panel over the picture with one chip per file, one under another like a layer stack (the
+    first chip is the top layer); it scrolls when the files do not fit (wheel, middle-drag, a swipe on touch) and
+    stays open or closed the next time. **Click a chip** shows / hides that layer (`H`; one brought back becomes the
     selected layer, `↑` / `↓` select). **Ctrl+click** (Cmd+click) solos it — that layer alone, or every layer
     if it already is the only one. **Middle-click** removes it (or ×) — for good: closing the comparison or
     switching mode does not bring it back; when only one file is left, it goes on alone in *Single*. Drag a
@@ -888,8 +891,9 @@
     you have dragged past shows its last frame, and one the playhead has not reached shows its first. The RAM cache (Settings) is shared between the clips around the playhead as soon as the comparison opens, paused or playing. Each clip has a **first-frame offset** (drag the number on its chip sideways to
     slide the clip frame by frame and line it up by eye, `Shift` slower; click it to type a number; or `[` / `]`
     for the selected clip, `Shift` ×10): where its first frame sits on the
-    timeline, to line up clips that start or run differently. Each clip has a faint bar showing where it
-    sits on the timeline; the green on that bar is the part of the file actually held in RAM (it grows as
+    timeline, to line up clips that start or run differently. Each clip has a faint bar (a row of its own) showing where it
+    sits on the timeline — past six clips the rows scroll inside the timeline (wheel or middle-drag over it; on
+    touch an up / down swipe that starts on it), with a fade on the edge that has more; the green on that bar is the part of the file actually held in RAM (it grows as
     the cache fills, from the playhead, and a gap stays a gap). 🔈 picks whose sound plays.
   - The right end of the top bar is the viewer's: the notes button (`C`, reads the selected layer's notes),
     the eye (`Shift+H`, drawings stay on show while watching, on every file in the stack that has them on

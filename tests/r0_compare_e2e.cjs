@@ -34,6 +34,8 @@ L.run(async (cfg, t) => {
   const rowsOf = async (aid) => (await L.rows(cfg, aid)).filter((r) => r.kind !== "status");
   const cmpOpen = (pg = p) => pg.evaluate(() => !!document.querySelector(".cmp .cmp-stage"));
   const chips = (pg = p) => pg.$$eval(".cmp .cmp-chip", (x) => x.map((c) => ({ id: c.dataset.id, sel: c.classList.contains("sel"), off: c.classList.contains("off") })));
+  // The chips live in the layers panel (closed by default, its button left of the timeline; open / closed is a pref).
+  const lpan = async () => { if (await p.$(".cmp .cmp-lpan[hidden]")) await p.click(".cmp .cmp-lpb"); };
   const layout = (pg = p) => pg.$eval(".cmp .cmp-stage", (s) => (/\blay-(\w+)/.exec(s.className) || [])[1] || null);
   const blendOf = (pg = p) => pg.$eval(".cmp .cmp-bar [data-a=blend]", (b) => b.dataset.v);
   const btnOn = (a, pg = p) => pg.$eval(`.cmp .cmp-bar [data-a="${a}"]`, (b) => b.classList.contains("on"));
@@ -186,6 +188,13 @@ L.run(async (cfg, t) => {
   t.eq("↑ the previous one", (await chips()).map((c) => c.sel), [true, false]);
   await p.keyboard.press("KeyH");
   t.eq("H hides the selected layer", (await chips()).map((c) => c.off), [true, false]);
+  t.ok("the layers panel starts closed, its button unlit", await p.evaluate(() => document.querySelector(".cmp .cmp-lpan").hidden && !document.querySelector(".cmp .cmp-lpb").classList.contains("on")));
+  await p.click(".cmp .cmp-lpb");
+  const lp = await p.evaluate(() => {
+    const r = (x) => x.getBoundingClientRect(), c = [...document.querySelectorAll(".cmp .cmp-lpan .cmp-chip")].map(r), pan = document.querySelector(".cmp .cmp-lpan"), foot = r(document.querySelector(".cmp .cmp-foot"));
+    return { open: !pan.hidden, lit: document.querySelector(".cmp .cmp-lpb").classList.contains("on"), n: c.length, vert: c.length === 2 && c[1].top >= c[0].bottom && Math.abs(c[1].left - c[0].left) < 1, above: r(pan).bottom <= foot.top };
+  });
+  t.ok("its button opens it over the picture: the chips one under another", lp.open && lp.lit && lp.vert && lp.above, lp);
   await p.click(`.cmp .cmp-chip[data-id="${A}"]`);
   t.eq("…a click on its chip shows it again", (await chips()).map((c) => c.off), [false, false]);
   // annotating in compare
@@ -328,6 +337,7 @@ L.run(async (cfg, t) => {
   await until(async () => !(await cmpOpen()));
   await dropOn(".light .light-bar", [A]);
   t.ok("a drop in Single with a set opens Compare with the whole set", await until(async () => (await cmpOpen()) && (await chips()).length === 3));
+  await lpan();
   await p.click(`.cmp .cmp-chip[data-id="${A}"]`, { button: "middle" });
   t.eq("a middle-click on a chip removes that layer", (await until(async () => { const c = await chips(); return c.length === 2 && c; })).map((c) => c.id).sort(), [B, C3].sort());
   await p.keyboard.press("Escape");
@@ -335,10 +345,12 @@ L.run(async (cfg, t) => {
   t.eq("…and the viewer's set forgets it (Esc: 2 files, not 3)", (await vm()).n, "2");
   await pickMode("cmp");
   await until(() => cmpOpen());
+  await lpan();
   await p.click(`.cmp .cmp-chip[data-id="${B}"]`, { button: "middle" });
   t.ok("removing all but one: the last file goes on alone, in Single", await until(async () => { const x = await vm(); return !(await cmpOpen()) && x.label === "Single" && !x.n && (await L.lightTitle(p)) === "c_c.png"; }), await vm());
   await dropOn(".light .light-bar", [B, A]);
   await until(async () => (await cmpOpen()) && (await chips()).length === 3);
+  await lpan();
   await p.click(`.cmp .cmp-chip[data-id="${C3}"]`, { button: "middle" });
   await until(async () => (await chips()).length === 2);
   await p.keyboard.press("Escape");
@@ -437,6 +449,7 @@ L.run(async (cfg, t) => {
   // the viewer's own file removed in the compare, then clicked in the library: that file, not a layer left
   await dropOn(".light .light-bar", [C3, A]);
   await until(async () => (await cmpOpen()) && (await chips()).length === 3);
+  await lpan();
   await p.click(`.cmp .cmp-chip[data-id="${B}"]`, { button: "middle" });
   await until(async () => (await chips()).length === 2);
   await p.click(`.card[data-id="${B}"]`);

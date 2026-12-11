@@ -2798,6 +2798,7 @@ const cmp = createCompare({
   saveTurn: (id, t) => saveTurn(id, t),
   scrubSnapped: (e) => scrubSnapped(e),
   snapPx: () => snapPx(),
+  panScroll: (el) => attachPanScroll(el), // (the layers panel and the timeline's lanes: middle-drag scroll)
   snapTime: (t, tol) => cmpAnnot.snapTime(t, tol),
   onClose: () => {
     guides.close();
