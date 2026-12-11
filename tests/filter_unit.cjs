@@ -104,16 +104,16 @@ assert.deepStrictEqual(A.toConditions({ op: "and", c: [
   { f: "code", o: "not_contains", v: "wip" },
   { f: "code", o: "contains", v: "" },
 ] }, S), { logical_operator: "and", conditions: [
-  { path: "sg_status_list", relation: "is", values: ["rev"] },
-  { logical_operator: "or", conditions: [{ path: "entity", relation: "name_contains", values: ["010"] }, { path: "entity", relation: "is", values: [null] }] },
-  { path: "created_at", relation: "in_last", values: [3, "DAY"] },
-  { path: "created_at", relation: "between", values: [iso(day(2026, 11, 20)), iso(day(2026, 11, 21) - 1000)] },
-  { path: "created_at", relation: "less_than", values: [iso(day(2026, 11, 20))] },
-  { path: "sg_due", relation: "greater_than", values: ["2026-11-20"] },
-  { path: "sg_frames", relation: "greater_than", values: [100] },
-  { path: "sg_final", relation: "is", values: [true] },
-  { path: "code", relation: "not_contains", values: ["wip"] },
-] });
+  ["sg_status_list", "is", "rev"],
+  { logical_operator: "or", conditions: [["entity", "name_contains", "010"], ["entity", "is", null]] },
+  ["created_at", "in_last", [3, "DAY"]],
+  ["created_at", "between", [iso(day(2026, 11, 20)), iso(day(2026, 11, 21) - 1000)]],
+  ["created_at", "less_than", iso(day(2026, 11, 20))],
+  ["sg_due", "greater_than", "2026-11-20"],
+  ["sg_frames", "greater_than", 100],
+  ["sg_final", "is", true],
+  ["code", "not_contains", "wip"],
+] }, "REST hash leaves are [path, relation, value] arrays (an object is read as a group)");
 assert.strictEqual(A.toConditions({ op: "and", c: [{ f: "code", o: "is", v: "" }] }, S), null);
 // a list field without schema choices: the values seen on the records plus the ones the conditions name
 const seenS = A.filterFields(schema, { seen: { sg_kind: new Set(["plate", "comp"]), sg_status_list: ["x"] },

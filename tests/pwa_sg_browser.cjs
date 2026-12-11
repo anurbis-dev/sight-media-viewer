@@ -69,8 +69,8 @@ const FILTER = "sight-review:sgfilter@" + new URL(site).host;   // the quick fil
   await p.selectOption('.flt-sheet .flt-row[data-path="0"] .flt-v', "apr");
   await waitTiles(["robot_model_v002"], "status is Approved");
   assert.deepStrictEqual(searches[searches.length - 1].filters, { logical_operator: "and", conditions: [
-    { path: "project", relation: "is", values: [{ type: "Project", id: 70 }] },
-    { logical_operator: "and", conditions: [{ path: "sg_status_list", relation: "is", values: ["apr"] }] }] }, "hash filters: the project ANDed with the conditions");
+    ["project", "is", { type: "Project", id: 70 }],
+    { logical_operator: "and", conditions: [["sg_status_list", "is", "apr"]] }] }, "hash filters: the project ANDed with the conditions");
   await p.selectOption('.flt-sheet .flt-row[data-path="0"] .flt-v', "rev");
   await waitTiles(["sh010_comp_v003", "sh020_anim_v001"], "status is Pending Review");
   // a nested group (Any): Version Name contains "zzz" or Link is sh020
@@ -83,8 +83,8 @@ const FILTER = "sight-review:sgfilter@" + new URL(site).host;   // the quick fil
   await p.fill('.flt-sheet .flt-row[data-path="1.1"] .flt-v', "sh020");
   await waitTiles(["sh020_anim_v001"], "status and (name or link)");
   assert.deepStrictEqual(searches[searches.length - 1].filters.conditions[1], { logical_operator: "and", conditions: [
-    { path: "sg_status_list", relation: "is", values: ["rev"] },
-    { logical_operator: "or", conditions: [{ path: "code", relation: "contains", values: ["zzz"] }, { path: "entity", relation: "name_is", values: ["sh020"] }] }] });
+    ["sg_status_list", "is", "rev"],
+    { logical_operator: "or", conditions: [["code", "contains", "zzz"], ["entity", "name_is", "sh020"]] }] });
   assert.strictEqual(await p.textContent(".sgb-where"), "Filter · 3");
   await p.screenshot({ path: out + "/sgb-filter.png" });
   // an edit that changes nothing in effect (a new empty row) loads nothing
@@ -246,7 +246,7 @@ const FILTER = "sight-review:sgfilter@" + new URL(site).host;   // the quick fil
   await p.selectOption('.flt-sheet .flt-row[data-path="0"] .flt-f', "sg_status_list");
   assert.strictEqual(await p.$eval('.flt-sheet .flt-row[data-path="0"] .flt-v', (x) => x.tagName + ":" + x.type), "INPUT:text", "no choices, none seen: typed");
   await p.fill('.flt-sheet .flt-row[data-path="0"] .flt-v', "rev");
-  await until(() => JSON.stringify(lastWhere()) === JSON.stringify({ logical_operator: "and", conditions: [{ path: "sg_status_list", relation: "is", values: ["rev"] }] }), "first typed status sent");
+  await until(() => JSON.stringify(lastWhere()) === JSON.stringify({ logical_operator: "and", conditions: [["sg_status_list", "is", "rev"]] }), "first typed status sent");
   await p.tap('.flt-sheet .flt-group.root > .flt-gacts button[data-act="add"]');
   await p.selectOption('.flt-sheet .flt-row[data-path="1"] .flt-f', "sg_status_list");
   await p.fill('.flt-sheet .flt-row[data-path="1"] .flt-v', "apr");

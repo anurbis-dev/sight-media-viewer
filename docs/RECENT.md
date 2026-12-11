@@ -16,6 +16,13 @@ Entry format (heading must be exactly `## <version> — <YYYY-MM-DD> — <title>
 
 Add new entries directly below this line.
 
+## 0.189.1 — 2026-12-11 — ShotGrid Filter ▾ conditions refused (400)
+- **What:** every Filter ▾ condition on a ShotGrid view (seen on Created date) failed: "Missing logical operator".
+- **Where:** shotgrid-core.js `toConditions` (leaves now `[path, relation, value]`, two values as a list),
+  `browseVersions` (base filters passed as arrays); tests filter_unit, pwa_sg_browser, sg_fake (now refuses object leaves).
+- **Notes:** the REST hash format reads any object in `conditions` as a group; `{path, relation, values}` is the RPC
+  API's. Checked live on the site for every field type and an OR group. Coreline's adapter is unaffected.
+
 ## 0.188.1 — 2026-12-10 — Canvas unsaved dot = the tracker rows' state dot
 - **What:** a board row's unsaved-changes dot is now the shared `.trk-dot` (class `unsaved`, accent colour), placed
   after the icon like a tracker row's state dot, instead of its own absolutely-positioned `.board-dirty`.
@@ -92,41 +99,3 @@ Add new entries directly below this line.
   Review (fresh agent): the first version dropped the frame's shadow, so a thick frame (e.g. 30 px on 400×300)
   hid the whole shadow — fixed with the ring; the same reviewer confirmed it (rotation, flipped sizes, SVG /
   canvas, draw order), nothing new. A slightly darker overlap just past the picture's corner is cosmetic.
-
-## 0.184.0 — 2026-12-09 — Tool preview: a sample drawn with the tool's settings while they change
-- **What:** a change to the current tool's settings (a number dragged / typed / scrolled, a colour, a toggle, a
-  choice, Reset, a right-click default, a tool's own reset) shows a 168×84 card under the props bar with a sample
-  made with those settings: a hand-drawn wave for brush / pencil / highlighter / stroke arrows (pressure and
-  Smoothing visible), a closed loop for the lasso (its pattern), a line / arrow, the shape, "Text", a pin, a stand-in
-  picture for references (border, shadow, opacity), a stroke under the eraser's circle (Object: faded, Partial: cut),
-  and the stand-in picture with a corrected area for colour correction. Screen scale like the settings; a sample too
-  big for the card is shrunk and its scale shown in the corner. Goes 1.5 s after the last change, kept while a value
-  is dragged or a mouse rests on the props bar; another tool or a selection closes it. Never for a selection.
-  Settings → Drawing → *Tool preview* turns it off (`sight.annotate.preview`, default on, synced like other settings).
-- **Where:** `app/static/annotate.js` — module level `PV_W/PV_H`, `PV_PIC` (the stand-in SVG picture), `pvHand`
-  (sample stroke: jitter + the same EMA smoothing as onMove, a pen's pressure curve), `pvSample` (per tool),
-  `pvMarkup` (viewBox = the card grown to the sample's bounds, `RC.primsOf` → `RC.primSvg`, `RC.gradeSvgMarkup` for
-  grade); in the annotator `pokePreview` / `paintPreview` / `pvLater` / `hidePreview` (after `renderProps`), called from
-  `setProp` (tool branch), `resetGrade` (tool), `resetTool` (the tool in hand); `renderProps` repaints an open card or
-  closes it; `.an-pv` in `buildBar` (+ hover listeners on `.an-props`) and CSS; `labels.js` `preview.text`,
-  `preview.scale`; `pvEnabled` reads `sight.annotate.preview` on every `pokePreview` (off: hides, no paint), so the
-  switch needs no reload; `app/static/index.html` Settings → Drawing checkbox `#toolPreview` (`annotPreviewOn`,
-  written with `putSetting`). A host without Sight's Settings (Coreline) can write the same key through its own
-  `putSetting`. `app/static/review-core.js` `primSvg`: an image prim's optional `src` (a URL given directly) wins
-  over `imageUrl(shot)` — only the preview sets it. MANUAL. Tests `tests/test_tool_preview.py` +
-  `tests/tool_preview_e2e.cjs` (every tool, shadow / border / grade markup, hide timing, hover, drag, scale label,
-  selection, touch).
-- **Notes:** the sample is built from the tool's style in screen px with k = 1 (no doc conversion). The card has
-  `pointer-events: none`, sits in `.an-top`'s column under the props bar, so nothing in the bar moves. Smoothing
-  (create-only) shows because the sample goes through the same filter as a drawn stroke. Lasso "Random" shows its
-  first pattern. Pressure shows only when the last drawing was made with a pen (`S.lastPtr`), as a mouse stroke has
-  none; the grade sample hides its outline while the outlines toggle is off. Painted once per frame (rAF):
-  `pokePreview(false)` from `renderProps` repaints without keeping the card longer. Not done: no preview while
-  editing a selection (the drawing is the preview) or for the select tool.
-  Review (fresh agent): (1) the hover flag could stick when the bar went away under a still mouse (lightbox closed by
-  a key) — the timer now also needs a live `.an-props:hover`; (2) pen pressure shown to mouse users; (3) the grade
-  outline ignored the toggle; (4, 5) a repaint per pointermove and double paints — one rAF paint; (6) the fixed card
-  overflowed very narrow hosts — `max-width: 100%` with a 2:1 aspect. All fixed; the same reviewer confirmed each fix
-  (and asked for `box-sizing`, added). The e2e cannot force the stuck-hover case: after a key close and reopen the
-  new bar lies under the still mouse, so `:hover` is legitimately true there — the check records `hoverNow`.
-  The Tool preview setting was reviewed by the same agent: no bugs (settings.json sync, re-render, an open card).

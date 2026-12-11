@@ -145,8 +145,9 @@ files only); no auto sync (a button).
   Version shows as a plain error instead of the delete / keep question. The fake now retires on `/__fake/del`
   (`purge: true` deletes outright), as the site does.
 - The filter builder's hash filters (0.103.0, the adapter's `toConditions`, was filter-core's `toSgConditions`): `Content-Type: application/vnd+shotgun.api3_hash+json`,
-  `{filters: {logical_operator, conditions: [{path, relation, values}]}}`; `name_contains` / `name_is` /
-  `name_not_contains` on entity fields, `is` / `is_not` with `[null]` for empty, `in_last [n, "DAY"]`, `between` on
+  `{filters: {logical_operator, conditions: [[path, relation, value] | group]}}` (0.189.1: a leaf is an array — an
+  object is read as a group and refused); `name_contains` / `name_is` /
+  `name_not_contains` on entity fields, `is` / `is_not` with `null` for empty, `in_last [n, "DAY"]`, `between` on
   date_time with ISO strings; `properties.valid_values` / `display_values` in `/schema/versions/fields`.
 
 **Owner 2026-11-21:** the media cache's files show in the library's All and type filters like every source's files (the viewer's shared logic); only the cache source's row is hidden from Sources.

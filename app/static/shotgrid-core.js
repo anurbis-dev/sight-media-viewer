@@ -273,7 +273,7 @@ var SightShotGrid = (function(){
     (fields || []).forEach(function(k){ if (want.indexOf(k) < 0) want.push(k); });
     var base = versionFilters(f), filters = base, type = ARRAY_JSON;
     if (where && where.conditions && where.conditions.length){
-      filters = { logical_operator: "and", conditions: base.map(function(x){ return { path: x[0], relation: x[1], values: [x[2]] }; }).concat([where]) };
+      filters = { logical_operator: "and", conditions: base.concat([where]) };
       type = HASH_JSON;
     }
     // options[return_only]=retired is a query flag (REST OptionsParameter), not a filter.
@@ -646,8 +646,10 @@ var SightShotGrid = (function(){
     return out;
   }
   function isoOf(ms){ return new Date(ms).toISOString().replace(/\.\d+Z$/, "Z"); }
-  // A tree as ShotGrid REST hash filters: {logical_operator, conditions: [{path, relation, values} | group]}; null
-  // when nothing is left. Dates: a date field compares days, a date_time field the viewer's local midnights.
+  // A tree as ShotGrid REST hash filters: {logical_operator, conditions: [[path, relation, value] | group]}; null
+  // when nothing is left. A leaf is an array (one value as itself, two — between, in_last — as a list): the REST
+  // hash format reads any object in `conditions` as a group ({path, relation, values} is the RPC API's, refused
+  // with "Missing logical operator"). Dates: a date field compares days, a date_time field the viewer's local midnights.
   function toConditions(tree, fields){
     var F = SF(), t = F.clean(tree, fields);
     if (!t) return null;
@@ -655,7 +657,7 @@ var SightShotGrid = (function(){
       return { logical_operator: g.op, conditions: g.c.map(function(x){
         if (F.isGroup(x)) return conv(x);
         var f = F.fieldOf(fields, x.f), p = x.f, o = x.o, v = x.v;
-        var c = function(rel, vals){ return { path: p, relation: rel, values: vals }; };
+        var c = function(rel, vals){ return [p, rel, vals.length === 1 ? vals[0] : vals]; };
         if (o === "empty") return c("is", [null]);
         if (o === "not_empty") return c("is_not", [null]);
         if (f.type === "bool") return c("is", [o === "yes"]);

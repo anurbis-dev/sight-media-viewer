@@ -63,9 +63,14 @@ function createFakeShotGrid(opts){
     if (op === "less_than") return v != null && v < val;
     throw new Error("fake: op " + op);
   }
-  // the REST hash filter format: {logical_operator, conditions: [{path, relation, values} | group]}
+  // the REST hash filter format: {logical_operator, conditions: [[path, relation, value] | group]}; an object that is
+  // not a group is refused as the site does ("Missing logical operator")
   function matchHash(r, g){
-    const one = (c) => c.logical_operator ? matchHash(r, c) : match(r, [c.path, c.relation, c.values.length === 1 ? c.values[0] : c.values]);
+    const one = (c) => {
+      if (Array.isArray(c)) return match(r, c);
+      if (!c || !c.logical_operator) throw Object.assign(new Error("Missing logical operator: " + JSON.stringify(c)), { status: 400 });
+      return matchHash(r, c);
+    };
     return g.logical_operator === "or" ? g.conditions.some(one) : g.conditions.every(one);
   }
   const json = (status, body) => new Response(body == null ? null : JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
