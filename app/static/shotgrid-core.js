@@ -66,6 +66,11 @@ var SightShotGrid = (function(){
     if (code === m.open) return "open";
     return null;  // a studio status we have no state for: the note keeps its own
   }
+  // The ShotGrid name of a login ("" when none): the author of notes written while signed in as that user.
+  async function userName(client, login){
+    var l = await client.search("HumanUser", [["login", "is", login]], ["name"], { limit: 1 });
+    return (l[0] && typeof l[0].name === "string" && l[0].name) || "";
+  }
   function err(msg, status, body){ var e = new Error(msg); e.status = status || 0; e.body = body; return e; }
   function errText(j, status){
     var e = j && j.errors && j.errors[0];
@@ -75,7 +80,8 @@ var SightShotGrid = (function(){
   }
 
   // ---- the client --------------------------------------------------------------------------------
-  // opts: { site, script, key, via: "" | proxy prefix, fetch: fetch-like (default globalThis.fetch),
+  // opts: { site, script, key | session (the user's own sign-in, deviceSignin: grant_type=session_token — the phone;
+  //         no sudo then, the user posts as themselves, as Sight's server does), via: "" | proxy prefix, fetch: fetch-like (default globalThis.fetch),
   //         serverAuth: true = the proxy holds the key and adds the token itself (Sight: the page never sees the key;
   //         the sudo login goes as &sudo=), headers: extra headers for every request (Sight's X-Sight) }
   function createClient(opts){
@@ -83,7 +89,8 @@ var SightShotGrid = (function(){
     var serverAuth = !!opts.serverAuth, extra = opts.headers || {};
     if (!site) throw err("No ShotGrid site set");
     if (serverAuth && !via) throw err("serverAuth needs a proxy");
-    if (!serverAuth && (!opts.script || !opts.key)) throw err("No ShotGrid script name / key set");
+    var bySession = !serverAuth && !!opts.session;
+    if (!serverAuth && !bySession && (!opts.script || !opts.key)) throw err("No ShotGrid script name / key set");
     var tokens = {};  // sudo login ("" = the script itself) -> {access, refresh, until}
 
     function url(u, sudo){ return via ? via + encodeURIComponent(u) + (serverAuth && sudo ? "&sudo=" + encodeURIComponent(sudo) : "") : u; }
@@ -92,10 +99,11 @@ var SightShotGrid = (function(){
     function full(path){ return /^https?:\/\//i.test(path) ? path : site + (path.indexOf("/api/") === 0 ? path : API + path); }
 
     async function token(sudo){
-      var k = sudo || "", t = tokens[k];
+      var k = bySession ? "" : sudo || "", t = tokens[k];
       if (t && t.until > Date.now() + 30000) return t.access;
       var form = new URLSearchParams();
       if (t && t.refresh){ form.set("grant_type", "refresh_token"); form.set("refresh_token", t.refresh); }
+      else if (bySession){ form.set("grant_type", "session_token"); form.set("session_token", opts.session); }
       else {
         form.set("grant_type", "client_credentials"); form.set("client_id", opts.script); form.set("client_secret", opts.key);
         if (k) form.set("sudo_as_login", k);
@@ -106,6 +114,10 @@ var SightShotGrid = (function(){
       var j = null; try { j = await r.json(); } catch (e){}
       if (!r.ok || !j || !j.access_token){
         if (t && t.refresh){ delete tokens[k]; return token(sudo); }  // refresh refused: log in again
+        if (bySession && (r.status === 400 || r.status === 401)){
+          var ex = err("Your ShotGrid session on " + siteHost(site) + " has ended — sign in again (Settings → Trackers → ShotGrid settings…)", 401, j);
+          ex.expired = true; throw ex;
+        }
         throw err(r.status === 400 || r.status === 401 ? "ShotGrid refused the script name / key" + (k ? " (or acting as " + k + ")" : "") + " — " + errText(j, r.status) : errText(j, r.status), r.status, j);
       }
       tokens[k] = { access: j.access_token, refresh: j.refresh_token || "", until: Date.now() + 1000 * (Number(j.expires_in) || 600) };
@@ -118,7 +130,7 @@ var SightShotGrid = (function(){
       var h = hdr(await authHeader({ Accept: "application/json" }, o.sudo));
       if (body !== undefined) h["Content-Type"] = o.contentType || "application/json";
       var r = await fx(url(full(path), o.sudo), { method: method, headers: h, body: body === undefined ? undefined : JSON.stringify(body) });
-      if (r.status === 401 && !o.retried && !serverAuth){ delete tokens[o.sudo || ""]; return api(method, path, body, Object.assign({}, o, { retried: true })); }
+      if (r.status === 401 && !o.retried && !serverAuth){ delete tokens[bySession ? "" : o.sudo || ""]; return api(method, path, body, Object.assign({}, o, { retried: true })); }
       if (r.status === 204) return null;
       var j = null, txt = "";
       try { txt = await r.text(); j = txt ? JSON.parse(txt) : null; } catch (e){}
@@ -421,6 +433,8 @@ var SightShotGrid = (function(){
   //   client, link (loadVersion), asset (FORMAT.md identity for the packages it imports), fps,
   //   state (what this client last saw / sent, kept by the host per review; {} the first time),
   //   statusMap {open, progress, done} -> studio codes, logins {reviewer name -> ShotGrid login}, sudo: bool,
+  //   me: the signed-in user's login (the browser sign-in: everything is posted as that user — their own notes go
+  //   without a name, anyone else's name goes into the subject / reply text, as without sudo),
   //   getRows(): rows (tombstones included), importPackage(pkg): merges a package (the host's own .srev import),
   //   pictures(noteIds): Map noteId -> [{blob, name}] (the note's frames / views with drawings burned in + its pictures),
   //   progress(text), now (ms, tests).
@@ -620,7 +634,13 @@ var SightShotGrid = (function(){
     var needPics = notes.filter(function(n){ var s = st.notes[n.id] || {}; return !n.data.sg || s.pics !== sigOf(rows, n); }).map(function(n){ return n.id; });
     var pics = new Map();
     if (needPics.length){ prog("Rendering pictures…"); pics = (await o.pictures(needPics, { skipShots: pulled() })) || new Map(); }
-    var sudoOf = function(author){ var l = o.sudo && o.logins && author ? o.logins[author] : ""; return l || undefined; };
+    var sudoOf = function(author){ var l = !o.me && o.sudo && o.logins && author ? o.logins[author] : ""; return l || undefined; };
+    // signed in as a user: whose notes are theirs — their ShotGrid name (what notes pulled from there carry), their
+    // login, or a reviewer name the logins table maps to it
+    var meName = "";
+    if (o.me && notes.length){ try { meName = await userName(client, o.me); } catch (e){} }
+    var lc = function(x){ return String(x || "").toLowerCase(); }, me = lc(o.me);   // (logins: any letter case)
+    var named = function(author){ return !!author && !sudoOf(author) && !(me && (lc(author) === me || author === meName || (o.logins && lc(o.logins[author]) === me))); };
     var refused = function(e){ return e && e.status === 400 && /status/i.test(e.message + JSON.stringify(e.body || "")); };
 
     for (var j = 0; j < notes.length; j++){
@@ -628,7 +648,7 @@ var SightShotGrid = (function(){
       var mark = clone(n), md = mark.data;
       try {
         var sudo = sudoOf(nd.author);
-        var subj = subjectOf(link, n, fps, sudo ? "" : nd.author), content = contentOf(n, L);
+        var subj = subjectOf(link, n, fps, named(nd.author) ? nd.author : ""), content = contentOf(n, L);
         if (!sgid){
           prog("Sending note " + (j + 1) + " of " + notes.length + "…");
           var body = { project: { type: "Project", id: link.project.id }, subject: subj, content: content,
@@ -698,7 +718,7 @@ var SightShotGrid = (function(){
           var rp = reps[k];
           if (!rp || rp.event || rp.deleted) continue;
           var rs = st.replies[rp.id] || {}, rsudo = sudoOf(rp.author);
-          var rtext = (rsudo || !rp.author ? "" : rp.author + ": ") + (rp.text || "");
+          var rtext = (named(rp.author) ? rp.author + ": " : "") + (rp.text || "");
           if (!rp.sg){
             if (!(rp.text || "").trim()) continue;
             var mr = await client.create("Reply", { entity: { type: "Note", id: sgid }, content: rtext }, { sudo: rsudo });
@@ -802,7 +822,49 @@ var SightShotGrid = (function(){
   function proxyPrefix(p){ p = String(p).trim(); return /[=]$/.test(p) ? p : p.replace(/\/?$/, "/") + "?url="; }
   function deviceClient(c){
     c = c || {};
-    return createClient({ site: c.site, script: c.script, key: c.key, via: c.proxy ? proxyPrefix(c.proxy) : "" });
+    var user = c.auth === "user";
+    return createClient({ site: c.site, script: user ? "" : c.script, key: user ? "" : c.key, session: user ? c.session || "" : "",
+      via: c.proxy ? proxyPrefix(c.proxy) : "" });
+  }
+  // The browser sign-in on the device (the phone: no server to keep it — Sight's own is app/shotgrid.py signin_start /
+  // signin_poll, the same protocol, docs/SHOTGRID.md "Sign in"): asks the site for an approval page, hands its address to
+  // o.onUrl (the app shows it as a link to tap: a page opened later than the tap is blocked as a popup), then asks
+  // every 2 s whether it was approved -> {session, login}. o.stopped() -> true gives up (resolves null). Through the
+  // connection's proxy when it has one (the site may not answer the app: CORS).
+  async function deviceSignin(c, o){
+    o = o || {};
+    var site = siteUrl(c.site), via = c.proxy ? proxyPrefix(c.proxy) : "", fx = o.fetch || globalThis.fetch.bind(globalThis);
+    if (!site) throw err("Enter the site address (https://…)");
+    var at = function(u){ return via ? via + encodeURIComponent(u) : u; };
+    var form = new URLSearchParams(); form.set("appName", "Sight"); form.set("machineId", o.machine || "Sight Review");
+    var r = await fx(at(site + "/internal_api/app_session_request"), { method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" }, body: form.toString() });
+    if (r.status === 403 || r.status === 404) throw err("This ShotGrid site does not offer browser sign-in — ask its admin, or use an API script", r.status);
+    var j = null; try { j = await r.json(); } catch (e){}
+    if (!r.ok) throw err("ShotGrid did not start the sign-in (" + r.status + ")", r.status, j);
+    var rid = j && j.sessionRequestId, link = j && j.url;
+    if (typeof rid !== "string" || !/^[\w.~-]{1,200}$/.test(rid) || typeof link !== "string") throw err("ShotGrid gave no sign-in page");
+    link = new URL(link, site + "/").href;
+    if (!(/^https:\/\//i.test(link) || link.toLowerCase().indexOf(site.toLowerCase() + "/") === 0) || link.length > 2000) throw err("ShotGrid gave no sign-in page");
+    if (o.onUrl) o.onUrl(link);
+    var stopped = o.stopped || function(){ return false; }, until = Date.now() + (o.limit || 300000);
+    var ok = function(v){ return typeof v === "string" && v.length > 0 && v.length <= 2000 && /^[\x21-\x7e ]+$/.test(v); };
+    for (;;){
+      await new Promise(function(res){ setTimeout(res, o.every || 2000); });
+      if (stopped()) return null;
+      if (Date.now() > until) throw err("Nobody approved the sign-in in time — try again");
+      var p;
+      try { p = await fx(at(site + "/internal_api/app_session_request/" + encodeURIComponent(rid)), { method: "PUT", headers: { Accept: "application/json" } }); }
+      catch (e){ continue; }   // (a moment's network trouble — the phone away from the app: asked again)
+      if (stopped()) return null;
+      if (p.status === 404) throw err("The sign-in was refused or has expired on ShotGrid — try again", 404);
+      if (p.status >= 500) continue;
+      var a = null; try { a = await p.json(); } catch (e){}
+      if (!p.ok) throw err("ShotGrid answered " + p.status, p.status, a);
+      if (!a || !a.approved) continue;
+      if (!ok(a.sessionToken) || !ok(a.userLogin)) throw err("ShotGrid gave no session");
+      return { session: a.sessionToken, login: a.userLogin };
+    }
   }
   // the uploaded movie when it is one (a still is wanted: the Version's picture instead), else the picture.
   // mark: which upload it is — the uploaded movie's attachment id ("" without one, and for the Version's picture: its
@@ -837,6 +899,7 @@ var SightShotGrid = (function(){
   }
   // How Sight signs in (Sight only, 0.177): the user's own account (browser sign-in, as ShotGrid Desktop does it) or
   // an API script. The phone keeps the script (it has no server to hold a session: docs/SHOTGRID.md "Sign in").
+  // (both apps; the phone fills in "script" for a connection from before 0.193 that has a key: mobile/js/trackers.js)
   function authChoice(doc){
     var sel = doc.createElement("select");
     sel.setAttribute("data-auth", "");
@@ -856,11 +919,16 @@ var SightShotGrid = (function(){
   }
   // The settings form (trackers-core.js mountForm renders it in Sight's Settings → Trackers and on the phone).
   var SETTINGS = {
-    required: ["site", "script", "key"],
-    needs: { sight: "site and a sign-in (or an API script name and key)", phone: "site, script name and key" },
-    signin: { mode: "auth", user: "user" },   // Sight: the browser sign-in (makeTrackerBlock; /api/trackers/<key>/signin)
+    // (the phone: per sign-in choice — the browser sign-in's session, or the script's name + key; Sight's server decides)
+    required: function(v){ return v && v.auth === "user" ? ["site", "session"] : ["site", "script", "key"]; },
+    needs: "site and a sign-in (or an API script name and key)",
+    // the browser sign-in — Sight: makeTrackerBlock, /api/trackers/<key>/signin; the phone: deviceSignin, its result
+    // (keep) stored in the connection, kept while the site is (keptWith)
+    // (other: the choice of a phone connection kept from before 0.193 that has a secret — the script)
+    // (name: the user's ShotGrid name, the author of notes on reviews linked to this site while signed in)
+    signin: { mode: "auth", user: "user", other: "script", keep: ["session", "login", "name"], keptWith: ["site"] },
     signOut: { session: "" },                 // Remove also signs out
-    intro: { phone: "Link reviews to ShotGrid Versions and sync notes both ways. A ShotGrid admin makes an API script (Admin → Scripts): its name and key go here and stay on this device." },
+    intro: { phone: "Link reviews to ShotGrid Versions and sync notes both ways. Sign in with your own ShotGrid account (on ShotGrid's own page; notes are posted as you), or with an API script a ShotGrid admin made (Admin → Scripts). The sign-in stays on this device." },
     disconnectTitle: "Remove the saved key: ShotGrid's controls go until it is connected again (the site, script name and logins stay for that)",
     testTitle: "Connect and list the projects",
     saveError: "Check the site address (https://…) and the script name / key",
@@ -868,10 +936,11 @@ var SightShotGrid = (function(){
     fields: [
       { name: "site", label: "Site", type: "text", input: { sight: "url" }, placeholder: "mystudio.shotgrid.autodesk.com", clean: siteUrl,
         title: { sight: "Your studio's ShotGrid (Flow Production Tracking) address, e.g. mystudio.shotgrid.autodesk.com" } },
-      { name: "auth", label: "Sign in with", type: "custom", apps: ["sight"], build: authChoice,
+      { name: "auth", label: "Sign in with", type: "custom", build: authChoice,
         title: "Your own ShotGrid account: Sign in… opens ShotGrid's sign-in page in your browser, notes are posted as you. API script: a script name + key a ShotGrid admin made (Admin → Scripts)." },
-      { name: "account", label: "Account", type: "custom", apps: ["sight"], save: false, build: accountLine, when: { field: "auth", is: "user" },
-        title: "Sign in… opens ShotGrid's own sign-in page in your default browser; approve Sight there. The session is kept by the Sight server only." },
+      { name: "account", label: "Account", type: "custom", save: false, build: accountLine, when: { field: "auth", is: "user" },
+        title: { sight: "Sign in… opens ShotGrid's own sign-in page in your default browser; approve Sight there. The session is kept by the Sight server only.",
+          phone: "Sign in… asks ShotGrid for its sign-in page; open it, approve Sight there, then come back. The session is kept on this device only." } },
       { name: "script", label: "Script name", type: "text", placeholder: "sight", when: { field: "auth", is: "script" }, title: { sight: "An API script made by a ShotGrid admin (Admin → Scripts): its Script Name" } },
       { name: "key", label: "Script key", type: "secret", placeholder: { sight: "none" }, has: "hasKey", keptWith: ["site", "script"], when: { field: "auth", is: "script" },
         lostText: "The key was removed with the old site — enter it again",
@@ -982,7 +1051,9 @@ var SightShotGrid = (function(){
     // o.settings: the connection's settings (Sight: /api/trackers/shotgrid/status, the phone: its connection)
     sync: function(o){
       var st = o.settings || {};
-      return sync(Object.assign({ statusMap: st.statusMap, logins: st.logins, sudo: !!st.sudo }, o));
+      // (signed in as the user: posted as them, never as anyone else — Sight's server drops the sudo too)
+      return sync(Object.assign({ statusMap: st.statusMap, logins: st.logins, sudo: !!st.sudo && st.auth !== "user",
+        me: st.auth === "user" ? st.login || "" : "" }, o));
     },
     // per-kind settings keep their pre-0.107 names (nothing to migrate): Sight's page sight.sg.fields / filter / where /
     // project; the phone's sight-review:sg (the connection), sgfilter, sgfields, sgwhere, sg.project, its thumbnail cache
@@ -990,7 +1061,9 @@ var SightShotGrid = (function(){
     settings: SETTINGS,
     deviceClient: deviceClient,
     deviceHint: function(e, c){ return (!(c && c.proxy) && e instanceof TypeError) ? " — the site may not answer this app directly: set a proxy in Settings → Trackers → ShotGrid" : ""; },
-    deviceNote: function(c){ return c && c.sudo ? "as reviewer" : ""; },
+    deviceSignin: deviceSignin,
+    userName: userName,   // (client, login) -> the user's name there: the author while signed in (both apps)
+    deviceNote: function(c){ return c && c.auth === "user" ? (c.login ? "as " + c.login : "") : c && c.sudo ? "as reviewer" : ""; },
     pictureUrl: function(v, which){ var u = which === "filmstrip" ? v.filmstrip_image : v.image; return typeof u === "string" && u ? u : null; },
     mediaSource: mediaSource,
     download: function(client, url){ return client.download(url); },

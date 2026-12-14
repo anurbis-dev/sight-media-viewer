@@ -2,6 +2,27 @@
 
 Older entries moved out of RECENT.md; newest first. Append-only history.
 
+## 0.189.3 — 2026-12-14 — Tracker record download: an arc runs round its card
+- **What:** while a tracker record (ShotGrid version etc.) is fetched / synced into the cache, a bright arc runs round
+  its library card's frame; the card's content dims as before.
+- **Where:** index.html CSS `.card.trk-busy` (`@property --trk-a`, `trk-run`); class set by `openTrkItem` / card render.
+- **Notes:** the arc is the frame's `::after` (conic gradient masked to the border ring), so the dim goes on the
+  children, not the card. Checked in Edge via Playwright; no review (CSS only).
+
+## 0.189.2 — 2026-12-11 — Compare no longer sticks on "loading" after a jump (range responses capped)
+- **What:** with 8–9 large clips a jump (playhead to the start, loop wrap) held the clock on "loading" for 10 s+
+  although every RAM bar was green; playback also stalled every few seconds. Now it resumes at once.
+- **Where:** `server.py serve_video` (`VIDEO_RANGE_CAP` = 2 MiB per range response); `tests/test_video_range.py`.
+- **Notes:** cause = Chromium's 6 sockets per host held by paused players' open `bytes=N-` responses (backend.md
+  "Video range cap"). compare.js untouched. Repro: 1080p 30 Mbit/s 40 s clips; small clips buffer whole and pass.
+
+## 0.189.1 — 2026-12-11 — ShotGrid Filter ▾ conditions refused (400)
+- **What:** every Filter ▾ condition on a ShotGrid view (seen on Created date) failed: "Missing logical operator".
+- **Where:** shotgrid-core.js `toConditions` (leaves now `[path, relation, value]`, two values as a list),
+  `browseVersions` (base filters passed as arrays); tests filter_unit, pwa_sg_browser, sg_fake (now refuses object leaves).
+- **Notes:** the REST hash format reads any object in `conditions` as a group; `{path, relation, values}` is the RPC
+  API's. Checked live on the site for every field type and an OR group. Coreline's adapter is unaffected.
+
 ## 0.189.0 — 2026-12-11 — Compare: layer chips in a layers panel; timeline lanes scroll
 - **What:** the compare's file chips moved from the bottom bar into a panel over the picture (vertical, first = top of
   the stack), opened by a layers button left of the timeline; reorder / solo / offsets / sound / + Add unchanged. The

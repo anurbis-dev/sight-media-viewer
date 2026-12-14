@@ -35,6 +35,27 @@ function host(rows){
   fake.add("Version", { id: 77, code: "sh010_comp_v003", project: { type: "Project", id: 70, name: "Demo" }, sg_task: { type: "Task", id: 55 }, sg_first_frame: 1001 });
   const client = SG.createClient({ site: fake.site, script: fake.script, key: fake.key, via: "/proxy?url=", fetch: fake.fetch });
 
+  // the phone's browser sign-in (0.193, deviceSignin): the approval page handed over, the session from the approval
+  // makes the client (grant_type=session_token, no sudo); a refused sign-in throws; an ended session says so
+  {
+    const fp = createFakeShotGrid();
+    fp.add("HumanUser", { id: 7, login: "bob", name: "Bob Smith" });
+    fp.add("Project", { id: 70, name: "Demo", archived: false });
+    let page = "";
+    const got = await SG.adapter.deviceSignin({ site: fp.site }, { fetch: fp.fetch, every: 5, onUrl: (u) => { page = u; fp.approveSignin("bob"); } });
+    assert.ok(page.startsWith(fp.site + "/") && got.login === "bob" && got.session, JSON.stringify(got));
+    const fetch0 = globalThis.fetch; globalThis.fetch = fp.fetch;   // (deviceClient uses the global fetch)
+    try {
+      const dc = SG.adapter.deviceClient({ site: fp.site, auth: "user", session: got.session, script: "sight", key: "secret" });
+      assert.deepStrictEqual((await dc.projects()).map((p) => p.name), ["Demo"]);
+      assert.ok(fp.log.some((l) => /access_token/.test(l)));
+      await assert.rejects(SG.adapter.deviceSignin({ site: fp.site }, { fetch: fp.fetch, every: 5, onUrl: () => fp.denySignin() }), /refused or has expired/);
+      assert.strictEqual(await SG.adapter.deviceSignin({ site: fp.site }, { fetch: fp.fetch, every: 5, stopped: () => true }), null);
+      fp.endSessions();
+      await assert.rejects(SG.adapter.deviceClient({ site: fp.site, auth: "user", session: got.session }).projects(), (e) => e.expired && /sign in again/.test(e.message));
+    } finally { globalThis.fetch = fetch0; }
+  }
+
   // wrong key
   await assert.rejects(SG.createClient({ site: fake.site, script: "sight", key: "bad", fetch: fake.fetch }).projects(), /refused/);
   assert.deepStrictEqual((await client.projects()).map((p) => p.name), ["Demo"]);
@@ -142,6 +163,26 @@ function host(rows){
   // and that reply text does not come back with the prefix
   r = await SG.sync(Object.assign({}, base, { client: c2, link: await SG.loadVersion(c2, 2), state: {}, sudo: false, getRows: h3.getRows, importPackage: h3.importPackage, pictures: h3.pictures }));
   assert.strictEqual(h3.rows[0].data.replies[0].text, "yo");
+
+  // signed in as the user (0.193): all posted as them, sudo ignored; their own notes / replies without a name (matched
+  // by their ShotGrid name), anyone else's with it
+  {
+    const fu = createFakeShotGrid();
+    fu.add("HumanUser", { id: 7, login: "bob", name: "Bob Smith" });
+    fu.add("Project", { id: 1, name: "P" });
+    fu.add("Version", { id: 2, code: "v1", project: { type: "Project", id: 1 } });
+    const got = await SG.adapter.deviceSignin({ site: fu.site }, { fetch: fu.fetch, every: 5, onUrl: () => fu.approveSignin("bob") });
+    const cu = SG.createClient({ site: fu.site, session: got.session, fetch: fu.fetch });
+    const N3 = "00000000000000a3", R2 = "00000000000000e2", R3 = "00000000000000e3";
+    const hu = host([note(N1, "Mine", { author: "Bob Smith", ctx: null, replies: [{ id: R2, text: "ok", author: "Cid", created: T0 + 1 }] }),
+      note(N3, "Theirs", { ctx: null, replies: [{ id: R3, text: "fixed", author: "Bob Smith", created: T0 + 2 }] })]);
+    r = await SG.adapter.sync(Object.assign({}, base, { client: cu, link: await SG.loadVersion(cu, 2), state: {}, getRows: hu.getRows, importPackage: hu.importPackage, pictures: hu.pictures,
+      settings: { auth: "user", login: "bob", sudo: true, logins: { Ann: "ann" }, statusMap: {} } }));
+    assert.deepStrictEqual(r.errors, []);
+    const subj = [...fu.db.Note.values()].map((x) => [x.subject, x.user && x.user.id]).sort();
+    assert.deepStrictEqual(subj, [["Ann — v1", 7], ["v1", 7]]);
+    assert.deepStrictEqual([...fu.db.Reply.values()].map((x) => x.content).sort(), ["Cid: ok", "fixed"]);
+  }
 
   // ---- review findings (0.99.0) ----
   {

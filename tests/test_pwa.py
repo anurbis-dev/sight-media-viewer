@@ -694,6 +694,10 @@ class RoundTrip(unittest.TestCase):
             r = subprocess.run([NODE, str(ROOT / "tests" / "pwa_sg_browser.cjs"), self.base, site, str(self.tmp)],
                                capture_output=True, text=True, timeout=300, cwd=ROOT / "tests")
             self.assertEqual(r.returncode, 0, r.stdout[-2000:] + r.stderr[-4000:])
+            # the phone's browser sign-in with the user's own account (0.193)
+            r = subprocess.run([NODE, str(ROOT / "tests" / "pwa_sg_signin.cjs"), self.base, site],
+                               capture_output=True, text=True, timeout=300, cwd=ROOT / "tests")
+            self.assertEqual(r.returncode, 0, r.stdout[-2000:] + r.stderr[-4000:])
             # two sites of ShotGrid at once (0.110): the old single connection migrated, a tab per site, one disconnected
             fake2 = subprocess.Popen([NODE, str(ROOT / "tests" / "sg_fake_server.cjs")], stdout=subprocess.PIPE, text=True)
             try:

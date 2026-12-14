@@ -16,6 +16,32 @@ Entry format (heading must be exactly `## <version> — <YYYY-MM-DD> — <title>
 
 Add new entries directly below this line.
 
+## 0.193.2 — 2026-12-14 — Author = the tracker user's name when signed in
+- **What:** on a file (Sight) / review (phone) linked to a tracker signed in with the user's own account, new notes,
+  replies and state changes carry the user's ShotGrid name; the typed-in name only for local reviews (owner).
+- **Where:** `shotgrid-core.js` `userName`; `annotate.js` `reviewer()` → `trkAuthor` / `trkMe` (`TRKCHK.linked`);
+  `mobile/js/trackers.js` `reviewAuthor`, the name stored at sign-in; `mobile/js/app.js` `author()`; tests
+  `test_sg_author_ui` + `sg_author_e2e.cjs`, `pwa_sg_signin.cjs`.
+- **Notes:** Sight knows a file is linked after `trkCheck` (~0.3 s after opening); a note written before that takes the
+  typed-in name. Exports of several reviews (the phone's bundle) keep the typed-in name.
+
+## 0.193.1 — 2026-12-14 — ShotGrid: who wrote a note, when signed in as the user
+- **What:** signed in with the user's own account (Sight and phone), notes / replies of that user go without a name (posted as
+  them); anyone else's carry their name in the subject / reply text. Before, a stored "Post as the reviewer" dropped the names.
+- **Where:** `shotgrid-core.js` `sync` (`o.me`, `named()`; one HumanUser search by login for the user's ShotGrid name),
+  `adapter.sync` (no sudo, `me` = the signed-in login); test `sg_unit`.
+- **Notes:** "theirs" = author equal to their ShotGrid name, their login, or a logins-table name mapped to their login
+  (logins in any letter case).
+
+## 0.193.0 — 2026-12-14 — Phone: ShotGrid sign-in with the user's own account
+- **What:** the phone's ShotGrid settings get *Sign in with: My ShotGrid account / API script* and *Sign in…* — the same
+  Autodesk sign-in as Sight (approve on ShotGrid's page, notes posted as you); a new connection offers it first.
+- **Where:** `shotgrid-core.js` (`deviceSignin`, createClient `session`, fields `auth`/`account` on both apps, `required` as a
+  function, `signin.keep`), `trackers-core.js` (`requiredOf`, phone `when` hiding), `mobile/js/trackers.js` (Sign in…, the
+  session kept with the site, Disconnect = signOut), mobile CSS; tests `pwa_sg_signin.cjs`, `sg_unit`, `test_trackers`, pwa_sg*.
+- **Notes:** no re-login window on the phone (an ended session errors with "sign in again"); a site that does not answer the app
+  needs the proxy for `internal_api` too. A first try with login + password was dropped (owner: ShotGrid signs in via Autodesk).
+
 ## 0.192.4 — 2026-12-14 — Lightbox: no RAM read-out beside the video bar
 - **What:** the "RAM used / limit MB" text right of the lightbox play bar is gone (owner: not needed there; maybe elsewhere later).
 - **Where:** index.html (`.vmem` span + CSS, the clear on open), `video-bar.js` `paintVBar`, `labels.js` `vbar.ram`; tests
@@ -71,24 +97,3 @@ Add new entries directly below this line.
   notes with captions synced before get one content update. Pull reads back only Frame / Picture blocks (same picture on
   every client); View / Sheet / Attached picture numbers differ per client, so those texts stay Sight's. Baseline
   `seen.loc` stops two clients rewriting the Note in turn (SHOTGRID.md note row). Phone shares the core.
-
-## 0.189.3 — 2026-12-14 — Tracker record download: an arc runs round its card
-- **What:** while a tracker record (ShotGrid version etc.) is fetched / synced into the cache, a bright arc runs round
-  its library card's frame; the card's content dims as before.
-- **Where:** index.html CSS `.card.trk-busy` (`@property --trk-a`, `trk-run`); class set by `openTrkItem` / card render.
-- **Notes:** the arc is the frame's `::after` (conic gradient masked to the border ring), so the dim goes on the
-  children, not the card. Checked in Edge via Playwright; no review (CSS only).
-
-## 0.189.2 — 2026-12-11 — Compare no longer sticks on "loading" after a jump (range responses capped)
-- **What:** with 8–9 large clips a jump (playhead to the start, loop wrap) held the clock on "loading" for 10 s+
-  although every RAM bar was green; playback also stalled every few seconds. Now it resumes at once.
-- **Where:** `server.py serve_video` (`VIDEO_RANGE_CAP` = 2 MiB per range response); `tests/test_video_range.py`.
-- **Notes:** cause = Chromium's 6 sockets per host held by paused players' open `bytes=N-` responses (backend.md
-  "Video range cap"). compare.js untouched. Repro: 1080p 30 Mbit/s 40 s clips; small clips buffer whole and pass.
-
-## 0.189.1 — 2026-12-11 — ShotGrid Filter ▾ conditions refused (400)
-- **What:** every Filter ▾ condition on a ShotGrid view (seen on Created date) failed: "Missing logical operator".
-- **Where:** shotgrid-core.js `toConditions` (leaves now `[path, relation, value]`, two values as a list),
-  `browseVersions` (base filters passed as arrays); tests filter_unit, pwa_sg_browser, sg_fake (now refuses object leaves).
-- **Notes:** the REST hash format reads any object in `conditions` as a group; `{path, relation, values}` is the RPC
-  API's. Checked live on the site for every field type and an OR group. Coreline's adapter is unaffected.

@@ -54,6 +54,7 @@ const KEY = "shotgrid:" + new URL(site).host;   // the tracker key the review's 
   await p.tap('.sheet .menu button:has-text("ShotGrid")');
   await p.waitForSelector(".sheet form.trkform");
   await p.fill(".trkform input[name=site]", site);
+  await p.selectOption(".trkform select[data-auth]", "script");   // (a new connection offers the account first, 0.193)
   await p.fill(".trkform input[name=script]", "sight");
   await p.fill(".trkform input[name=key]", "secret");
   await p.tap('.trkform button:has-text("Test")');

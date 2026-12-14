@@ -828,7 +828,9 @@ export function createAnnotator(host){
     try { paintStamp(true); paintStampPop(); } catch {}
   });
   // The author of notes, replies, state events and the review state (Sight: the typed reviewer name).
-  const reviewer = () => host.author?.() || "";
+  // Who writes: on a file linked to a tracker signed in with the user's own account, that user's name there (trkAuthor);
+  // else the name typed in (the You panel — local reviews)
+  const reviewer = () => trkAuthor() || host.author?.() || "";
   // The export kinds the store offers ("pdf" | "html" | "zip" | "package"): every one when it has exportReview and
   // names no exportKinds (Sight), only the listed ones when it does (Coreline: ["package"]), none without exportReview.
   const exportKind = (k) => !!store.exportReview && (!Array.isArray(store.exportKinds) || store.exportKinds.includes(k));
@@ -912,7 +914,7 @@ export function createAnnotator(host){
   // The tracker link popover's state (see "Trackers" below) — kind: the tracker it is open for; per file: msg / picking
   // belong to the file they were made for; projects to the site they were read from; busy: the kind syncing ("" none)
   const trkState = { key: "", busy: "", busyAid: "", msg: "", picking: false, projects: null, projSite: "", aid: "" };   // key: the tracker key whose popover is open
-  const TRKCHK = { aid: "", gen: 0, remote: new Map() };   // the tracker's notes on the open file (trkCheck)
+  const TRKCHK = { aid: "", gen: 0, remote: new Map(), linked: new Set() };   // the tracker's notes on the open file (trkCheck); linked: its tracker keys
   async function load(a){
     const token = {};
     S.loading = token;
@@ -4161,6 +4163,30 @@ export function createAnnotator(host){
     if (!st.configured) throw new Error(`${A.name} is not connected: Settings → Trackers`);
     return { st, A, client: A.serverClient(st.site, key) };
   }
+  // The author on a file linked to a tracker signed in with the user's own account (its /api/trackers entry carries the
+  // login only then): the user's name there (adapter.userName, once per site and login), the login until it is known.
+  const TRK_ME = new Map();   // "<key>|<login>" -> name ("" = none / not known yet)
+  function trkMe(t){
+    const k = t.key + "|" + t.login;
+    if (!TRK_ME.has(k)){
+      TRK_ME.set(k, (async () => {
+        try { const { A, client } = await trkClient(t.key); const nm = A.userName ? await A.userName(client, t.login) : ""; TRK_ME.set(k, nm); return nm; }
+        catch { TRK_ME.delete(k); return ""; }   // (asked again next time)
+      })());
+    }
+    const v = TRK_ME.get(k);
+    return typeof v === "string" ? Promise.resolve(v) : v;
+  }
+  function trkAuthor(){
+    if (!S.asset || TRKCHK.aid !== S.asset.id || !TRKCHK.linked.size) return "";
+    for (const t of trkConnected()){
+      if (!t.login || !TRKCHK.linked.has(t.key)) continue;
+      const v = TRK_ME.get(t.key + "|" + t.login);
+      if (typeof v !== "string") trkMe(t);
+      return (typeof v === "string" && v) || t.login;
+    }
+    return "";
+  }
   // A tracker web page as a link (opens in the browser; a click on it is not a click on its note card: onListClick).
   const extLink = (url, label, bold) => `<a class="an-ext" href="${esc(url)}" target="_blank" rel="noopener">${bold ? `<b>${esc(label)}</b>` : esc(label)}</a>`;
   // Note / reply authors as links to their tracker user pages (the adapter's optional userPages): only on a note synced
@@ -4293,15 +4319,18 @@ export function createAnnotator(host){
         else if (a === "pick"){ trkState.picking = true; trkState.msg = ""; trkPaint(); }
         else if (a === "back"){ trkState.picking = false; trkPaint(); }
         else if (a === "known") trkLink(key, A.linkedIdOf([...S.items.values()], A.siteHost(st.site)));
-        else if (a === "unlink") trkApi(key, `link/${encodeURIComponent(aid)}`, { method: "DELETE" }).then(() => { trkState.msg = ""; trkPaint(); });
+        else if (a === "unlink") trkApi(key, `link/${encodeURIComponent(aid)}`, { method: "DELETE" }).then(() => { if (TRKCHK.aid === aid) TRKCHK.linked.delete(key); trkState.msg = ""; trkPaint(); });
       };
     });
   }
   async function trkLink(key, id){
+    const aid = S.asset?.id;   // (the file the pick was made on: another one opened meanwhile is not linked)
     try {
+      if (!aid) return;
       const { client, A } = await trkClient(key);
       const link = await A.loadLink(client, id);
-      await trkApi(key, `link/${encodeURIComponent(S.asset.id)}`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ link }) });
+      await trkApi(key, `link/${encodeURIComponent(aid)}`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ link }) });
+      if (TRKCHK.aid === aid && S.asset?.id === aid){ TRKCHK.linked.add(key); const t = trkConnected().find((x) => x.key === key); if (t?.login) trkMe(t); }
       if (trkState.key === key){ trkState.picking = false; trkState.msg = TH("trk.linked", { name: `<b>${esc(A.linkLabel(link))}</b>` }); }
     } catch (e){ if (trkState.key === key) trkState.msg = esc(e.message); }
     trkPaint();
@@ -4391,9 +4420,9 @@ export function createAnnotator(host){
   // the one stopped on.
   async function trkCheck(){
     const a = S.asset, gen = ++TRKCHK.gen;
-    if (!a || isBoard() || S.kind === "audio" || !can("write") || !store.trackers || locked()){ TRKCHK.aid = a?.id || ""; TRKCHK.remote = new Map(); paintTrkStale(); return; }
+    if (!a || isBoard() || S.kind === "audio" || !can("write") || !store.trackers || locked()){ TRKCHK.aid = a?.id || ""; TRKCHK.remote = new Map(); TRKCHK.linked = new Set(); paintTrkStale(); return; }
     const aid = a.id;
-    if (TRKCHK.aid !== aid){ TRKCHK.aid = aid; TRKCHK.remote = new Map(); paintTrkStale(); }
+    if (TRKCHK.aid !== aid){ TRKCHK.aid = aid; TRKCHK.remote = new Map(); TRKCHK.linked = new Set(); paintTrkStale(); }
     const list = trkConnected().filter((t) => trkAdapter(t.key)?.openNotes && trkAdapter(t.key)?.noteKey);
     if (!list.length) return;
     await new Promise((r) => setTimeout(r, 300));
@@ -4405,7 +4434,9 @@ export function createAnnotator(host){
       try {
         cur = await trkApi(key, `link/${encodeURIComponent(aid)}`);
         if (gen !== TRKCHK.gen) return;
-        if (!cur?.link){ TRKCHK.remote.delete(key); continue; }
+        if (!cur?.link){ TRKCHK.remote.delete(key); TRKCHK.linked.delete(key); continue; }
+        TRKCHK.linked.add(key);
+        if (t.login) await trkMe(t);   // (the author's name ready before a note is written: reviewer())
         const c = await trkClient(key);
         st = c.st;
         const id = A.linkId(cur.link);

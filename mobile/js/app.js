@@ -14,7 +14,7 @@ import * as M from "./model.js";
 import { gatherReport, toHtml, toPdf, fmtDate } from "./report.js";
 import { runHotkeys } from "../core/keys.js";
 import { createPlate } from "../core/caption-plate.js";
-import { trackerSheet, trackerBrowser, userSheet, trackers, trackerDisconnect, connectTracker, trackerSettings, trackerLabel, TRACKER_KINDS, linkReview, reviewLink, setReviewLink, reviewLinkLabel, pageLink, authorPage } from "./trackers.js";
+import { trackerSheet, trackerBrowser, userSheet, trackers, trackerDisconnect, connectTracker, trackerSettings, trackerLabel, TRACKER_KINDS, linkReview, reviewLink, setReviewLink, reviewAuthor, reviewLinkLabel, pageLink, authorPage } from "./trackers.js";
 
 const RC = window.SightReviewCore, DRAW = window.SightReviewDraw;
 if (DRAW.css) DRAW.css();  // its floating bar (.rd-panel) dresses the player's header and transport too
@@ -241,7 +241,10 @@ async function setName(){
   try { localStorage.setItem("sight-review:name", who); } catch {}
   return true;
 }
-const ensureName = async () => !!who || setName();
+// Who writes on the open review: the tracker user's name on one linked to a tracker signed in with the user's own
+// account (trackers.js reviewAuthor), else the name typed in (local reviews).
+const author = () => (R && R.meta ? reviewAuthor(R.meta, who) : who);
+const ensureName = async () => !!author() || setName();
 
 // ---- current review ----------------------------------------------------------------------------
 // R: {meta (the reviews record), rows, file, url, video, grab, fps, frames: Map(tag → {blob, w, h,
@@ -4149,7 +4152,7 @@ function noteCard(n){
 }
 async function quickState(n, s){
   if (!await ensureName()) return;
-  M.setNoteState(n, s, who);
+  M.setNoteState(n, s, author());
   dirty();
 }
 // Every frame a video note's thread is on: the frames it stands on (noteTimes) and the ones its
@@ -4212,10 +4215,10 @@ function sendReply(n, text, shots, state, draw){
   // On the note's own frame: the note's ctx (its hold too, FORMAT.md); on another frame its own.
   const own = (fc) => is3d() ? !fc || !fc.vk || !c || fc.vk === c.vk : !fc || fc.t == null || !c || c.t == null || frameKey(fc.t) === frameKey(c.t);
   if (text || shots.length || draw){
-    const r = M.addReply(n, { text, author: who, shots }, t);
+    const r = M.addReply(n, { text, author: author(), shots }, t);
     drawFrames(draw).forEach((x) => { const fc = x.frame && x.frame.ctx; R.rows.push(...M.drawingRows(x.items, { note: n.id, reply: r.id, ctx: M.drawCtx(own(fc) ? c : fc), z: M.maxZ(R.rows) + 1 }, t)); });
   }
-  if (state) M.setNoteState(n, state, who, t + 1);
+  if (state) M.setNoteState(n, state, author(), t + 1);
   dirty();
 }
 function replyEntry(n, r){
@@ -4577,7 +4580,7 @@ function paintNewBar(){
       const t = now(), ctx = draw ? draw.frame.ctx : ctxNow(true);
       // A 3D note keeps the look it was written with (FORMAT.md ctx.v3d): Sight puts it back when the note opens.
       const nctx = ctx && is3d() && R.v3d && !R.v3d.isSplat ? Object.assign({}, ctx, { v3d: M.v3dOfLook({ ...R.v3d.shading, light: R.v3d.light }, ctx.explode) }) : ctx;
-      const n = M.newNote({ text, author: who, ctx: nctx, shots }, t);
+      const n = M.newNote({ text, author: author(), ctx: nctx, shots }, t);
       R.rows.push(n);
       // Every frame drawn on goes with the note, each drawing on its own frame.
       drawFrames(draw).forEach((x) => R.rows.push(...M.drawingRows(x.items, { note: n.id, ctx: M.drawCtx(x.frame.ctx || ctx), z: M.maxZ(R.rows) + 1 }, t)));
@@ -5280,7 +5283,7 @@ async function trkPictures(ids, opt){
   // (report pictures carry no shot id: pictures pulled from ShotGrid are left out by id before the report is made)
   const rows = skip.size ? R.rows.map((r) => r.kind === "note" && want.has(r.id) && (r.data.shots || []).some((s) => skip.has(s))
     ? Object.assign({}, r, { data: Object.assign({}, r.data, { shots: r.data.shots.filter((s) => !skip.has(s)) }) }) : r) : R.rows;
-  const p = await gatherReport({ asset: Object.assign({}, R.meta.asset), rows, fps: R.fps, author: who, appLabel: APP_LABEL, src: reportSrc() });
+  const p = await gatherReport({ asset: Object.assign({}, R.meta.asset), rows, fps: R.fps, author: author(), appLabel: APP_LABEL, src: reportSrc() });
   p.notes.forEach((n) => { if (want.has(n.id)) out.set(n.id, [n.frame].concat(n.shots || []).filter((x) => x && x.blob).map((x, i) => ({ blob: x.blob, name: "pic" + (i + 1) }))); });
   return out;
 }
@@ -5298,7 +5301,7 @@ async function exportReport(type){
   try {
     const a = Object.assign({}, R.meta.asset);
     await refShots(R);  // reference images' pictures known before they are burned into the report
-    const payload = await gatherReport({ asset: a, rows: R.rows, fps: R.fps, author: who, appLabel: APP_LABEL, src: reportSrc(), progress: (i, n) => b.set(`Frames ${i + 1} / ${n}…`) });
+    const payload = await gatherReport({ asset: a, rows: R.rows, fps: R.fps, author: author(), appLabel: APP_LABEL, src: reportSrc(), progress: (i, n) => b.set(`Frames ${i + 1} / ${n}…`) });
     if (a.kind === "video" && payload.notes.some((n) => !n.frame) && !R.grab) toast("Some frames are not on this device: pick the video again to include them", 5000);
     if (a.kind === "model3d" && payload.notes.some((n) => !n.frame) && !R.v3d) toast("Some views are not on this device: pick the model again to include them", 5000);
     b.set(type === "pdf" ? "Laying out the pages…" : "Writing the page…");
@@ -5325,7 +5328,7 @@ async function packageOf(key){
     const s = await DB.get("shots", id).catch(() => null);
     if (s) shots[id] = await blobToDataUrl(s.blob);
   }
-  return { key, meta, mark: meta.changed, pkg: M.buildPackage({ asset: meta.asset, rows, shots, author: who, app: APP_LABEL + " (phone)" }) };
+  return { key, meta, mark: meta.changed, pkg: M.buildPackage({ asset: meta.asset, rows, shots, author: reviewAuthor(meta, who), app: APP_LABEL + " (phone)" }) };
 }
 // Never sent (no mark: made here, or before 0.77) counts as changed; sending more than needed is harmless.
 const isChanged = (m) => m.changed !== false;
@@ -5343,7 +5346,7 @@ async function exportSrev(){
   if (!await ensureName()) return;
   const p = await packageOf(R.meta.key);
   if (!p) return;
-  const name = safeName(stemOf(R.meta.asset.name) + " review" + (who ? " - " + who : "")) + ".srev";
+  const name = safeName(stemOf(R.meta.asset.name) + " review" + (author() ? " - " + author() : "")) + ".srev";
   offerFile(new Blob([JSON.stringify(p.pkg)], { type: "application/json" }), name, "Review file", () => markSent([p]));
 }
 // A group's reply for Sight: one bundle (FORMAT.md "Bundle") of its reviews changed since the last send —
@@ -5351,7 +5354,7 @@ async function exportSrev(){
 // the user moved to another group still goes back. The bundle keeps the id of the bundle it answers
 // (a group made here: its own id).
 async function exportBundle(g){
-  if (!await ensureName()) return;
+  if (!who && !await setName()) return;   // (several reviews: the typed-in name, whatever review is open — not author())
   await flush();
   const cur = loadGroups().find((x) => x.id === g.id) || g, bid = cur.bundle || cur.id;
   const all = await DB.all("reviews").catch(() => []), byKey = new Map(all.map((m) => [m.key, m]));

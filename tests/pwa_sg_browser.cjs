@@ -27,6 +27,7 @@ const FILTER = "sight-review:sgfilter@" + new URL(site).host;   // the quick fil
   await p.tap('.sheet button:has-text("Connect a tracker…")');
   await p.tap('.sheet .menu button:has-text("ShotGrid")');
   await p.waitForSelector(".sheet form.trkform");
+  await p.selectOption(".trkform select[data-auth]", "script");   // (a new connection offers the account first, 0.193)
   await p.fill(".trkform input[name=site]", site); await p.fill(".trkform input[name=script]", "sight"); await p.fill(".trkform input[name=key]", "secret");
   await p.tap('.trkform button:has-text("Save")');
   await p.waitForSelector(".hometabs");

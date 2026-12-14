@@ -516,7 +516,9 @@
   brings it back to that frame. The texts of 3D views, sheets and attached pictures are edited in Sight only. Later edits travel on the next sync (the later edit
   wins). Deleting a note does not delete it on the other side. The phone app has the same: the + of Sources → *Add Tracker* → ShotGrid
   (later *ShotGrid settings…*) and *Export and more → ShotGrid…*; if the site does not answer the phone app, put a proxy's address in
-  the connection (`tools/sg-proxy-worker.js`, a Cloudflare Worker). In Sight (not yet the phone app), when a linked file opens its tracker's notes are read: a
+  the connection (`tools/sg-proxy-worker.js`, a Cloudflare Worker). On the phone too *Sign in with* offers **My ShotGrid account**:
+  tap *Sign in…*, then *open the sign-in page*, approve Sight on ShotGrid's page and come back — the app connects (notes
+  are posted as you); *Disconnect* signs out. An API script works as before. In Sight (not yet the phone app), when a linked file opens its tracker's notes are read: a
   file with no notes of its own is synced at once; otherwise, while the notes here and there differ (a note on one side
   only, or resolved on one side and open on the other), its **SG ▾** (or **CL ▾**) button turns amber — open it and
   *Sync now*. While a sync runs, the review panel is shut under a *Syncing…* cover. In **SG ▾** the *Linked to* line's
@@ -539,7 +541,9 @@
 - **You (reviewer name, tracker logins)** — the round person button (your initials once you have a name) at the top
   of the sidebar, and the same button in the review panel's header: your reviewer name (stored with every note) and
   a row per connected tracker with its state dot (its site, *Settings…* opens its settings window); with none
-  connected it holds only the name. On the phone it sits at the left of the home bar.
+  connected it holds only the name. On the phone it sits at the left of the home bar. The name is for local reviews:
+  on a file / review linked to a tracker you are signed in to with your own account (ShotGrid: *My ShotGrid account*),
+  notes, replies and state changes carry your name on that tracker instead.
 - **ShotGrid in the sidebar** — once ShotGrid is connected, *ShotGrid · <site>* is a row under Sources. Its dot blinks
   green while Sight is connecting or reading, blinks orange on an error answer and turns red if the site does not
   answer; the row stays until you remove it. Open it for the projects and click one: its Versions fill the library grid as tiles, newest first
