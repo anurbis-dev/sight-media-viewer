@@ -3895,7 +3895,7 @@ export function createAnnotator(host){
         <button type="button" class="an-ib" data-act="close" title="${TH("panel.close.title")}">${ICON.close}</button>
       </div>
       <div class="an-lock" hidden></div>
-      <div class="an-syncov" hidden role="status"><span class="an-spin"></span><span>${TH("trk.syncing")}</span></div>
+      <div class="an-syncov" hidden role="status"><span class="ld ld-col">${TH("trk.syncing")}</span></div>
       <div class="an-menu" hidden>
         <button type="button" data-ex="pdf">${TH("ex.pdf")}</button>
         <button type="button" data-ex="html" title="${TH("ex.html.title")}">${TH("ex.html")}</button>
@@ -7462,13 +7462,11 @@ function injectStyles(){
 /* Out of sync with the tracker (trkStale): amber link button, and Sync in its popover. */
 .an-trks .an-ib.stale { color: #ffd60a; box-shadow: inset 0 0 0 1px rgb(255 214 10 / .7); background: rgb(255 214 10 / .1); }
 .an-trk [data-trk=sync].stale:not(:disabled) { color: #ffd60a; }
-/* A tracker sync running (paintSyncing): the panel below the header shut under a cover with a spinner. */
+/* A tracker sync running (paintSyncing): the panel below the header shut under a cover with the app's loading mark
+   (.ld .ld-col, defined by the host page: index.html / mobile/index.html; never a generic spinner). */
 .an-syncov { position: absolute; left: 0; right: 0; top: 45px; bottom: 0; z-index: 21; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; background: rgb(20 20 23 / .72); color: var(--an-fg, var(--fg)); font-size: 13px; }
 .an-syncov[hidden] { display: none; }
 .an-panel.an-syncing > :not(.an-ph):not(.an-syncov):not(.an-trk) { opacity: .45; }
-.an-spin { width: 30px; height: 30px; box-sizing: border-box; border-radius: 50%; border: 3px solid rgb(255 255 255 / .2); border-top-color: var(--an-accent, var(--accent, #4c9aff)); animation: an-spin .9s linear infinite; }
-@keyframes an-spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .an-spin { animation-duration: 3s; } }
 .an-ib.sm { height: 22px; min-width: 22px; padding: 0; }
 .an-ib.sm svg { width: 14px; height: 14px; }
 .an-menu { position: absolute; right: 40px; top: 42px; z-index: 22; display: flex; flex-direction: column; padding: 4px; min-width: 210px; border-radius: 10px; background: rgb(22 22 25 / .97); border: 1px solid var(--an-border, var(--border)); box-shadow: 0 20px 50px rgb(0 0 0 / .5); }

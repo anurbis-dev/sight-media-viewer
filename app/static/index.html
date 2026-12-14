@@ -700,8 +700,6 @@ body.light-split .cmp { left: var(--light-l, 0px); border-left: 1px solid var(--
 /* (the clock texts, the track, the icon and speed buttons look as in the compare: video-timeline.js .tl-*) */
 .vtime { min-width: 44px; }
 .vtime.dur { text-align: right; }
-.vtime.vmem { min-width: 96px; text-align: right; font-size: 11px; color: var(--subtle); }
-.vtime.vmem:empty { display: none; }
 .vtime.vcur { min-width: 40px; cursor: text; border-radius: 4px; touch-action: none; user-select: none; }
 .vtime.vcur:hover { color: var(--fg); background: var(--surface-3); }
 .vtime-in { width: 104px; height: 24px; padding: 0 6px; font: inherit; font-size: 13px; font-variant-numeric: tabular-nums; color: var(--fg); background: var(--surface-2); border: 1px solid var(--accent); border-radius: 4px; outline: none; }
@@ -2277,12 +2275,12 @@ function trkMaybeMore(W){
 // file, then that file opens. A copy already in the cache opens at once while the tracker is asked whether the record
 // still exists and the copy is current; the notes panel stays locked until it answers (a note on a deleted or replaced
 // record would conflict with the tracker). A record deleted there: the panel asks to delete the copy or keep it unlinked.
-let trkOpening = null;
+let trkOpening = null, trkFetching = null;   // trkFetching: the record whose media is being downloaded (its card's arc)
 async function openTrkItem(a){
   if (trkOpening) return;
   trkOpening = a.id;
   const L = trkList, src = trkSrc, tn = src.tracker.name, one = trkMedia().one;
-  cardPool.get(a.id)?.classList.add("trk-busy");
+  const fetching = () => { trkFetching = a.id; cardPool.get(a.id)?.classList.add("trk-busy"); };   // only a real download runs the arc
   const here = () => !!L && trkList === L;   // still in the project this open started in
   const show = (asset) => { trkLight = { item: a.id, asset: asset.id }; trkReviewChanged(asset.id); if (light) showInLight(asset); else toggleLight(asset); };   // (linked now: its review joins the tile)
   let local = null, held = false;   // held: the lock stays (an error or a question) when this open ends
@@ -2300,12 +2298,14 @@ async function openTrkItem(a){
         const shown = !!light && light.id === local.id;
         if (shown) closeLight();
         flash(`Downloading the new upload of ${a.name} from ${tn}…`, 120000);
+        fetching();
         j = await src.open1(a);
         if (shown && here()) show(j.asset);
       } else if (light && light.id === local.id && j.asset.id !== local.id) show(j.asset);
       annot.lock(local.id);   // confirmed (or replaced): settled even if the project was left meanwhile
     } else {
       flash(`Syncing with ${tn} and downloading ${a.name}…`, 120000);
+      fetching();
       j = await src.open1(a);
       if (!here()) return;
       show(j.asset);
@@ -2325,7 +2325,7 @@ async function openTrkItem(a){
     } else flash(`Could not open the ${one}: ${e.message}`, 5000);
   } finally {
     if (local && !held) annot.lock(local.id);
-    trkOpening = null; cardPool.get(a.id)?.classList.remove("trk-busy");
+    trkOpening = trkFetching = null; cardPool.get(a.id)?.classList.remove("trk-busy");
   }
 }
 // A record deleted on the tracker. Without a local copy there is nothing to decide; with one, the notes panel asks:
@@ -3651,6 +3651,31 @@ async function api(path, opts){
   return ct.includes("json") ? r.json() : r;
 }
 
+// Outside links (tracker pages, the sign-in page again) open in the user's default browser, as a tab of the one
+// already running: Sight's window is an Edge --app window, where target=_blank gives a bare Edge popup of Sight's
+// own profile. Only in that window on this machine (the server refuses others); a phone / LAN page keeps the plain
+// link, and a failed call falls back to it too.
+const IS_APP_WINDOW = ["127.0.0.1", "localhost", "[::1]", "::1"].includes(location.hostname)
+  && new URLSearchParams(location.search).has("app");   // the launcher's ?app=1; a Sight tab in the user's own browser keeps its links
+function outsideLink(e){
+  const a = e.target.closest?.("a[href]");
+  if (!a || a.hasAttribute("download")) return null;
+  let u;
+  try { u = new URL(a.href, location.href); } catch { return null; }
+  return /^https?:$/.test(u.protocol) && u.origin !== location.origin ? u.href : null;
+}
+function openOutside(e){
+  if (!IS_APP_WINDOW || e.defaultPrevented || (e.type === "auxclick" && e.button !== 1)) return;
+  const href = outsideLink(e);
+  if (!href) return;
+  e.preventDefault();
+  fetch("/api/open-url", { method: "POST", headers: { "content-type": "application/json", "X-Sight": "1" }, body: JSON.stringify({ url: href }) })
+    .then((r) => r.ok ? r.json() : null).catch(() => null)
+    .then((r) => { if (!r?.opened) window.open(href, "_blank", "noopener"); });
+}
+document.addEventListener("click", openOutside, true);   // capture: a panel that stops the click must not keep it
+document.addEventListener("auxclick", openOutside, true);
+
 // The zoom settings for the library tiles' and the notes pictures' zoom drag: the theme's, at Speed ÷ Tile divider
 // (Settings → Zoom), so sizing thumbnails is tuned apart from zooming a picture in the preview.
 function tileZoomSettings(){
@@ -4038,7 +4063,7 @@ function ensureCard(a, i, L, pos){
   const capb = !L.compact && L.meta > 0;
   const pack = L.compact || capb || !extras || 19 + (o.name ? nameH : 0) + extras * lineH <= room ? ""
     : o.name && 13 + nameH + lineH <= room ? " pack2" : " pack1";
-  el.className = "card" + (on ? " on" : "") + (a.status === "missing" ? " miss" : "") + (trkOpening === a.id ? " trk-busy" : "") + (el.classList.contains("trk-scrub") ? " trk-scrub" : "") + (L.compact ? " compact" : "") + (masonry ? " masonry" : "") + (capb ? " capb" : "") + pack;
+  el.className = "card" + (on ? " on" : "") + (a.status === "missing" ? " miss" : "") + (trkFetching === a.id ? " trk-busy" : "") + (el.classList.contains("trk-scrub") ? " trk-scrub" : "") + (L.compact ? " compact" : "") + (masonry ? " masonry" : "") + (capb ? " capb" : "") + pack;
   if (masonry && pos){
     el.style.left = pos.x + "px";
     el.style.top = pos.y + "px";
@@ -7647,7 +7672,6 @@ function toggleLight(a){
       <span class="vtime tl-time vcur" data-cur title="Position — click: type a frame to jump to · right-click / long-press: display">0:00</span>
       <div class="vtrack tline" style="--mk:${LANE_COLORS[0]}" title="Green is the part of this file held in RAM">${laneHtml({ cachesCls: "vcaches" })}<i class="vplay tl-head"></i></div>
       <span class="vtime tl-time dur" data-dur>0:00</span>
-      <span class="vtime vmem" data-mem title="Video RAM cache: filled / limit (Settings → RAM cache; empty = Auto)"></span>
       <span class="vsndw"><button class="vib tl-ib" data-snd type="button" aria-label="Sound"></button><div class="vpop" hidden><i></i><b></b></div></span>
       <button class="vib tl-ib" data-loop type="button" aria-label="Loop"></button>
     </div>`;
@@ -7940,7 +7964,6 @@ function showInLight(a, opts = {}){
     const caches = bar.querySelector(".vcaches");
     if (caches){ caches._html = ""; caches.innerHTML = ""; }
     bar.querySelector(".vplay").style.left = "0%";
-    bar.querySelector("[data-mem]").textContent = "";
   }
   const is3d = a.kind === "model3d";
   // A synchronous best guess from the extension alone — SPLAT_EXT is unambiguous, but a splat

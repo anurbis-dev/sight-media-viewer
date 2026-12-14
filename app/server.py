@@ -2626,6 +2626,26 @@ def build_app(lib: Library, settings: SettingsStore | None = None, dev: bool = F
             got["opened"] = bool(opened)
         return JSONResponse(got, headers={"Cache-Control": "no-store"})
 
+    # An outside page (a tracker's Version / Shot / user page, the sign-in page again) in the user's default browser:
+    # Sight's own window is an Edge --app window, where target=_blank opens a bare Edge popup of Sight's profile
+    # (not signed in, no tabs). webbrowser.open = the OS association (os.startfile on Windows), so a running
+    # browser takes it as a new tab. Only http(s), only from Sight's page on this machine (_sg_guard).
+    @app.post("/api/open-url")
+    async def r_open_url(request: Request) -> JSONResponse:
+        _sg_guard(request)
+        body = await json_body(request)
+        url = body.get("url") if isinstance(body, dict) else None
+        if not isinstance(url, str) or len(url) > 8192 or not re.fullmatch(r"https?://[^\s\x00-\x1f\x7f]+", url, re.I):
+            raise HTTPException(400, "an http(s) URL is required")
+        if os.environ.get("SIGHT_SIGNIN_OPEN") == "0":   # the tests: the page falls back to window.open
+            return JSONResponse({"opened": False}, headers={"Cache-Control": "no-store"})
+        import webbrowser
+        try:
+            opened = await asyncio.to_thread(webbrowser.open, url, 2)
+        except (OSError, ValueError):
+            opened = False
+        return JSONResponse({"opened": bool(opened)}, headers={"Cache-Control": "no-store"})
+
     @app.get("/api/trackers/{kind}/signin")
     async def r_trk_signin_poll(kind: str, request: Request) -> JSONResponse:
         a = _adapter(kind, _flag(request, "spare"), request)

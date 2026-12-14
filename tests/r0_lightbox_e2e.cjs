@@ -424,8 +424,7 @@ L.run(async (cfg, t) => {
   await p.evaluate(() => { localStorage.removeItem("sight.vsnd"); localStorage.removeItem("sight.vloop"); });
 
   // ---- the RAM bar and the timeline marks (seeded: a note at 1.0 s, a loose drawing at 2.0 s) -----------
-  await p.waitForFunction(() => /^RAM \d+ \/ \d+ MB$/.test(document.querySelector(".light .vbar [data-mem]").textContent), null, { timeout: 10000 }).catch(() => {});
-  t.ok("RAM cache read-out", /^RAM \d+ \/ \d+ MB$/.test(await p.$eval(".light .vbar [data-mem]", (e) => e.textContent)), await p.$eval(".light .vbar [data-mem]", (e) => e.textContent));
+  await p.waitForFunction(() => document.querySelectorAll(".light .vbar .vcaches i").length > 0, null, { timeout: 10000 }).catch(() => {});
   t.ok("RAM cache bar painted", await p.$$eval(".light .vbar .vcaches i", (is) => is.length > 0));
   bb = await L.bar(p);
   t.eq("timeline marks: the note's frame and the drawing's", bb.marks.map((m) => [Math.round(m.t * 100) / 100, m.note]).sort(), [[1, true], [2, false]]);

@@ -2,6 +2,36 @@
 
 Older entries moved out of RECENT.md; newest first. Append-only history.
 
+## 0.189.0 — 2026-12-11 — Compare: layer chips in a layers panel; timeline lanes scroll
+- **What:** the compare's file chips moved from the bottom bar into a panel over the picture (vertical, first = top of
+  the stack), opened by a layers button left of the timeline; reorder / solo / offsets / sound / + Add unchanged. The
+  timeline gives each clip its own lane row (was: 5th+ piled on one line); past 6 rows the lanes scroll in the track.
+- **Where:** compare.js (`paintLayerPanel`, `paintLaneFade`, `paintTimeline`, track pointerdown, chip reorder), labels.js,
+  index.html compare host `panScroll`; ARCHITECTURE "Compare". Tests r0_compare / r0_vbar / r5 host open the panel first.
+- **Notes:** panel closed by default, `P.lpan` remembers it. No hotkey (D / L are taken in compare).
+
+## 0.188.1 — 2026-12-10 — Canvas unsaved dot = the tracker rows' state dot
+- **What:** a board row's unsaved-changes dot is now the shared `.trk-dot` (class `unsaved`, accent colour), placed
+  after the icon like a tracker row's state dot, instead of its own absolutely-positioned `.board-dirty`.
+- **Where:** index.html `boardDirtyHtml()`, `renderCanvasBoards`, `paintBoardFile`; CSS `.trk-dot.unsaved`.
+- **Notes:** the name shifts right while the dot shows, as on tracker rows (owner: reuse that block).
+
+## 0.188.0 — 2026-12-10 — Canvas file keys: Ctrl+S / Ctrl+Shift+S / Ctrl+Shift+L
+- **What:** over the open board, Ctrl+S = Canvas › Save ("Saved changes to …" / "No changes to save" when not dirty;
+  unbound → Save as…), Ctrl+Shift+S = Save as…, Ctrl+Shift+L = Load…. Also in annotation mode; listed in the ? help.
+- **Where:** canvas.js KEYMAP + VIEW_KEYS, option `onFileKey`; index.html `saveBoardFile(bid, as, onlyIfDirty)`;
+  server `POST /api/boards/{bid}/save` body `only_if_dirty` → `{unchanged: true}` without writing.
+- **Notes:** the dirty check is the server's, after `canvasCtl.flush()` — the client's `file_dirty` can lag the SSE.
+  In a field on the board the keys only block the browser's Save page; board keys are off under `askChoice`.
+
+## 0.187.0 — 2026-12-10 — Canvas header +: New Canvas / Load Canvas…
+- **What:** the sidebar Canvas header's + opens a micro-menu (#ctx): *New Canvas* or *Load Canvas…* (folder browser →
+  a new board, as a drop of that file); palette *Load canvas from file…*. Owner reversed 0.186's "new boards only from
+  a drop".
+- **Where:** index.html `showNewBoardCtx`, `newBoard`, `loadBoardNew`; server `GET /api/boards/file`.
+- **Notes:** Load reuses `dropBoardFile` (bytes fetched, path passed as the drop's uri), so the "already here" question
+  and binding come for free. The browser opens in its last folder, else a bound board's folder.
+
 ## 0.186.0 — 2026-12-10 — Canvas files: Save / Save as / Load, bound file, unsaved dot, menu on the empty canvas
 - **What:** board menu (row, and now right-click / long press on the empty canvas) → *Canvas* › Save / Save as… / Load…
   via the folder browser; the board stays bound to its file, a blue dot marks unsaved changes. A dropped `.scnv` that

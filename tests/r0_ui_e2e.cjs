@@ -210,7 +210,7 @@ L.run(async (cfg, t) => {
   await L.openLight(p, V1);
   await L.waitMedia(p, "video");
   snap["lightbox.bar.video"] = await texts(".light .light-bar", [".t", "#lightHint", ".vm-anchor"]);
-  snap["video.bar"] = await texts(".light .vbar", ["[data-cur]", "[data-dur]", ".vcaches", ".an-mk", ".vpop", "[data-mem]"]);
+  snap["video.bar"] = await texts(".light .vbar", ["[data-cur]", "[data-dur]", ".vcaches", ".an-mk", ".vpop"]);
   await p.keyboard.press("Shift+Slash");
   snap["help.lightbox.video"] = await help();
   await closeLight(p);

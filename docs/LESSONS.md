@@ -29,6 +29,8 @@ not obvious from either: an owner preference, a rejected approach, a root cause 
 - Viewer drops: files dropped on a single file switch mode by themselves (video on video → Sequence, else Compare);
   a layer removed from Compare is forgotten everywhere, including the library-selection fallback (`light.gone`).
 - Sequence has no item cap (per-shot review of hundreds of clips must work).
+- Every loading indicator is the Sight mark `.ld` (the logo ring with its blue dot turning; `.ld-col` for a big one
+  above the text) — never a generic CSS spinner (0.192.2: the tracker-sync cover had one).
 - Check what is installed before installing anything.
 - ShotGrid sign-in is the browser sign-in with the user's own account, no password fields (0.177), even if the
   owner says "login-password".

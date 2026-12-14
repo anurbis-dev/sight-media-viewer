@@ -43,7 +43,7 @@ L.run(async (cfg, t) => {
   t.ok("an empty linked file syncs on opening: the cover shows", cov);
   if (cov){
     const st = await p.evaluate(() => { const el = document.querySelector(".an-panel"), c = el.querySelector(".an-syncov"), r = c.getBoundingClientRect();
-      return { text: c.textContent.trim(), inert: el.querySelector(".an-list").inert && el.querySelector(".an-compose")?.inert !== false, spin: !!c.querySelector(".an-spin"), h: r.height > 100, close: !el.querySelector("[data-act=close]").inert }; });
+      return { text: c.textContent.trim(), inert: el.querySelector(".an-list").inert && el.querySelector(".an-compose")?.inert !== false, spin: !!c.querySelector(".ld"), h: r.height > 100, close: !el.querySelector("[data-act=close]").inert }; });
     t.eq("cover: spinner and text, the panel inert, close live", st, { text: "Syncing…", inert: true, spin: true, h: true, close: true });
   }
   await p.waitForSelector(".an-panel .an-syncov", { state: "hidden", timeout: 20000 });

@@ -1,6 +1,6 @@
 // The video viewer's bar (part of the video module, viewers/video.js; R0b-2): sound, loop, the position field
 // (fps from the store), the playhead and the RAM strip, the track's scrub. Moved out of index.html unchanged;
-// the frame's DOM (light.bar: .vtrack, .vplay, .vcaches, [data-mem], [data-snd], .vpop, [data-loop], [data-rate],
+// the frame's DOM (light.bar: .vtrack, .vplay, .vcaches, [data-snd], .vpop, [data-loop], [data-rate],
 // [data-cur], [data-dur]) is still the frame's, built by the lightbox. The track, the loop icon and the speed button
 // are the shared video timeline's (../video-timeline.js), the same as the compare's.
 //
@@ -60,8 +60,6 @@ export function createVideoBar(host){
     const play = lt().bar.querySelector(".vplay");
     play.style.left = (dur > 0 ? (cur / dur) * 100 : 0) + "%";
     paintCacheBars(lt().bar.querySelector(".vcaches"), lt().snap);
-    const snap = lt().snap;
-    lt().bar.querySelector("[data-mem]").textContent = snap ? T("vbar.ram", { used: Math.round(snap.bytes / 1048576), total: snap.mb }) : "";
     if (lt().seq) host.paintSeqBar(false);
     vRatePaint();
   }

@@ -635,7 +635,6 @@ export const LABELS = Object.freeze({
   "vbar.seqLoopOn": "Loop: the whole sequence replays from its first clip",
   "vbar.rate.title": "Speed: {x} — drag up / down: speed · click: the nearest common frame rate · right-click / long press: the clip's own",
   "vbar.rate.own": "the clip's own",
-  "vbar.ram": "RAM {used} / {total} MB",
   "vbar.jump": "Jump to frame",
   "vbar.jump.title": "Enter: jump · Esc: cancel — a frame number, or a time such as 1:05 or 12s",
   "vpos.show": "Show",

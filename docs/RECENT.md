@@ -16,6 +16,34 @@ Entry format (heading must be exactly `## <version> — <YYYY-MM-DD> — <title>
 
 Add new entries directly below this line.
 
+## 0.192.4 — 2026-12-14 — Lightbox: no RAM read-out beside the video bar
+- **What:** the "RAM used / limit MB" text right of the lightbox play bar is gone (owner: not needed there; maybe elsewhere later).
+- **Where:** index.html (`.vmem` span + CSS, the clear on open), `video-bar.js` `paintVBar`, `labels.js` `vbar.ram`; tests
+  `r0_lightbox_e2e` (waits on the green cache bar instead), `r0_ui_e2e` snapshot.
+- **Notes:** the green RAM bar on the timeline stays; `light.snap` still feeds it. To show the figure elsewhere, read
+  `snap.bytes` / `snap.mb` (as the removed line did).
+
+## 0.192.3 — 2026-12-14 — Download arc only while media is really downloaded
+- **What:** opening a tracker record whose copy is already in the cache ran the card's download arc for one turn (during
+  the tracker check); now the arc runs only while the media is fetched (first download or a newer upload).
+- **Where:** index.html `openTrkItem` (`fetching()`), `trkFetching` replaces `trkOpening` in the card render's `trk-busy`.
+- **Notes:** `trkOpening` still guards re-entry for the whole open, sync included.
+
+## 0.192.2 — 2026-12-14 — Tracker sync cover uses the Sight loading mark
+- **What:** the cover over the notes panel during a tracker sync showed a generic ring spinner; it is now the app mark `.ld ld-col`.
+- **Where:** `annotate.js` (`.an-syncov` markup; `.an-spin` CSS removed), `tests/sg_stale_e2e.cjs` checks `.ld`.
+- **Notes:** `.ld` is defined by the host page (index.html, mobile/index.html), not annotate.js; the exported review page has no
+  tracker sync, so it needs none. LESSONS: no generic spinners anywhere.
+
+## 0.192.1 — 2026-12-14 — Outside links open in the default browser
+- **What:** tracker page links (SG ▾ Linked to, authors) and other outside links open in the system default browser, as a
+  tab of the running one — not as a bare Edge popup of Sight's --app profile.
+- **Where:** server.py `POST /api/open-url` (`_sg_guard`, http(s) only, `webbrowser.open`); index.html `openOutside`
+  (capture click / auxclick on any other-origin http(s) `<a>`).
+- **Notes:** only in the app window (local host + `?app`); a Sight tab in the user's own browser and phone / LAN pages keep
+  plain links. Failed call → `window.open`. `SIGHT_SIGNIN_OPEN=0` (tests) opens nothing. Verified on Windows only: on
+  macOS LaunchServices may hand the URL to Sight's own Chrome instance. Right-click → Open in new tab is not covered.
+
 ## 0.192.0 — 2026-12-14 — Reviews → Open notes takes tracker notes of linked files
 - **What:** a downloaded tracker version (or any linked file) whose record has open notes on a connected tracker is in
   Reviews → Open notes (count, filter, card badge) before it is opened — notes reach the DB only on the lightbox's sync.
@@ -64,33 +92,3 @@ Add new entries directly below this line.
   `browseVersions` (base filters passed as arrays); tests filter_unit, pwa_sg_browser, sg_fake (now refuses object leaves).
 - **Notes:** the REST hash format reads any object in `conditions` as a group; `{path, relation, values}` is the RPC
   API's. Checked live on the site for every field type and an OR group. Coreline's adapter is unaffected.
-
-## 0.189.0 — 2026-12-11 — Compare: layer chips in a layers panel; timeline lanes scroll
-- **What:** the compare's file chips moved from the bottom bar into a panel over the picture (vertical, first = top of
-  the stack), opened by a layers button left of the timeline; reorder / solo / offsets / sound / + Add unchanged. The
-  timeline gives each clip its own lane row (was: 5th+ piled on one line); past 6 rows the lanes scroll in the track.
-- **Where:** compare.js (`paintLayerPanel`, `paintLaneFade`, `paintTimeline`, track pointerdown, chip reorder), labels.js,
-  index.html compare host `panScroll`; ARCHITECTURE "Compare". Tests r0_compare / r0_vbar / r5 host open the panel first.
-- **Notes:** panel closed by default, `P.lpan` remembers it. No hotkey (D / L are taken in compare).
-
-## 0.188.1 — 2026-12-10 — Canvas unsaved dot = the tracker rows' state dot
-- **What:** a board row's unsaved-changes dot is now the shared `.trk-dot` (class `unsaved`, accent colour), placed
-  after the icon like a tracker row's state dot, instead of its own absolutely-positioned `.board-dirty`.
-- **Where:** index.html `boardDirtyHtml()`, `renderCanvasBoards`, `paintBoardFile`; CSS `.trk-dot.unsaved`.
-- **Notes:** the name shifts right while the dot shows, as on tracker rows (owner: reuse that block).
-
-## 0.188.0 — 2026-12-10 — Canvas file keys: Ctrl+S / Ctrl+Shift+S / Ctrl+Shift+L
-- **What:** over the open board, Ctrl+S = Canvas › Save ("Saved changes to …" / "No changes to save" when not dirty;
-  unbound → Save as…), Ctrl+Shift+S = Save as…, Ctrl+Shift+L = Load…. Also in annotation mode; listed in the ? help.
-- **Where:** canvas.js KEYMAP + VIEW_KEYS, option `onFileKey`; index.html `saveBoardFile(bid, as, onlyIfDirty)`;
-  server `POST /api/boards/{bid}/save` body `only_if_dirty` → `{unchanged: true}` without writing.
-- **Notes:** the dirty check is the server's, after `canvasCtl.flush()` — the client's `file_dirty` can lag the SSE.
-  In a field on the board the keys only block the browser's Save page; board keys are off under `askChoice`.
-
-## 0.187.0 — 2026-12-10 — Canvas header +: New Canvas / Load Canvas…
-- **What:** the sidebar Canvas header's + opens a micro-menu (#ctx): *New Canvas* or *Load Canvas…* (folder browser →
-  a new board, as a drop of that file); palette *Load canvas from file…*. Owner reversed 0.186's "new boards only from
-  a drop".
-- **Where:** index.html `showNewBoardCtx`, `newBoard`, `loadBoardNew`; server `GET /api/boards/file`.
-- **Notes:** Load reuses `dropBoardFile` (bytes fetched, path passed as the drop's uri), so the "already here" question
-  and binding come for free. The browser opens in its last folder, else a bound board's folder.
