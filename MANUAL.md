@@ -321,7 +321,10 @@
     *Changes* or *Approved*. Under it: who set the state last and when; *History* lists every
     change. The grid shows it as a pill on the card together with the number of open
     notes, and the sidebar (its own *Reviews* section, hidden while empty) gets *Open notes / Needs review / Changes requested /
-    Approved* rows that filter the library.
+    Approved* rows that filter the library. *Open notes* also takes a file linked to a connected tracker
+    (a ShotGrid version downloaded to the cache, or a file you linked) whose record has open notes there, even before
+    you open it; Sight asks the tracker again when it connects, on its Force rescan, after a sync and every few
+    minutes when the window comes back to the front. Versions never downloaded are not library files and stay out.
   - **Turn / mirror the view** — `Shift+R` turns a picture or video by 90°, the mirror button at
     the top of the viewer (`Shift+M`) mirrors it left to right, and the flip button next to it
     (`Shift+V`) turns it upside down; Sight remembers all three per file. Only the
@@ -507,13 +510,19 @@
   and the Version (the search starts with the file's name; a Version already named by the notes is offered first)
   → *Sync now*. A sync brings ShotGrid's notes, replies and pictures in (as notes here, a picture named like
   `annot….1025.png` lands on that frame), and sends the notes written here — text, state, the frame / view with the
-  drawings burned in, attached pictures — and their replies. Later edits travel on the next sync (the later edit
+  drawings burned in, attached pictures — and their replies. A ShotGrid note has one text field, so each picture's own
+  text goes under the note's text as a block headed by its picture (`— Frame 1012 —`, `— View 2 —`,
+  `— Attached picture 1 —`); edit a frame's block on ShotGrid (or add one for another frame) and the next sync
+  brings it back to that frame. The texts of 3D views, sheets and attached pictures are edited in Sight only. Later edits travel on the next sync (the later edit
   wins). Deleting a note does not delete it on the other side. The phone app has the same: the + of Sources → *Add Tracker* → ShotGrid
   (later *ShotGrid settings…*) and *Export and more → ShotGrid…*; if the site does not answer the phone app, put a proxy's address in
   the connection (`tools/sg-proxy-worker.js`, a Cloudflare Worker). In Sight (not yet the phone app), when a linked file opens its tracker's notes are read: a
   file with no notes of its own is synced at once; otherwise, while the notes here and there differ (a note on one side
   only, or resolved on one side and open on the other), its **SG ▾** (or **CL ▾**) button turns amber — open it and
-  *Sync now*. While a sync runs, the review panel is shut under a *Syncing…* cover. Details: `docs/SHOTGRID.md`.
+  *Sync now*. While a sync runs, the review panel is shut under a *Syncing…* cover. In **SG ▾** the *Linked to* line's
+  Version, Shot / Asset and project are links to their ShotGrid pages; the author of a note or reply synced with
+  ShotGrid links to that person's ShotGrid page (when the name or login is a ShotGrid user there) — in Sight and the
+  phone app. Details: `docs/SHOTGRID.md`.
 - **Coreline** — review a Coreline Version's media in Sight and sync its notes both ways. Connect it once in
   the + of Sources → *Add Tracker* → Coreline: the server's address and an API key (made in Coreline under
   your account → API keys; Sight's server keeps it and never shows it again, and Sight acts with that user's

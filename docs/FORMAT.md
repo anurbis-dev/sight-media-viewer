@@ -164,7 +164,8 @@ are trimmed strings; an empty text removes the key, and no keys left removes `ca
 caption is the note's content: changing one stamps `edited_at`, so it merges with the note's
 text (the later content stamp wins the whole note's content, rule 3 — two people editing
 different pictures' texts at once keep only the later copy, as with the text and `shots`).
-Reply pictures have no captions (the reply's own words are their text). Older clients ignore the
+Reply pictures have no captions (the reply's own words are their text). ShotGrid has no field for
+them: its sync writes them into the Note's content as headed blocks and reads them back (SHOTGRID.md). Older clients ignore the
 field and keep it (Sight stores `data` as is; the HTML page and the phone copy `data` when they
 add replies).
 

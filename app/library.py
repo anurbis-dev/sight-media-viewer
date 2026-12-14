@@ -21,6 +21,7 @@ import time
 import unicodedata
 from contextlib import nullcontext
 from pathlib import Path
+from typing import Callable
 
 from .fileinfo import NO_WINDOW, _ffprobe_text, file_info, obj_is_binary
 
@@ -1291,6 +1292,9 @@ class Library:
         self.thumbs = root / "thumbs"
         self.thumbs.mkdir(parents=True, exist_ok=True)
         self.lock = threading.Lock()
+        # The tracker keys whose linked records' open notes count in Reviews → Open notes (tracker_links.open_remote):
+        # the connected, not paused sites — set by the server (Trackers.connected); none without it.
+        self.live_trackers: Callable[[], list[str]] = lambda: []
         self._first_page = threading.Event()  # set by first_page_served(); gates the startup scan
         # Worker processes for PSD / PDF thumbnails (_heavy).
         self._heavy_workers = HeavyWorkers(2)
@@ -1597,6 +1601,10 @@ class Library:
             )
         if "excluded" not in scols:
             self.conn.execute("ALTER TABLE sources ADD COLUMN excluded TEXT NOT NULL DEFAULT '[]'")
+        # 0.192: the linked record's open notes on the tracker, as the page last read them (set_tracker_open).
+        tcols = {r[1] for r in self.conn.execute("PRAGMA table_info(tracker_links)")}
+        if "open_remote" not in tcols:
+            self.conn.execute("ALTER TABLE tracker_links ADD COLUMN open_remote INTEGER NOT NULL DEFAULT 0")
         ccols = {r[1] for r in self.conn.execute("PRAGMA table_info(collections)")}
         if "icon" not in ccols:
             self.conn.execute("ALTER TABLE collections ADD COLUMN icon TEXT")
@@ -1765,15 +1773,16 @@ class Library:
         """Assets per review state, with open notes, and with drawings not in a note — the sidebar's Review rows."""
         out = {f"review_{k}": 0 for k in (*REVIEW_STATES, "open", "drawings")}
         rows = self.query(
-            f"SELECT {_REVIEW_SQL} st, {_OPEN_NOTES_SQL} n FROM assets WHERE status != 'excluded' "
+            f"SELECT {_REVIEW_SQL} st FROM assets WHERE status != 'excluded' "
             "AND id IN (SELECT target_asset_id FROM annotations WHERE scope='asset' AND deleted_at IS NULL "
-            "AND kind IN ('status', 'note'))"
+            "AND kind = 'status')"
         )
         for r in rows:
             if r["st"] in REVIEW_STATES:
                 out[f"review_{r['st']}"] += 1
-            if r["n"]:
-                out["review_open"] += 1
+        open_sql, open_args = self._open_sql()
+        out["review_open"] = self.query(
+            f"SELECT COUNT(*) c FROM assets WHERE status != 'excluded' AND {open_sql}", tuple(open_args))[0]["c"]
         out["review_drawings"] = self.query(
             f"SELECT COUNT(*) c FROM assets WHERE status != 'excluded' AND {_LOOSE_DRAW_SQL} > 0"
         )[0]["c"]
@@ -4402,7 +4411,9 @@ class Library:
             where.append(f"{_REVIEW_SQL} = ?")
             args.append(review)
         elif review == "open":
-            where.append(f"{_OPEN_NOTES_SQL} > 0")
+            open_sql, open_args = self._open_sql()
+            where.append(open_sql)
+            args.extend(open_args)
         elif review == "drawings":
             where.append(f"{_LOOSE_DRAW_SQL} > 0")
         return " AND ".join(where), args
@@ -4456,7 +4467,26 @@ class Library:
             args.extend([collection_id, collection_id])
         sql = f"SELECT {self._LIST_COLS} FROM assets WHERE {clause} {order_sql} LIMIT ? OFFSET ?"
         args.extend([limit, offset])
-        return [self._list_item(r) for r in self.query(sql, tuple(args))]
+        return self._with_remote_open([self._list_item(r) for r in self.query(sql, tuple(args))])
+
+    def _with_remote_open(self, items: list[dict]) -> list[dict]:
+        """A card's open-notes count: the larger of the local one and its linked record's on a connected tracker
+        (tracker_links.open_remote, as Reviews → Open notes counts it: _open_sql) — the badge agrees with the filter."""
+        keys = [k for k in (self.live_trackers() or []) if isinstance(k, str) and k]
+        if not keys or not items:
+            return items
+        by = {it["id"]: it for it in items}
+        ids = list(by)
+        for k in range(0, len(ids), 500):
+            chunk = ids[k:k + 500]
+            for r in self.query(
+                    f"SELECT asset_id, MAX(open_remote) n FROM tracker_links WHERE open_remote > 0 "
+                    f"AND tracker IN ({','.join('?' * len(keys))}) AND asset_id IN ({','.join('?' * len(chunk))}) "
+                    "GROUP BY asset_id", (*keys, *chunk)):
+                it = by.get(r["asset_id"])
+                if it is not None:
+                    it["open_notes"] = max(int(it.get("open_notes") or 0), int(r["n"] or 0))
+        return items
 
     # The columns a grid card needs (list_assets and assets_by_ids return the same shape).
     _LIST_COLS = (
@@ -4486,7 +4516,7 @@ class Library:
             chunk = ids[k:k + 500]
             sql = f"SELECT {self._LIST_COLS} FROM assets WHERE id IN ({','.join('?' * len(chunk))})"
             out.extend(self._list_item(r) for r in self.query(sql, tuple(chunk)))
-        return out
+        return self._with_remote_open(out)
 
     def count_filtered(
         self,
@@ -5410,7 +5440,8 @@ class Library:
                 new_state = cur["state"]
             self.conn.execute(
                 "INSERT INTO tracker_links(asset_id, tracker, link, state, updated_at) VALUES (?,?,?,?,?) "
-                "ON CONFLICT(asset_id, tracker) DO UPDATE SET link=excluded.link, state=excluded.state, updated_at=excluded.updated_at",
+                "ON CONFLICT(asset_id, tracker) DO UPDATE SET link=excluded.link, state=excluded.state, updated_at=excluded.updated_at, "
+                "open_remote=CASE WHEN tracker_links.link=excluded.link THEN tracker_links.open_remote ELSE 0 END",
                 (aid, tracker, new_link, new_state, now),
             )
             self.conn.commit()
@@ -5419,6 +5450,31 @@ class Library:
         with self.lock:
             self.conn.execute("DELETE FROM tracker_links WHERE asset_id=? AND tracker=?", (aid, tracker))
             self.conn.commit()
+
+    def _open_sql(self) -> tuple[str, list]:
+        """Reviews → Open notes: a file with open notes here, or linked to a record with open notes on a connected
+        tracker (tracker_links.open_remote, read by the page: set_tracker_open). A paused / removed tracker's counts
+        stay stored but do not count."""
+        keys = [k for k in (self.live_trackers() or []) if isinstance(k, str) and k]
+        if not keys:
+            return f"{_OPEN_NOTES_SQL} > 0", []
+        marks = ",".join("?" * len(keys))
+        return (f"({_OPEN_NOTES_SQL} > 0 OR EXISTS (SELECT 1 FROM tracker_links tl WHERE tl.asset_id = assets.id "
+                f"AND tl.open_remote > 0 AND tl.tracker IN ({marks})))", keys)
+
+    def set_tracker_open(self, tracker: str, counts: dict) -> int:
+        """The open notes the tracker has on the records these files are linked to ({asset id: n}); files not named
+        keep theirs (the tracker did not answer for them). Only existing links are touched. Returns the rows changed."""
+        rows = [(min(max(0, n), 1 << 31), aid, tracker) for aid, n in counts.items()
+                if isinstance(aid, str) and isinstance(n, int) and not isinstance(n, bool)]
+        if not rows:
+            return 0
+        with self.lock:
+            cur = self.conn.executemany(
+                "UPDATE tracker_links SET open_remote=? WHERE asset_id=? AND tracker=? AND open_remote != ?",
+                [(*r, r[0]) for r in rows])
+            self.conn.commit()
+            return cur.rowcount
 
     def tracker_reviews(self, tracker: str) -> list[dict]:
         """Every file linked to this tracker key, with what its tracker tile's chips need from the local review: the

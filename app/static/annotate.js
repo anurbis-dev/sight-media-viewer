@@ -4031,7 +4031,7 @@ export function createAnnotator(host){
     // A button on a card in edit mode keeps the text field focused: its blur would save and rebuild the list between
     // the press and the click, and the click would land on a node no longer there.
     el.querySelector(".an-list").addEventListener("mousedown", (e) => {
-      if (e.button === 0 && e.target.closest?.(".an-note.editing button, [data-edit]")) e.preventDefault();
+      if (e.button === 0 && e.target.closest?.(".an-note.editing button, .an-note.editing a[href], [data-edit]")) e.preventDefault();
     });
     bindThumbZoom(el, el.querySelector(".an-list"));
     el.querySelector(".an-pend").addEventListener("click", (e) => {
@@ -4161,6 +4161,41 @@ export function createAnnotator(host){
     if (!st.configured) throw new Error(`${A.name} is not connected: Settings → Trackers`);
     return { st, A, client: A.serverClient(st.site, key) };
   }
+  // A tracker web page as a link (opens in the browser; a click on it is not a click on its note card: onListClick).
+  const extLink = (url, label, bold) => `<a class="an-ext" href="${esc(url)}" target="_blank" rel="noopener">${bold ? `<b>${esc(label)}</b>` : esc(label)}</a>`;
+  // Note / reply authors as links to their tracker user pages (the adapter's optional userPages): only on a note synced
+  // with a connected site (its data.sg.site), resolved once per site and name ("" = not a user there / not reachable;
+  // no connected site yet: asked again at the next paint). A name not known yet is a span (.an-au) that the batch's
+  // answer turns into the link in place — no repaint, so a reply or text being typed is left alone.
+  const trkUsers = new Map();   // site host -> {map: name -> url | "", want: Set, busy}
+  function authorHtml(n, name){
+    if (!name) return "";
+    const site = n?.data?.sg?.site;
+    if (!site || !store.trackers) return esc(name);
+    let c = trkUsers.get(site);
+    if (!c){ c = { map: new Map(), want: new Set(), busy: false }; trkUsers.set(site, c); }
+    if (c.map.has(name)) return c.map.get(name) ? extLink(c.map.get(name), name) : esc(name);
+    c.want.add(name);
+    if (!c.busy){ c.busy = true; queueMicrotask(() => trkResolveUsers(site, c)); }
+    return `<span class="an-au" data-site="${esc(site)}" data-au="${esc(name)}">${esc(name)}</span>`;
+  }
+  async function trkResolveUsers(site, c){
+    let found = false;
+    while (c.want.size){
+      const names = [...c.want];
+      c.want.clear();
+      const t = trkConnected().find((t) => { const A = TRK()?.adapterOf(t); return A?.userPages && A.siteHost(t.host || TRK().split(t.key)?.host || "") === site; });
+      if (!t) continue;   // (not cached: the trackers list may not be read yet, or the site is connected later)
+      let got = new Map();
+      try { const { A, client } = await trkClient(t.key); got = await A.userPages(client, names); } catch {}
+      names.forEach((nm) => { const u = got.get(nm) || ""; c.map.set(nm, u); if (u) found = true; });
+    }
+    c.busy = false;
+    if (found) S.ui?.querySelectorAll(".an-au").forEach((sp) => {
+      const u = sp.dataset.site === site && c.map.get(sp.dataset.au);
+      if (u) sp.outerHTML = extLink(u, sp.dataset.au);
+    });
+  }
   // The header's link buttons, one per connected tracker (none on a board: no media entity to link).
   function paintTrkBtns(board){
     const box = S.ui?.querySelector(".an-trks");
@@ -4204,7 +4239,12 @@ export function createAnnotator(host){
     const L = cur.link, busy = trkState.busy === key;
     if (L && !trkState.picking){
       const last = cur.state?.last ? fmtDate(cur.state.last) : T("trk.never");
-      box.innerHTML = `<div class="an-mlbl">${TH("trk.linkedTo", { name: `<b>${esc(A.linkLabel(L))}</b>` })}${A.linkProject(L) ? " · " + esc(A.linkProject(L)) : ""}<br>${TH("trk.lastSync", { date: esc(last) })}</div>
+      // (the media entity, the entity it is on and the project open their tracker pages when the adapter has them)
+      const pages = A.linkPages?.(L) || [], pg = (k) => pages.find((p) => p.kind === k);
+      const media = pg("media") ? extLink(pg("media").url, pg("media").label, true) : `<b>${esc(A.linkLabel(L))}</b>`;
+      const rest = pages.length ? pages.filter((p) => p.kind !== "media").map((p) => extLink(p.url, p.label))
+        : A.linkProject(L) ? [esc(A.linkProject(L))] : [];
+      box.innerHTML = `<div class="an-mlbl">${TH("trk.linkedTo", { name: media })}${rest.map((h) => " · " + h).join("")}<br>${TH("trk.lastSync", { date: esc(last) })}</div>
         <button type="button" data-trk="sync" ${trkState.busy ? "disabled" : ""}>${busy ? `<span class="ld">${TH("trk.syncing")}</span>` : TH("trk.sync")}</button>
         <button type="button" data-trk="pick">${TH("trk.relink", { media: esc(A.media.one) })}</button>
         <button type="button" data-trk="unlink">${TH("trk.unlink")}</button>${msg}`;
@@ -4470,7 +4510,7 @@ export function createAnnotator(host){
       const shots = (d.shots || []).map((sid) => { const ct = RC.captionOf(d, { shot: sid }); return `<span class="an-shotw${ct ? " an-hascap" : ""}" data-src="${store.shotUrl(sid)}" data-shot="${sid}" title="${ct ? esc(ct) : TH("note.shot.title")}"><img src="${store.shotUrl(sid)}" alt="" loading="lazy" draggable="false"></span>`; }).join("");
       const ctx = ctxLabel(noteCtx(n));
       return `<div class="an-note${done ? " done" : prog ? " prog" : ""}${S.pinFocus === n.id ? " on" : ""}${S.editId === n.id ? " editing" : ""}" data-id="${n.id}">
-        <div class="an-nh"><span class="an-nn">${i + 1}</span>${ctx ? `<button type="button" class="an-nctx" data-go="${n.id}" title="${TH("note.goTo")}">${S.kind === "model3d" ? ICON.view : ""}${esc(ctx)}</button>` : ""}<span class="an-nwho">${esc(d.author || "")}${d.author ? " · " : ""}${esc(fmtDate(d.created))}</span>
+        <div class="an-nh"><span class="an-nn">${i + 1}</span>${ctx ? `<button type="button" class="an-nctx" data-go="${n.id}" title="${TH("note.goTo")}">${S.kind === "model3d" ? ICON.view : ""}${esc(ctx)}</button>` : ""}<span class="an-nwho">${authorHtml(n, d.author)}${d.author ? " · " : ""}${esc(fmtDate(d.created))}</span>
           ${W ? `<button type="button" class="an-ib sm an-nedb${S.editId === n.id ? " on" : ""}" data-edit="${n.id}" title="${TH(S.editId === n.id ? "note.editDone.title" : "note.edit.title")}">${ICON.pencil}</button>
           <button type="button" class="an-ib sm" data-reply="${n.id}" title="${TH("note.reply.title")}">${ICON.reply}</button>` : ""}
           <button type="button" class="an-ib sm${prog ? " on" : ""}" data-prog="${n.id}" title="${TH(prog ? "note.unprog.title" : "note.prog.title")}"${NS}>${ICON.prog}</button>
@@ -4968,7 +5008,7 @@ export function createAnnotator(host){
     if (!list.length) return "";
     return `<div class="an-replies">${list.map((r) => r.event ? `<div class="an-rep an-rev ${r.event === "done" ? "done" : r.event === "progress" ? "prog" : ""}" data-rid="${esc(r.id)}">
       <span>${eventIcon(r)} ${TH(r.author ? "event.lineBy" : "event.line", { event: esc(eventLabel(r)), author: esc(r.author || ""), date: esc(fmtDate(r.created)) })}</span></div>` : `<div class="an-rep" data-rid="${esc(r.id)}">
-      <div class="an-rh"><span>${esc(r.author || "")}${r.author ? " · " : ""}${esc(fmtDate(r.created))}${r.edited ? TH("reply.edited") : ""}</span>${rdrawChip(n, r)}${can("write") ? `<button type="button" class="an-ib sm" data-rdel="${esc(r.id)}" title="${TH("reply.del.title")}">${ICON.close}</button>` : ""}</div>
+      <div class="an-rh"><span>${authorHtml(n, r.author)}${r.author ? " · " : ""}${esc(fmtDate(r.created))}${r.edited ? TH("reply.edited") : ""}</span>${rdrawChip(n, r)}${can("write") ? `<button type="button" class="an-ib sm" data-rdel="${esc(r.id)}" title="${TH("reply.del.title")}">${ICON.close}</button>` : ""}</div>
       ${r.text ? `<div class="an-rt" title="${TH("reply.text.title")}">${esc(r.text)}</div>` : ""}
       ${picGrid(replyPreview(n, r) + (r.shots || []).map((sid) => `<img src="${esc(store.shotUrl(sid))}" data-rshot="${esc(store.shotUrl(sid))}" alt="" loading="lazy">`).join(""))}</div>`).join("")}</div>`;
   }
@@ -5089,6 +5129,7 @@ export function createAnnotator(host){
     });
   }
   function onListClick(e){
+    if (e.target.closest?.("a[href]")) return;   // (an author's tracker page: the browser opens it, the card stays as it is)
     // A note in edit mode: × on a picture, the + block (before the picture's own click: enlarge / go to its frame).
     const xb = e.target.closest?.("[data-xpic],[data-addf]");
     if (xb){
@@ -7507,6 +7548,7 @@ function injectStyles(){
 .an-note:hover .an-nh .an-ib, .an-note.on .an-nh .an-ib, .an-nh .an-ib:focus-visible { visibility: visible; }
 @media (hover: none) { .an-note:hover:not(.on) .an-nh .an-ib { visibility: hidden; } }
 .an-note.done { opacity: .6; }
+.an-ext { color: inherit; text-decoration: none; } .an-ext:hover, .an-ext:focus-visible { text-decoration: underline; color: var(--an-accent, var(--accent)); }
 .an-note.done .an-nt { text-decoration: line-through; text-decoration-color: rgb(255 255 255 / .35); }
 .an-nh { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
 .an-nn { flex: none; min-width: 18px; height: 18px; padding: 0 4px; box-sizing: border-box; border-radius: 9px; background: #d0342c; color: #fff; font-size: 10px; font-weight: 700; display: grid; place-items: center; }

@@ -38,6 +38,8 @@
 //   loadLink(client, id) -> link         a link to one media entity (what a review is tied to)
 //   linkOf(host, record) -> link         the same from a record already read
 //   linkId(link), linkLabel(link), linkProject(link)
+//   linkPages(link) -> [{kind: media|entity|project, label, url}]   optional: the link's web pages (the link line's links)
+//   userPages(client, names) -> Map(name -> url)   optional: note / reply authors' user pages on the client's site
 //   linkedIdOf(rows, host) -> id|null    the media entity a review's rows already name (synced by another client)
 //   recordSub(rec) -> text               a record's second line in a pick list (ShotGrid: the Version's Shot / Asset)
 //   openNotes(client, ids, {settings}) -> Map(id -> [{key, open}])   optional: the notes on these media entities as

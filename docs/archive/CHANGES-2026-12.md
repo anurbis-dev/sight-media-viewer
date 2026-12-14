@@ -2,6 +2,38 @@
 
 Older entries moved out of RECENT.md; newest first. Append-only history.
 
+## 0.186.0 — 2026-12-10 — Canvas files: Save / Save as / Load, bound file, unsaved dot, menu on the empty canvas
+- **What:** board menu (row, and now right-click / long press on the empty canvas) → *Canvas* › Save / Save as… / Load…
+  via the folder browser; the board stays bound to its file, a blue dot marks unsaved changes. A dropped `.scnv` that
+  copies an existing board asks: update it or add a copy after it. First submenu in the app (`bindCtxSubs`).
+- **Where:** library `import_board_file(into/after/path)`, `mark_board_edited`, `boards_for_file`; server save / load /
+  probe-drop / import routes + `board_edited` in every edit route; index.html `fbPickFile`, `askChoice`, `openCtxSub`.
+- **Notes:** ARCHITECTURE "Board file" + "Popups". The Canvas header's *Load board from file* is gone on purpose (owner:
+  new boards only from a drop). Save marks clean before reading the board, so a mid-write edit stays dirty.
+
+## 0.185.0 — 2026-12-10 — Checked stamp: no second review of another session's uncommitted block (docs only)
+- **What:** a block reviewed / tested but left uncommitted carries a `**Checked:**` line in its RECENT entry; a
+  later "commit everything" session trusts it instead of re-running the review and tests.
+- **Where:** `CLAUDE.md` (Code review → Checked stamp), `docs/RECENT.md` entry format.
+- **Notes:** no stamp → ask the user once, don't re-review on your own. The stamp is removed at commit time
+  (findings go to the commit message), so RECENT never keeps review findings for committed work.
+
+## 0.185.0 — 2026-12-10 — Board to / from a .scnv file
+- **What:** board row menu (right-click / long press) → *Save board to file…* (Downloads, revealed): items, groups,
+  camera, every note / drawing with pictures. A `.scnv` dropped anywhere on the window (or *Load board from file…*
+  in that menu / the Canvas header's) becomes a NEW board and opens; cards find their files by path, else name + size.
+- **Where:** `Library.board_file` / `import_board_file`, `review.parse_board_file` / `embed_shots` / `store_shots`
+  (factored out of the .srev code), routes in server.py, index.html `saveBoardFile` / `loadBoardFile`, `showBoardCtx`.
+- **Notes:** ARCHITECTURE.md "Board file". Not a merge (unlike .srev): always a copy with fresh ids. Media are not
+  embedded on purpose (a board refers to library files). Test: `tests.test_board_file`.
+
+## 0.184.1 — 2026-12-10 — ARCHITECTURE.md split into docs/arch/ parts (docs only)
+- **What:** the 217 KB `docs/ARCHITECTURE.md` is now a ~4 KB map; its text moved verbatim (no line lost) into 10
+  topic files in `docs/arch/` (layout-frontend, backend, canvas, annotator-host, annotations-notes, review-page-api,
+  library-trackers, sequence-compare, phone, phone-viewer).
+- **Notes:** code comments still say `ARCHITECTURE.md "Name"` on purpose — the map lists every bold block name per
+  part, so a grep of the map resolves them. Add a new block's name to the map. CLAUDE.md / LESSONS pointers updated.
+
 ## 0.184.1 — 2026-12-10 — Agent rules revised: cheaper reads, scaled review, MemPalace dropped (docs only)
 - **What:** CLAUDE.md rewritten for token economy: RECENT read top 3–5 / grep, ARCHITECTURE never whole (grep
   `^##`, read one section), review by a fresh agent skipped for docs / trivial edits and capped at one or two

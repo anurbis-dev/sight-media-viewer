@@ -131,7 +131,7 @@ console.log(JSON.stringify({
   via: A.deviceClient({site: 's.example', script: 'a', key: 'b', proxy: 'https://p.example'}).host,
 }));"""
         r = subprocess.run([NODE, "-e", js, str(ROOT / "app" / "static" / "trackers-core.js"), str(ROOT / "app" / "static" / "shotgrid-core.js")],
-                           capture_output=True, text=True, timeout=30)
+                           capture_output=True, text=True, encoding="utf-8", timeout=30)
         self.assertEqual(r.returncode, 0, r.stderr)
         got = json.loads(r.stdout)
         self.assertEqual(got["sight"], [["site", "text", ""], ["auth", "custom", ""], ["account", "custom", ""], ["script", "text", ""], ["key", "secret", ""], ["sudo", "checkbox", ""],
@@ -403,6 +403,33 @@ class MigrationTest(unittest.TestCase):
             lib.drop_tracker_link("a1", "shotgrid:one.example")
             self.assertIsNone(lib.get_tracker_link("a1", "shotgrid:one.example"))
             self.assertIsNotNone(lib.get_tracker_link("a1", "ftrack:two.example"), "the other tracker's link stays")
+        finally:
+            lib.close()
+
+    def test_open_notes_from_trackers(self):
+        """Reviews → Open notes: a file with open notes here, or linked to a record with open notes on a connected
+        tracker (open_remote, as the page read it); a paused / removed tracker's counts do not count."""
+        lib = Library(self.home)
+        try:
+            for a in ("a1", "a2", "a3"):
+                insert_asset(lib, a)
+            k = "shotgrid:one.example"
+            lib.set_tracker_link("a1", k, {"site": "one.example", "version": {"id": 1}})
+            lib.set_tracker_link("a2", k, {"site": "one.example", "version": {"id": 2}})
+            self.assertEqual(lib.set_tracker_open(k, {"a1": 2, "a2": 0, "a3": 5, "x": True}), 1, "a3 has no link: untouched")
+            ids = lambda: sorted(a["id"] for a in lib.list_assets(review="open"))
+            self.assertEqual((lib.review_counts()["review_open"], ids()), (0, []), "no tracker connected")
+            lib.live_trackers = lambda: [k]
+            self.assertEqual((lib.review_counts()["review_open"], ids()), (1, ["a1"]))
+            cards = {a["id"]: a["open_notes"] for a in lib.assets_by_ids(["a1", "a2"])}
+            self.assertEqual(cards, {"a1": 2, "a2": 0}, "the card's count takes the tracker's")
+            lib.set_tracker_link("a1", k, None, {"last": 1})
+            self.assertEqual(ids(), ["a1"], "a state update keeps the count")
+            lib.set_tracker_link("a1", k, {"site": "one.example", "version": {"id": 9}})
+            self.assertEqual(ids(), [], "linked to another record: read again")
+            lib.live_trackers = lambda: ["ftrack:two.example"]
+            lib.set_tracker_open(k, {"a2": 1})
+            self.assertEqual(ids(), [], "another tracker's counts")
         finally:
             lib.close()
 

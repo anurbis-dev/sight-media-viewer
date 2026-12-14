@@ -237,6 +237,45 @@ export function reviewLinkLabel(meta, t){
   return e && A ? A.linkLabel(e.link) : "";
 }
 
+// ---- tracker web pages ---------------------------------------------------------------------------------------------
+// A tracker page as a link: opens in the browser; a tap on it is not a tap on what holds it.
+export function pageLink(url, label){
+  const a = document.createElement("a");
+  a.className = "ext"; a.href = url; a.target = "_blank"; a.rel = "noopener"; a.textContent = label;
+  a.addEventListener("click", (e) => e.stopPropagation());
+  return a;
+}
+// A note / reply author's user page on a connected tracker (adapter.userPages): only for a note synced with that site
+// (its data.sg.site). Returns the url, or "" while unknown / not a user there; the first time a name is asked it is
+// looked up (one batch per site) and `again` runs once a batch found any page. No connected tracker for the site: not
+// cached (asked again next time).
+const userPagesCache = new Map();   // site host -> {map: name -> url | "", want: Set, busy, again}
+export function authorPage(site, name, again){
+  if (!site || !name) return "";
+  let c = userPagesCache.get(site);
+  if (!c){ c = { map: new Map(), want: new Set(), busy: false, again: null }; userPagesCache.set(site, c); }
+  if (c.map.has(name)) return c.map.get(name);
+  c.want.add(name); if (again) c.again = again;
+  if (!c.busy){
+    c.busy = true;
+    queueMicrotask(async () => {
+      let found = false;
+      while (c.want.size){
+        const names = [...c.want];
+        c.want.clear();
+        const t = trackers().find((t) => { const A = adapterOf(t.kind); return A && A.userPages && A.siteHost(t.site) === site; });
+        if (!t) continue;
+        let got = new Map();
+        try { const A = adapterOf(t.kind); got = await A.userPages(clientOf(A, trackerConfig(t.key)), names); } catch {}
+        names.forEach((nm) => { const u = got.get(nm) || ""; c.map.set(nm, u); if (u) found = true; });
+      }
+      c.busy = false;
+      if (found && c.again) c.again();
+    });
+  }
+  return "";
+}
+
 // ---- the open review: link / sync ---------------------------------------------------------------------------------
 // ctx: {sheet, el, btn, toast, busy, R: () => the open review, flush, mergeInto(key, pkg), pictures(ids) -> Map, save()}
 // t: the tracker (an entry of trackers())
@@ -250,8 +289,12 @@ export function trackerSheet(ctx, t){
   if (!cur){ pick(ctx, t); return; }
   sheet((sh, close) => {
     sh.appendChild(el("h2", "", trackerLabel(t)));
-    const L = cur.link, proj = A.linkProject(L);
-    sh.appendChild(el("p", "", `Linked to ${A.linkLabel(L)}${proj ? " · " + proj : ""}. Last sync: ${cur.state && cur.state.last ? new Date(cur.state.last).toLocaleString() : "never"}.`));
+    const L = cur.link, proj = A.linkProject(L), pages = (A.linkPages && A.linkPages(L)) || [];
+    // (the media entity, the entity it is on and the project open their tracker pages when the adapter has them)
+    const p = sh.appendChild(el("p", "", "Linked to "));
+    if (pages.length) pages.forEach((g, i) => { if (i) p.append(" · "); p.appendChild(pageLink(g.url, g.label)); });
+    else p.append(`${A.linkLabel(L)}${proj ? " · " + proj : ""}`);
+    p.append(`. Last sync: ${cur.state && cur.state.last ? new Date(cur.state.last).toLocaleString() : "never"}.`);
     const m = el("div", "menu");
     m.appendChild(btn("", "Sync now", () => { close(); trackerSync(ctx, t); }));
     m.appendChild(btn("", `Link to another ${A.media.one}…`, () => { close(); pick(ctx, t); }));

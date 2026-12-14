@@ -16,6 +16,41 @@ Entry format (heading must be exactly `## <version> — <YYYY-MM-DD> — <title>
 
 Add new entries directly below this line.
 
+## 0.192.0 — 2026-12-14 — Reviews → Open notes takes tracker notes of linked files
+- **What:** a downloaded tracker version (or any linked file) whose record has open notes on a connected tracker is in
+  Reviews → Open notes (count, filter, card badge) before it is opened — notes reach the DB only on the lightbox's sync.
+- **Where:** library.py `tracker_links.open_remote`, `_open_sql`, `set_tracker_open`, `_with_remote_open`, `live_trackers`
+  (server: `trk.connected()`); server.py `PUT /api/trackers/<key>/open`; index.html `trkOpenRefresh` / `trkOpenSoon` / `trkOpenStale`.
+- **Notes:** owner chose library files only — versions never downloaded stay out. Rule: local open notes OR `open_remote > 0`
+  under a connected, not paused key; a relink zeroes it. A failed tracker read sends nothing. Phone app has no such row.
+
+## 0.191.0 — 2026-12-14 — Tracker pages as links; lightbox title uses the bar's width
+- **What:** SG ▾ *Linked to* line: Version, its Shot / Asset and project open their ShotGrid pages; note / reply authors
+  link to their HumanUser page. Lightbox file name is cut only at the bar's buttons (the empty `#lightHint` spacer took 2/3).
+- **Where:** shotgrid-core.js `linkPages` / `userPages` (optional adapter methods, trackers-core.js), `linkOf` keeps
+  `entity.name`; annotate.js `extLink` / `authorHtml` / `trkResolveUsers`; mobile trackers.js `pageLink` / `authorPage`,
+  app.js `whoLine`; index.html `.light-hint`.
+- **Notes:** authors resolve only on notes with `data.sg.site` of a connected site (by name, then login; cached per
+  session, misses too; no connected site = not cached). A name not resolved yet is a span swapped
+  for the link in place — never a panel repaint (it dropped a reply being typed). Links made before 0.191 show `Shot #id` until relinked. Coreline has no pages: plain text.
+
+## 0.190.0 — 2026-12-14 — ShotGrid sync carries picture texts
+- **What:** a note's picture texts (`captions`) were dropped by the ShotGrid sync. Now they go under the Note's text as
+  blocks `— Frame 1012 —` / `— View 2 —` / `— Sheet 1 —` / `— Attached picture 1 —`, and a pull splits them back.
+- **Where:** shotgrid-core.js `contentOf` / `splitContent` / `viewNumbers` / `capPictures`, used in `sync` pull + push;
+  tests/sg_unit.cjs; SHOTGRID.md note row, FORMAT.md, MANUAL.
+- **Notes:** a note with no captions sends its text byte for byte (old baselines `s.txt` / `seen.txt` stay valid);
+  notes with captions synced before get one content update. Pull reads back only Frame / Picture blocks (same picture on
+  every client); View / Sheet / Attached picture numbers differ per client, so those texts stay Sight's. Baseline
+  `seen.loc` stops two clients rewriting the Note in turn (SHOTGRID.md note row). Phone shares the core.
+
+## 0.189.3 — 2026-12-14 — Tracker record download: an arc runs round its card
+- **What:** while a tracker record (ShotGrid version etc.) is fetched / synced into the cache, a bright arc runs round
+  its library card's frame; the card's content dims as before.
+- **Where:** index.html CSS `.card.trk-busy` (`@property --trk-a`, `trk-run`); class set by `openTrkItem` / card render.
+- **Notes:** the arc is the frame's `::after` (conic gradient masked to the border ring), so the dim goes on the
+  children, not the card. Checked in Edge via Playwright; no review (CSS only).
+
 ## 0.189.2 — 2026-12-11 — Compare no longer sticks on "loading" after a jump (range responses capped)
 - **What:** with 8–9 large clips a jump (playhead to the start, loop wrap) held the clock on "loading" for 10 s+
   although every RAM bar was green; playback also stalled every few seconds. Now it resumes at once.
@@ -59,35 +94,3 @@ Add new entries directly below this line.
 - **Where:** index.html `showNewBoardCtx`, `newBoard`, `loadBoardNew`; server `GET /api/boards/file`.
 - **Notes:** Load reuses `dropBoardFile` (bytes fetched, path passed as the drop's uri), so the "already here" question
   and binding come for free. The browser opens in its last folder, else a bound board's folder.
-
-## 0.186.0 — 2026-12-10 — Canvas files: Save / Save as / Load, bound file, unsaved dot, menu on the empty canvas
-- **What:** board menu (row, and now right-click / long press on the empty canvas) → *Canvas* › Save / Save as… / Load…
-  via the folder browser; the board stays bound to its file, a blue dot marks unsaved changes. A dropped `.scnv` that
-  copies an existing board asks: update it or add a copy after it. First submenu in the app (`bindCtxSubs`).
-- **Where:** library `import_board_file(into/after/path)`, `mark_board_edited`, `boards_for_file`; server save / load /
-  probe-drop / import routes + `board_edited` in every edit route; index.html `fbPickFile`, `askChoice`, `openCtxSub`.
-- **Notes:** ARCHITECTURE "Board file" + "Popups". The Canvas header's *Load board from file* is gone on purpose (owner:
-  new boards only from a drop). Save marks clean before reading the board, so a mid-write edit stays dirty.
-
-## 0.185.0 — 2026-12-10 — Checked stamp: no second review of another session's uncommitted block (docs only)
-- **What:** a block reviewed / tested but left uncommitted carries a `**Checked:**` line in its RECENT entry; a
-  later "commit everything" session trusts it instead of re-running the review and tests.
-- **Where:** `CLAUDE.md` (Code review → Checked stamp), `docs/RECENT.md` entry format.
-- **Notes:** no stamp → ask the user once, don't re-review on your own. The stamp is removed at commit time
-  (findings go to the commit message), so RECENT never keeps review findings for committed work.
-
-## 0.185.0 — 2026-12-10 — Board to / from a .scnv file
-- **What:** board row menu (right-click / long press) → *Save board to file…* (Downloads, revealed): items, groups,
-  camera, every note / drawing with pictures. A `.scnv` dropped anywhere on the window (or *Load board from file…*
-  in that menu / the Canvas header's) becomes a NEW board and opens; cards find their files by path, else name + size.
-- **Where:** `Library.board_file` / `import_board_file`, `review.parse_board_file` / `embed_shots` / `store_shots`
-  (factored out of the .srev code), routes in server.py, index.html `saveBoardFile` / `loadBoardFile`, `showBoardCtx`.
-- **Notes:** ARCHITECTURE.md "Board file". Not a merge (unlike .srev): always a copy with fresh ids. Media are not
-  embedded on purpose (a board refers to library files). Test: `tests.test_board_file`.
-
-## 0.184.1 — 2026-12-10 — ARCHITECTURE.md split into docs/arch/ parts (docs only)
-- **What:** the 217 KB `docs/ARCHITECTURE.md` is now a ~4 KB map; its text moved verbatim (no line lost) into 10
-  topic files in `docs/arch/` (layout-frontend, backend, canvas, annotator-host, annotations-notes, review-page-api,
-  library-trackers, sequence-compare, phone, phone-viewer).
-- **Notes:** code comments still say `ARCHITECTURE.md "Name"` on purpose — the map lists every bold block name per
-  part, so a grep of the map resolves them. Add a new block's name to the map. CLAUDE.md / LESSONS pointers updated.

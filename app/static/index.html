@@ -567,7 +567,13 @@ label.field textarea { min-height: 72px; resize: vertical; }
 .card .trk-strip-ld { position: absolute; top: 6px; right: 6px; z-index: 3; font-size: 14px; line-height: 0; color: #fff; pointer-events: none; filter: drop-shadow(0 1px 2px rgb(0 0 0 / .7)); }  /* (filmstrip.js: a strip being made) */
 .card .trk-strip-ld::before { margin: 0; }
 .card.trk-video .thumb, .card.vstrip .thumb { touch-action: pan-y; }
-.card.trk-busy { opacity: .6; }
+/* A tracker record being fetched into the cache (openTrkItem): its content dims and a bright arc runs round the
+   card's frame. The arc is the frame's own ::after, painted with a turning conic gradient and masked to the border
+   ring; the angle is a registered property so it animates. (Not the card's opacity: that would dim the arc too.) */
+@property --trk-a { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
+.card.trk-busy > * { opacity: .6; }
+.card.trk-busy::after, .card.trk-busy:hover::after { border: 2px solid transparent; background: conic-gradient(from var(--trk-a), transparent 0 40%, var(--accent) 85%, #fff 100%) border-box; -webkit-mask: linear-gradient(#000 0 0) padding-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask: linear-gradient(#000 0 0) padding-box exclude, linear-gradient(#000 0 0); animation: trk-run 1.2s linear infinite; }
+@keyframes trk-run { to { --trk-a: 360deg; } }
 .trk-codes { display: flex; gap: 4px; }
 .trk-account { display: flex; align-items: center; gap: 8px; }
 .trk-who { flex: 1; min-width: 0; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -673,7 +679,7 @@ label.field textarea { min-height: 72px; resize: vertical; }
 .vm-it small { font-size: 11px; line-height: 1.35; color: var(--subtle); white-space: normal; }
 .vm-pop button.on .vm-it small { color: var(--subtle); }
 @media (pointer: coarse) { .vm-btn { height: 40px; } .vm-pop button { min-height: 44px; } }
-.light-bar { flex-wrap: wrap; } .light-bar > .light-hint { flex: 2 1 0; min-width: 0; } /* (a narrow viewer wraps its bar — the switch, ✕ — instead of pushing buttons off screen) */
+.light-bar { flex-wrap: wrap; } .light-bar > .light-hint { flex: 0 1 0; min-width: 0; } .light-bar > .light-hint:empty { display: none; } /* (the title takes the free width: it is cut only at the buttons) */ /* (a narrow viewer wraps its bar — the switch, ✕ — instead of pushing buttons off screen) */
 /* Compare opened from the lightbox beside the library keeps the library visible: it takes the lightbox's place. */
 body.light-split .cmp { left: var(--light-l, 0px); border-left: 1px solid var(--border); }
 #boardNotesBtn { position: relative; }
@@ -1466,6 +1472,7 @@ async function refreshTrackers(changed){
   if (!changed && trkRead && JSON.stringify(list) === was && JSON.stringify(paused) === JSON.stringify(trkPaused) && JSON.stringify(stats) === JSON.stringify(trkStat)
       && JSON.stringify(caches) === JSON.stringify(trkCacheIds)){
     for (const t of trackers) if (trkPhase.get(t.key) !== "live") ensureTrkLink(t);
+    trkOpenStale();   // (Reviews → Open notes: the trackers' open notes read again now and then)
     return;
   }
   const offWas = JSON.stringify(srcOffIds());
@@ -1488,7 +1495,13 @@ async function refreshTrackers(changed){
   paintTrackerSettings();
   paintUserTrackers();
   for (const t of trackers) if (trkPhase.get(t.key) !== "live") ensureTrkLink(t);
-  if (JSON.stringify(trackers) !== was) window.dispatchEvent(new CustomEvent("sight-trackers", { detail: trackers.slice() }));
+  if (JSON.stringify(trackers) !== was){
+    window.dispatchEvent(new CustomEvent("sight-trackers", { detail: trackers.slice() }));
+    scheduleMeta();   // (Reviews → Open notes counts only connected, not paused trackers' records)
+    scheduleRefreshItems();   // (the cards' open-notes count takes the tracker's too)
+    if (state.filter.review === "open" && !trkListOn()) resetList();
+    for (const t of trackers) trkOpenRefresh(t.key);
+  }
 }
 // A change made in another window / tab (a disconnect there): re-checked when this one comes back to the front.
 {
@@ -1926,6 +1939,7 @@ function trkProjectName(){
 // Force rescan on a tracker's sidebar row: its projects listed again; a project of it on screen is read again too.
 async function rescanTracker(t){
   const said = `Rescanning ${t.name}…`, open = () => trkListOn() && trkSrc.tracker.key === t.key;
+  trkOpenRefresh(t.key);   // (Reviews → Open notes)
   if (open()) trkReload(true);
   else flash(said, 60000);
   await ensureTrkLink(t, true);
@@ -4857,10 +4871,81 @@ function trkRvRepaint(){
 // sync ran (o.tracker = the synced tracker's key; the lightbox's record is known even before the local half lists its
 // link). Loose drawings change on every stroke: the count goes in at once (looseLive), the local half is read later.
 function trkReviewChanged(aid, o){
+  if (o && o.tracker) trkOpenSoon(o.tracker, aid);   // (a sync ran: its record's open notes may have changed — Reviews → Open notes)
   if (!trkSrc || !trkListOn()) return;
   const synced = !!(o && o.tracker && o.tracker === trkSrc.tracker.key);
   trkSrc.reviewsReset({ asset: aid, tracker: synced, record: synced && trkLight && trkLight.asset === aid ? trkLight.item.slice(4) : null });
   trkRvRepaint();
+}
+// ---- Reviews → Open notes for files linked to a tracker (owner, 2026-12-14) ------------------------------------------
+// A tracker copy (or a linked file) holds the tracker's notes only once synced — on opening it in the lightbox — so
+// Open notes left out files whose record has open notes there. The server counts a file in Open notes when it has open
+// notes here OR its linked record has open notes on a connected, not paused tracker (tracker_links.open_remote,
+// Library._open_sql). That tracker half is read here: every file linked to the tracker (/reviews) → one batched
+// adapter.openNotes on their records → PUT /open {counts}. Files never downloaded are not library files: not counted.
+// When: the trackers' list changed (a connect, an unpause), a focus / visibility re-check at most every 5 minutes,
+// the tracker's Force rescan, after a sync of a file. A failed read sends nothing (the stored counts stay).
+const trkOpenRun = new Map();   // key -> {busy, again, at}
+const trkOpenTimers = new Map();
+// after a sync: only the synced files' records (a Coreline openNotes is one request per record), gathered for 1.5 s
+function trkOpenSoon(key, aid){
+  const cur = trkOpenTimers.get(key) || { t: 0, aids: new Set() };
+  clearTimeout(cur.t);
+  if (aid) cur.aids.add(aid);
+  cur.t = setTimeout(() => { trkOpenTimers.delete(key); trkOpenRefresh(key, cur.aids.size ? cur.aids : null); }, 1500);
+  trkOpenTimers.set(key, cur);
+}
+function trkOpenStale(){
+  for (const t of trackers){ const r = trkOpenRun.get(t.key); if (!r || Date.now() - r.at > 5 * 60e3) trkOpenRefresh(t.key); }
+}
+// only: a Set of asset ids (their records only), null = every linked file. A call while one runs is queued (the
+// files asked for are gathered; any full call makes the queued one full).
+async function trkOpenRefresh(key, only){
+  const run = trkOpenRun.get(key) || { busy: false, again: false, at: 0, only: null };
+  trkOpenRun.set(key, run);
+  if (run.busy){
+    run.only = !only || (run.again && !run.only) ? null : new Set([...(run.again ? run.only : []), ...only]);
+    run.again = true;
+    return;
+  }
+  run.busy = true; run.again = false; run.only = null;   // (one left queued by a run that failed: this one reads now)
+  if (!only) run.at = Date.now();
+  let changed = 0;
+  try {
+    do {
+      if (run.again){ only = run.only; run.again = false; run.only = null; if (!only) run.at = Date.now(); }
+      const t = trackerByKey(key), A = t && adapterOf(t);
+      if (!A || !A.openNotes || !A.linkId) return;
+      const j = await api(trkApi(key, "reviews"));
+      const byRec = new Map();   // record id -> [asset ids]
+      for (const x of (Array.isArray(j?.items) ? j.items : [])){
+        const id = x && x.link && typeof x.asset === "string" && (!only || only.has(x.asset)) ? A.linkId(x.link) : null;
+        if (id == null) continue;
+        const k = String(id);
+        if (!byRec.has(k)) byRec.set(k, []);
+        byRec.get(k).push(x.asset);
+      }
+      if (!byRec.size) continue;
+      const st = await api(trkApi(key, "status"));
+      if (!trackerByKey(key)) return;   // (disconnected meanwhile)
+      const client = A.serverClient(t.site, t.key), ids = [...byRec.keys()], counts = {};
+      for (let i = 0; i < ids.length; i += 200){   // (one tracker search per 200 records)
+        const got = await A.openNotes(client, ids.slice(i, i + 200), { settings: st });
+        for (const id of ids.slice(i, i + 200)){
+          const list = got.get(id) ?? got.get(Number(id));
+          if (!Array.isArray(list)) continue;   // (no answer for it: its stored count stays)
+          const n = list.filter((x) => x && x.open).length;
+          for (const aid of byRec.get(id)) counts[aid] = n;
+        }
+      }
+      const r = await api(trkApi(key, "open"), { method: "PUT", headers: { "content-type": "application/json", "X-Sight": "1" }, body: JSON.stringify({ counts }) });
+      changed += Number(r?.changed) || 0;
+    } while (run.again);
+  } catch (e){ console.warn("tracker open notes:", e); }
+  finally {
+    run.busy = false;
+    if (changed){ scheduleMeta(); scheduleRefreshItems(); if (state.filter.review === "open" && !trkListOn()) resetList(); }
+  }
 }
 let trkLooseTimer = 0;
 function trkLooseChanged(aid, n){
@@ -7630,7 +7715,7 @@ function toggleLight(a){
 }
 
 // The lightbox's top bar carries no hint line (0.175): every control of the mode on screen is listed by "?" (openModeHelp);
-// the empty #lightHint span stays as the bar's spacer.
+// the empty #lightHint span is hidden (CSS .light-hint:empty): the file name takes the bar's free width.
 
 // ---- "?" — the controls of the mode on screen (key-help.js) ----------------------------------------------------
 // One list per mode: the library browser (and a board shown in it), the lightbox of a picture / PSD / document,

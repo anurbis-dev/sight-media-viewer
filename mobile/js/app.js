@@ -14,7 +14,7 @@ import * as M from "./model.js";
 import { gatherReport, toHtml, toPdf, fmtDate } from "./report.js";
 import { runHotkeys } from "../core/keys.js";
 import { createPlate } from "../core/caption-plate.js";
-import { trackerSheet, trackerBrowser, userSheet, trackers, trackerDisconnect, connectTracker, trackerSettings, trackerLabel, TRACKER_KINDS, linkReview, reviewLink, setReviewLink, reviewLinkLabel } from "./trackers.js";
+import { trackerSheet, trackerBrowser, userSheet, trackers, trackerDisconnect, connectTracker, trackerSettings, trackerLabel, TRACKER_KINDS, linkReview, reviewLink, setReviewLink, reviewLinkLabel, pageLink, authorPage } from "./trackers.js";
 
 const RC = window.SightReviewCore, DRAW = window.SightReviewDraw;
 if (DRAW.css) DRAW.css();  // its floating bar (.rd-panel) dresses the player's header and transport too
@@ -3956,6 +3956,21 @@ function paintSeg(seg, c){
   });
 }
 const listedNotes = () => M.notesSorted(R.rows, kindNow()).filter((n) => R.filter === "all" || M.noteState(n) === R.filter);
+// A note's / reply's "author · date" line; the author links to their page on the tracker the note is synced with
+// (trackers.js authorPage: looked up once; a name found later turns into the link in place — no repaint, so a reply
+// being typed keeps its keyboard).
+function whoLine(n, author, rest, tag, cls){
+  const w = el(tag, cls), site = n.data && n.data.sg && n.data.sg.site;
+  const url = author ? authorPage(site, author, () => document.querySelectorAll("span.au").forEach((sp) => {
+    const u = authorPage(sp.dataset.site, sp.dataset.au);
+    if (u) sp.replaceWith(pageLink(u, sp.dataset.au));
+  })) : "";
+  if (url) w.appendChild(pageLink(url, author));
+  else if (author && site){ const sp = w.appendChild(el("span", "au", author)); sp.dataset.site = site; sp.dataset.au = author; }
+  else if (author) w.append(author);
+  if (rest) w.append((author ? " · " : "") + rest);
+  return w;
+}
 function renderNotes(){
   const box = els.notes, keepY = els.plist.scrollTop;
   box.textContent = "";
@@ -4090,7 +4105,7 @@ function noteCard(n){
     h.appendChild(b);
   }
   if (vks.length) h.appendChild(btn("ctx", viewName(vks[0]), () => goTo(n), "Go to this view"));
-  h.appendChild(el("span", "who", [n.data.author, fmtDate(n.data.created)].filter(Boolean).join(" · ") + (n.data.edited_at ? " · edited" : "")));
+  h.appendChild(whoLine(n, n.data.author, [fmtDate(n.data.created), n.data.edited_at ? "edited" : ""].filter(Boolean).join(" · "), "span", "who"));
   h.appendChild(el("span", "state " + st, M.NOTE_STATES[st]));
   h.appendChild(ibtn("more", "Note actions", () => noteMenu(n), 18));
   card.appendChild(h);
@@ -4210,7 +4225,7 @@ function replyEntry(n, r){
     return d;
   }
   const d = el("div", "rep");
-  d.appendChild(el("div", "rh", [r.author, fmtDate(r.created)].filter(Boolean).join(" · ")));
+  d.appendChild(whoLine(n, r.author, fmtDate(r.created), "div", "rh"));
   if (r.text) d.appendChild(el("div", "rt", r.text));
   const rt = is3d() ? null : replyFrameTimes(n, r.id), c = n.data.ctx, pics = el("div", "pics");
   if (is3d()) (M.replyViews(R.rows, n, r.id, viewOrder()) || []).forEach((vk) => pics.appendChild(asyncViewAt(n, vk, r.id)));

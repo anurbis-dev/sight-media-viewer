@@ -282,6 +282,81 @@ function host(rows){
     assert.deepStrictEqual([tally.notes.map((n) => n.id + (n.open ? "+" : "-")), tally.loose, tally.notes[0].state], [["n+", "m-"], 1, { k: 1 }]);
   }
 
+  // Picture texts (captions): a block per picture under the note's text, split back on a pull, no duplicates
+  {
+    const fk = createFakeShotGrid({ via: "/proxy?url=" });
+    fk.add("Project", { id: 70, name: "Demo", archived: false });
+    fk.add("Version", { id: 78, code: "sh020_v001", project: { type: "Project", id: 70, name: "Demo" }, sg_first_frame: 1001 });
+    const cl = SG.createClient({ site: fk.site, script: fk.script, key: fk.key, via: "/proxy?url=", fetch: fk.fetch });
+    const lk = await SG.loadVersion(cl, 78);
+    const S1 = "00000000000000f1", NC = "00000000000000c1", NP = "00000000000000c2";
+    const capNote = note(NC, "Overall: too warm", { ctx: { t: 0.5, hold: 0 }, shots: [S1],
+      captions: { "t:2.000": "Edge flickers", "t:0.500": "Sky too blue", ["shot:" + S1]: "Reference grade" } });
+    const plain = note(NP, "No pictures here  ");   // no captions: sent as it is (trailing spaces kept)
+    const hc = host([capNote, plain]);
+    const bc = { client: cl, link: lk, asset: { id: "asset2", name: "sh020.mov", kind: "video" }, fps: 24, statusMap: {}, logins: {}, sudo: false,
+      getRows: hc.getRows, importPackage: hc.importPackage, pictures: hc.pictures };
+    let rc = await SG.sync(Object.assign({}, bc, { state: {} }));
+    assert.deepStrictEqual(rc.errors, []);
+    const sgC = fk.db.Note.get(hc.rows.find((x) => x.id === NC).data.sg.id);
+    assert.strictEqual(sgC.content, "Overall: too warm\n\n— Frame 1013 —\nSky too blue\n\n— Frame 1049 —\nEdge flickers\n\n— Attached picture 1 —\nReference grade");
+    assert.strictEqual(fk.db.Note.get(hc.rows.find((x) => x.id === NP).data.sg.id).content, "No pictures here  ");
+    // a second sync changes nothing (no header doubling, no update)
+    rc = await SG.sync(Object.assign({}, bc, { state: rc.state }));
+    assert.deepStrictEqual([rc.pushed.updated, rc.pulled.updated], [0, 0]);
+    // edited on ShotGrid: a block's text, the topic, a new frame's block (decoded by its frame) and a header that names
+    // no picture (ends the block before it, stays in the text)
+    // (an attached picture's block is not read back: its number differs between clients — the local text stays)
+    sgC.content = "Overall: too warm, cool it\n— Frame 1099 —\nnew frame\n\n— Frame 1013 —\nSky OK now\n— Bob's list —\nkept as text\n— Attached picture 1 —\nchanged there";
+    sgC.updated_at = fk.now();
+    rc = await SG.sync(Object.assign({}, bc, { state: rc.state }));
+    assert.deepStrictEqual(rc.errors, []);
+    const dc = hc.rows.find((x) => x.id === NC).data;
+    assert.strictEqual(dc.text, "Overall: too warm, cool it\n— Bob's list —\nkept as text");
+    assert.deepStrictEqual(dc.captions, { "t:4.084": "new frame", "t:0.500": "Sky OK now", ["shot:" + S1]: "Reference grade" });
+    // and the next sync is quiet again (the normalised content may be written once, then nothing)
+    rc = await SG.sync(Object.assign({}, bc, { state: rc.state }));
+    rc = await SG.sync(Object.assign({}, bc, { state: rc.state }));
+    assert.deepStrictEqual([rc.pushed.updated, rc.pulled.updated], [0, 0]);
+    assert.ok(!/— Frame 1013 —[\s\S]*— Frame 1013 —/.test(sgC.content));
+    // a second client (the phone) with the note but without its picture texts: it takes the frame blocks, keeps out of
+    // the attached picture's, and neither client writes over the other on later syncs (no ping-pong)
+    // (B's copy is the note's first version: older content stamp, no picture texts, no pictures)
+    const hb = host(hc.rows.map((x) => x.id === NC ? Object.assign({}, x, { data: Object.assign({}, x.data, { text: "Overall: too warm", captions: undefined, shots: [], edited_at: T0 }) }) : x));
+    const bb = Object.assign({}, bc, { getRows: hb.getRows, importPackage: hb.importPackage, pictures: hb.pictures });
+    let sa = rc.state, sb = {};
+    const sgBefore = sgC.content;
+    for (let round = 0; round < 3; round++){
+      const ra = await SG.sync(Object.assign({}, bc, { state: sa })); sa = ra.state;
+      const rb = await SG.sync(Object.assign({}, bb, { state: sb })); sb = rb.state;
+      assert.deepStrictEqual([ra.pushed.updated, rb.pushed.updated, ra.errors, rb.errors], [0, 0, [], []], "round " + round);
+      assert.strictEqual(sgC.content, sgBefore, "round " + round);
+    }
+    const db = hb.rows.find((x) => x.id === NC).data;
+    assert.strictEqual(db.captions["t:0.500"], "Sky OK now");
+    assert.ok(!/Attached picture/.test(db.text));
+    // a note that arrives from ShotGrid with frame blocks gets them as picture texts
+    const sgNew = fk.add("Note", { subject: "x", content: "From the phone\n\n— Frame 1025 —\nsoft focus", note_links: [{ type: "Version", id: 78 }], project: { type: "Project", id: 70 } });
+    await SG.sync(Object.assign({}, bb, { state: sb }));
+    const dn = hb.rows.find((x) => x.data && x.data.sg && x.data.sg.id === sgNew.id).data;
+    assert.deepStrictEqual([dn.text, dn.captions], ["From the phone", { "t:1.000": "soft focus" }]);
+    // 3D views are numbered as Sight numbers them (first use in the rows); a caption on a view of the note
+    const v1 = { id: "v1", kind: "stroke", data: { created: 10, ctx: { vk: "kB", cam: {} } }, deleted_at: null };
+    const v2 = { id: "v2", kind: "stroke", data: { created: 5, ctx: { vk: "kA", cam: {} } }, deleted_at: null };
+    const n3 = note("n3", "Model", { ctx: { vk: "kB", cam: {} }, captions: { "vk:kB": "Hinge gap" } });
+    const L3 = { fps: 24, first: 0, views: SG.viewNumbers([v1, v2, n3]) };
+    assert.strictEqual(SG.contentOf(n3, L3), "Model\n\n— View 2 —\nHinge gap");
+    // a view's block is not read back (numbers differ between clients): the local text stays, the block leaves the text
+    assert.deepStrictEqual(SG.splitContent("Model\n\n— View 1 —\nedited there", n3, L3), { text: "Model", captions: { "vk:kB": "Hinge gap" } });
+    // sheets numbered by sorted id, whatever the key order
+    const n4 = note("n4", "", { captions: { "pg:z": "zz", "pg:a": "aa" } });
+    assert.strictEqual(SG.contentOf(n4, L3), "— Sheet 1 —\naa\n\n— Sheet 2 —\nzz");
+    // a client without this code took the whole content as its text: not doubled
+    const n5 = note("n5", "Model\n\n— View 2 —\nHinge gap", { ctx: { vk: "kB", cam: {} }, captions: { "vk:kB": "Hinge gap" } });
+    assert.strictEqual(SG.contentOf(n5, L3), "Model\n\n— View 2 —\nHinge gap");
+    assert.strictEqual(SG.capsSig({ a: "x", b: "" }), SG.capsSig({ a: " x" }));
+  }
+
   // helpers
   assert.strictEqual(SG.siteUrl("studio.shotgrid.autodesk.com/"), "https://studio.shotgrid.autodesk.com");
   assert.strictEqual(SG.siteUrl("https://x.shotgunstudio.com/api/v1.1"), "https://x.shotgunstudio.com");
@@ -291,5 +366,22 @@ function host(rows){
   assert.match(SG.idFor("a"), /^[0-9a-f]{16}$/);
   assert.notStrictEqual(SG.idFor("a"), SG.idFor("b"));
   assert.strictEqual(SG.linkedVersionOf(h.rows, "studio.shotgrid.example"), 77);
+
+  // tracker web pages: the link line (Version, its entity, project) and note authors (HumanUser by name or login)
+  {
+    const A = globalThis.SightTrackerAdapters.find((a) => a.id === "shotgrid");
+    const pages = A.linkPages({ site: "studio.example.com", version: { id: 77, code: "v3" }, entity: { type: "Shot", id: 5, name: "sh010" }, project: { id: 70, name: "Demo" } });
+    assert.deepStrictEqual(pages.map((p) => [p.kind, p.label, p.url]), [
+      ["media", "v3", "https://studio.example.com/detail/Version/77"],
+      ["entity", "sh010", "https://studio.example.com/detail/Shot/5"],
+      ["project", "Demo", "https://studio.example.com/detail/Project/70"]]);
+    assert.strictEqual(A.linkPages({ site: "s.example.com", version: { id: 1 }, entity: { type: "Asset", id: 2 } })[1].label, "Asset #2");
+    assert.deepStrictEqual(A.linkPages(null), []);
+    const up = await A.userPages(client, ["Bob Smith", "bob", "Nobody", ""]);
+    const base = SG.siteUrl(client.host);
+    assert.strictEqual(up.get("Bob Smith"), base + "/detail/HumanUser/7");
+    assert.strictEqual(up.get("bob"), base + "/detail/HumanUser/7");
+    assert.ok(!up.has("Nobody"));
+  }
   console.log("sg_unit: ok");
 })().catch((e) => { console.error(e); process.exit(1); });

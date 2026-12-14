@@ -2285,6 +2285,7 @@ def build_app(lib: Library, settings: SettingsStore | None = None, dev: bool = F
     # `?idle=1` and a kind: the kind's cached media of no connected site. A tracker's credentials are set here and never
     # read back; the page's client talks to the tracker through …/fetch, which adds them.
     trk = Trackers(lib.root)
+    lib.live_trackers = lambda: [t["key"] for t in trk.connected()]   # (Reviews → Open notes: Library._open_sql)
 
     def _adapter(ref: str, spare: bool = False, request: Request | None = None):
         try:
@@ -2542,6 +2543,19 @@ def build_app(lib: Library, settings: SettingsStore | None = None, dev: bool = F
         key = tracker_key(a.kind, a.site())
         return JSONResponse({"items": lib.tracker_reviews(key) if key else []}, headers={"Cache-Control": "no-store"})
 
+    # Reviews → Open notes for files linked to this tracker: the page reads the open notes of their records
+    # (adapter.openNotes) and sends {counts: {asset id: n}} (Library.set_tracker_open).
+    async def trk_open_put(kind: str, request: Request) -> dict:
+        a = _adapter(kind)
+        _sg_guard(request)
+        body = await json_body(request)
+        counts = body.get("counts") if isinstance(body, dict) else None
+        if not isinstance(counts, dict):
+            raise HTTPException(400, "counts: {asset id: n}")
+        key = tracker_key(a.kind, a.site())
+        changed = lib.set_tracker_open(key, counts) if key else 0
+        return {"ok": True, "changed": changed}
+
     async def trk_link_put(kind: str, aid: str, request: Request) -> dict:
         a = _adapter(kind)
         _sg_guard(request)
@@ -2689,6 +2703,10 @@ def build_app(lib: Library, settings: SettingsStore | None = None, dev: bool = F
     @app.get("/api/trackers/{kind}/reviews")
     def r_trk_reviews(kind: str) -> JSONResponse:
         return trk_reviews(kind)
+
+    @app.put("/api/trackers/{kind}/open")
+    async def r_trk_open_put(kind: str, request: Request) -> dict:
+        return await trk_open_put(kind, request)
 
     @app.put("/api/trackers/{kind}/link/{aid}")
     async def r_trk_link_put(kind: str, aid: str, request: Request) -> dict:

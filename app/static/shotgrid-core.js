@@ -207,7 +207,7 @@ var SightShotGrid = (function(){
     return {
       site: host, project: v.project ? { id: v.project.id, name: v.project.name || "" } : null,
       version: { id: v.id, code: v.code || "" }, task: v.sg_task ? { id: v.sg_task.id } : null,
-      entity: v.entity ? { type: v.entity.type, id: v.entity.id } : null, firstFrame: first,
+      entity: v.entity ? { type: v.entity.type, id: v.entity.id, name: v.entity.name || "" } : null, firstFrame: first,
     };
   }
   // The version a review is already tied to by its notes (a note pushed / pulled by another client carries data.sg.v).
@@ -309,6 +309,102 @@ var SightShotGrid = (function(){
     if (c.t != null) where = " · frame " + frameOf(c.t, fps, link.firstFrame);
     return (author ? author + " — " : "") + (link.version.code || "Version") + where;
   }
+  // ---- picture texts on ShotGrid (FORMAT.md "Picture texts", `captions`)
+  // A ShotGrid Note has one text field. Each picture's own text goes under the note's text as a block headed by the
+  // picture: "— Frame 1012 —" (studio frame, as in the subject), "— View 2 —" (3D views numbered as Sight numbers
+  // them: by first use in the rows), "— Sheet 1 —" (sheet ids sorted), "— Attached picture 3 —", "— Picture —".
+  // A pull reads back only what means the same picture on every client: Frame (by its frame) and Picture. View /
+  // Sheet numbers depend on the rows a client holds and an attached picture's place on the pictures it holds (Sight's
+  // own are not pulled by other clients), so those blocks are dropped from the text and the local texts kept: Sight's
+  // copy wins there. A header that decodes to nothing ends the block before it and stays in the text. A note with no
+  // captions sends its text unchanged. (A sync's baselines keep a client whose own content differs from ShotGrid's
+  // only by such blocks from writing its copy over ShotGrid's: `seen.loc`.)
+  var CAP_HEAD = /^\s*— (.+?) —\s*$/;
+  var CAP_LABEL = /^(?:(Picture)|Frame (-?\d+)|(View|Sheet|Attached picture)(?: \d+)?)$/;
+  // vk -> its number (annotate.js viewNumber: views ordered by their first row's data.created)
+  function viewNumbers(rows){
+    var first = new Map();
+    live(rows).forEach(function(r){
+      var c = r.data && r.data.ctx;
+      if (!c || !c.vk || !c.cam) return;
+      var at = r.data.created || 0;
+      if (!first.has(c.vk) || at < first.get(c.vk)) first.set(c.vk, at);
+    });
+    var out = new Map();
+    Array.from(first.keys()).sort(function(a, b){ return first.get(a) - first.get(b) || (a < b ? -1 : a > b ? 1 : 0); })
+      .forEach(function(vk, i){ out.set(vk, i + 1); });
+    return out;
+  }
+  var capsOf = function(d){ return d && d.captions && typeof d.captions === "object" ? d.captions : {}; };
+  // captions compared by content (key order and empty texts aside)
+  function capsSig(c){
+    var o = {};
+    Object.keys(c || {}).sort().forEach(function(k){ var v = c[k]; if (typeof v === "string" && v.trim()) o[k] = v.trim(); });
+    return hashOf(o);
+  }
+  // The note's picture texts as blocks: [{key, label, text}] in picture order. L = {fps, first (studio first frame),
+  // views (viewNumbers)}. Two keys on one frame (possible after a merge): the first one, as captionOf shows it.
+  function capBlocks(note, L){
+    var d = note.data || {}, caps = capsOf(d), shots = d.shots || [], out = [], frames = {};
+    var pgs = Object.keys(caps).filter(function(k){ return k.indexOf("pg:") === 0; }).map(function(k){ return k.slice(3); }).sort();
+    Object.keys(caps).forEach(function(key){
+      var v = caps[key], label = null, ord = 0;
+      if (typeof v !== "string" || !v.trim()) return;
+      if (key === "pic"){ label = "Picture"; }
+      else if (key.indexOf("t:") === 0){
+        var t = Number(key.slice(2)); if (!isFinite(t)) return;
+        var f = frameOf(t, L.fps, L.first); if (frames[f]) return; frames[f] = 1;
+        label = "Frame " + f; ord = 1e6 + f;
+      } else if (key.indexOf("vk:") === 0){
+        var vn = L.views.get(key.slice(3)); label = vn ? "View " + vn : "View"; ord = 3e9 + (vn || 1e6);
+      } else if (key.indexOf("pg:") === 0){
+        var pn = pgs.indexOf(key.slice(3)) + 1; label = "Sheet " + pn; ord = 4e9 + pn;
+      } else if (key.indexOf("shot:") === 0){
+        var sn = shots.indexOf(key.slice(5)) + 1; label = sn ? "Attached picture " + sn : "Attached picture"; ord = 5e9 + (sn || 1e6);
+      } else return;
+      out.push({ key: key, label: label, text: v.trim(), ord: ord });
+    });
+    return out.sort(function(a, b){ return a.ord - b.ord; });
+  }
+  // What the ShotGrid Note's content is for a local note: its text, then a block per picture text.
+  function contentOf(note, L){
+    var d = note.data || {}, text = d.text || "";
+    var blocks = capBlocks(note, L).map(function(p){ return "— " + p.label + " —\n" + p.text; }).join("\n\n");
+    if (!blocks) return text;
+    var head = text.replace(/\s+$/, "");
+    // a client without this code took the whole content as its text: the blocks are not added twice
+    while (head === blocks || head.slice(-(blocks.length + 2)) === "\n\n" + blocks) head = head.slice(0, Math.max(0, head.length - blocks.length - 2)).replace(/\s+$/, "");
+    return (head ? head + "\n\n" : "") + blocks;
+  }
+  // A ShotGrid Note's content back to {text, captions} for the local note `note`: captions hold the blocks that decode
+  // (Frame / Picture) plus the local note's view / sheet / attached-picture texts, which are not read back.
+  function splitContent(content, note, L){
+    var d = note.data || {}, local = capsOf(d), byLabel = {};
+    capBlocks(note, L).forEach(function(p){ if (p.key.indexOf("t:") === 0) byLabel[p.label] = p.key; });
+    var keyOf = function(label){
+      var m = CAP_LABEL.exec(label);
+      if (!m) return null;
+      if (m[1]) return "pic";
+      if (m[2] != null){
+        if (byLabel[label]) return byLabel[label];
+        var n = Number(m[2]) - (L.first != null && isFinite(L.first) ? L.first : 0);
+        return n >= 0 ? "t:" + ((n + 0.01) / (L.fps || 24)).toFixed(3) : null;
+      }
+      return "-";   // a view / sheet / attached picture block: dropped, the local text kept
+    };
+    var lines = String(content || "").split(/\r?\n/), text = [], caps = {}, cur = null, buf = [];
+    var close = function(){ if (cur && cur !== "-"){ var v = buf.join("\n").trim(); if (v) caps[cur] = v; } buf = []; cur = null; };
+    lines.forEach(function(ln){
+      var m = CAP_HEAD.exec(ln);
+      if (m){ close(); var k = keyOf(m[1]); if (k){ cur = k; return; } }
+      (cur ? buf : text).push(ln);
+    });
+    close();
+    Object.keys(local).forEach(function(k){ if (/^(vk|pg|shot):/.test(k) && typeof local[k] === "string" && local[k].trim()) caps[k] = local[k]; });
+    var body = text.join("\n");
+    if (Object.keys(caps).length) body = body.replace(/\s+$/, "");
+    return { text: body, captions: Object.keys(caps).length ? caps : null };
+  }
   // A ShotGrid annotation picture's frame (the review tools name them like annot_version_<id>[...].<frame>.jpg).
   function annotFrame(name){
     var m = /^annot.*\.(\d+)\.(png|jpe?g)$/i.exec(name || "");
@@ -343,6 +439,7 @@ var SightShotGrid = (function(){
     // pictures that came from ShotGrid (shot ids): never sent back, and not part of a note's own pictures (picSig)
     var pulled = function(){ var out = new Set(); Object.keys(st.atts).forEach(function(k){ if (st.atts[k]) out.add(st.atts[k]); }); return out; };
     var sigOf = function(rows1, n){ return picSig(rows1, n, pulled()); };
+    var L = null;  // picture labels of the captions' blocks (contentOf / splitContent): set once the rows are read
     var nameOf = function(att, ref){ return (att && att.this_file && att.this_file.name) || (att && att.filename) || (ref && ref.name) || ""; };
 
     // ---- read ShotGrid
@@ -362,6 +459,7 @@ var SightShotGrid = (function(){
 
     // ---- pull
     var rows = await o.getRows();
+    L = { fps: fps, first: link.firstFrame, views: viewNumbers(rows) };
     var rowById = new Map(rows.map(function(r){ return [r.id, r]; }));
     var bySg = new Map();  // ShotGrid note id -> local note row (tombstones too: a note deleted here is not re-created or re-sent)
     rows.forEach(function(r){
@@ -429,33 +527,47 @@ var SightShotGrid = (function(){
       if (frame != null) ctx = { t: Math.round((Math.max(0, frame - (link.firstFrame != null && isFinite(link.firstFrame) ? link.firstFrame : 0)) + 0.01) / fps * 1000) / 1000, hold: 0 };
 
       if (!loc){
-        // a note written on ShotGrid: a new row with an id made from its ShotGrid id (the same on every client)
+        // a note written on ShotGrid: a new row with an id made from its ShotGrid id (the same on every client);
+        // frame blocks a Sight wrote into it become picture texts here too
+        var sp0 = splitContent(text, { data: {} }, L);
         var nr = {
           id: key, kind: "note", shape_kind: null, x: null, y: null, w: null, h: null, rotation: 0, z_index: 0, color: null, locked: 0,
-          data: { text: text, author: userName(sn.user), created: stampOf(sn.created_at) || now, status: sgState || "open", status_at: upd,
+          data: { text: sp0.text, author: userName(sn.user), created: stampOf(sn.created_at) || now, status: sgState || "open", status_at: upd,
             edited_at: upd, ctx: ctx, shots: newShots, replies: newReplies, sg: { site: host, id: sn.id, v: vid } },
           created_at: stampOf(sn.created_at) || now, updated_at: upd,
         };
+        if (sp0.captions) nr.data.captions = sp0.captions;
         pkgRows.push(nr);
         res.pulled.added++;
         // pictures from here only once it is drawn on here
-        seen = { sg: sn.id, txt: txtH, sgst: code, st: upd, pics: picSig([], nr, new Set(newShots)) };
+        seen = { sg: sn.id, txt: txtH, loc: hashOf(contentOf(nr, L)), sgst: code, st: upd, pics: picSig([], nr, new Set(newShots)) };
       } else if (loc.deleted_at == null){
         var d = clone(loc.data), changed = false, ld = loc.data;
         // Text: changed on ShotGrid since this client last saw it (hash of the text, not stamps of two clocks). With a
         // baseline that shows the text here unchanged, ShotGrid's copy wins outright; edited here too, or no baseline
         // yet (first sync on this client, after a re-link), the content stamps decide (merge rule 3).
-        var sgChanged = seen.txt !== undefined ? txtH !== seen.txt : text !== (ld.text || "");
+        // The text here is the note's text with its picture texts (contentOf); ShotGrid's is split back (splitContent).
+        // `seen.loc`: this client's own content right after it last took ShotGrid's (it may differ from ShotGrid's by
+        // blocks that are not read back: view / sheet / attached picture texts, numbered differently here) — not
+        // something to send back, and still "unchanged here".
+        var localC = contentOf(loc, L), localH = hashOf(localC);
+        var setText = function(sp){ d.text = sp.text; if (sp.captions) d.captions = sp.captions; else delete d.captions; };
+        var rtrim = function(t){ return String(t || "").replace(/\s+$/, ""); };
+        var sameContent = function(a, b){ return (a.text === b.text || (capsSig(a.captions) !== hashOf({}) && rtrim(a.text) === rtrim(b.text))) && capsSig(a.captions) === capsSig(b.captions); };
+        var sgChanged = seen.txt !== undefined ? txtH !== seen.txt : text !== localC;
         var localAt = ld.edited_at || ld.created || 0, takeText = false, forceText = false;
-        if (sgChanged && text !== (ld.text || "")){
-          forceText = seen.txt !== undefined && hashOf(ld.text || "") === seen.txt;
+        if (sgChanged && text !== localC){
+          forceText = seen.txt !== undefined && (localH === seen.txt || localH === seen.loc);
           takeText = forceText || upd > localAt;
-          if (!newShots.length || takeText){ d.text = text; d.edited_at = forceText ? Math.max(upd, localAt + 1) : upd; changed = true; }
+          if (takeText || !newShots.length){
+            var sp = splitContent(text, loc, L);
+            if (!sameContent(sp, ld)){ setText(sp); d.edited_at = forceText ? Math.max(upd, localAt + 1) : upd; changed = true; }
+          }
         }
         // new pictures from ShotGrid always land (their row wins by one ms); the text goes with it only when it won above
         if (newShots.length){
           d.shots = (d.shots || []).concat(newShots);
-          if (!takeText) d.text = ld.text;
+          if (!takeText) setText({ text: ld.text, captions: ld.captions || null });
           d.edited_at = Math.max(d.edited_at || 0, upd, localAt + 1); changed = true;
         }
         // State: only a code we map, only when it changed on ShotGrid since last seen (a studio-only code is left alone);
@@ -468,10 +580,11 @@ var SightShotGrid = (function(){
         if (newReplies.length){ d.replies = newReplies; changed = true; }
         if (!d.sg){ d.sg = { site: host, id: sn.id, v: vid }; changed = true; }
         if (changed){
-          if (!newShots.length && d.text === ld.text) d.edited_at = ld.edited_at;  // only replies / state / ids: content stamp unchanged
+          if (!newShots.length && sameContent(d, ld)) d.edited_at = ld.edited_at;  // only replies / state / ids: content stamp unchanged
           pkgRows.push(Object.assign({}, loc, { data: d }));
           res.pulled.updated++;
         }
+        if (takeText) seen.loc = hashOf(contentOf({ data: d }, L));
         seen.sg = sn.id; seen.txt = txtH; seen.sgst = code;
         if (seen.st === undefined || d.status !== ld.status) seen.st = d.status_at || 0;
       }
@@ -484,7 +597,7 @@ var SightShotGrid = (function(){
     }
 
     // ---- push
-    rows = await o.getRows();
+    rows = await o.getRows(); L.views = viewNumbers(rows);
     var sgById = new Map(sgNotes.map(function(n){ return [n.id, n]; }));
     var sgReplyById = new Map(sgReplies.map(function(r){ return [r.id, r]; }));
     var notes = live(rows).filter(function(r){
@@ -515,10 +628,10 @@ var SightShotGrid = (function(){
       var mark = clone(n), md = mark.data;
       try {
         var sudo = sudoOf(nd.author);
-        var subj = subjectOf(link, n, fps, sudo ? "" : nd.author);
+        var subj = subjectOf(link, n, fps, sudo ? "" : nd.author), content = contentOf(n, L);
         if (!sgid){
           prog("Sending note " + (j + 1) + " of " + notes.length + "…");
-          var body = { project: { type: "Project", id: link.project.id }, subject: subj, content: nd.text || "",
+          var body = { project: { type: "Project", id: link.project.id }, subject: subj, content: content,
             note_links: [{ type: "Version", id: vid }], sg_status_list: statusTo(smap, nd.status) };
           if (link.task) body.tasks = [{ type: "Task", id: link.task.id }];
           var made, mf = { sudo: sudo, fields: ["updated_at", "sg_status_list"] };
@@ -529,7 +642,7 @@ var SightShotGrid = (function(){
             made = await client.create("Note", body, mf);
           }
           sgid = made.id; md.sg = { site: host, id: sgid, v: vid }; dirty = true;
-          s.sg = sgid; s.at = stampOf(made.updated_at) || now; s.txt = hashOf(nd.text || ""); s.st = nd.status_at || 0;
+          s.sg = sgid; s.at = stampOf(made.updated_at) || now; s.txt = hashOf(content); s.st = nd.status_at || 0;
           s.sgst = made.sg_status_list !== undefined ? made.sg_status_list : body.sg_status_list;
           res.pushed.notes++;
         } else {
@@ -538,12 +651,15 @@ var SightShotGrid = (function(){
           if (s.txt === undefined) s.txt = hashOf(cur.content || "");
           if (s.st === undefined) s.st = nd.status_at || 0;
           var did = false;
-          if ((nd.text || "") !== (cur.content || "") && hashOf(nd.text || "") !== s.txt){
+          // (s.loc: this content is ShotGrid's, just taken, plus blocks not read back — nothing new to send)
+          if (content !== (cur.content || "") && hashOf(content) !== s.txt && hashOf(content) !== s.loc){
             prog("Updating note " + (j + 1) + " of " + notes.length + "…");
-            var up = await client.update("Note", sgid, { content: nd.text || "" }, { sudo: sudo, fields: ["updated_at"] });
-            s.at = Math.max(s.at || 0, stampOf(up && up.updated_at) || now); did = true;
+            var up = await client.update("Note", sgid, { content: content }, { sudo: sudo, fields: ["updated_at"] });
+            s.at = Math.max(s.at || 0, stampOf(up && up.updated_at) || now); did = true; delete s.loc;
           }
-          s.txt = hashOf(nd.text || "");
+          // the baseline stays ShotGrid's own text when ours was held back by s.loc (else the next pull would read
+          // ShotGrid as changed and a later edit here, stamped before ShotGrid's, would lose to its unchanged copy)
+          s.txt = !did && hashOf(content) === s.loc && content !== (cur.content || "") ? hashOf(cur.content || "") : hashOf(content);
           var want = statusTo(smap, nd.status);
           if (want !== cur.sg_status_list && (nd.status_at || 0) > (s.st || 0) && statusFrom(smap, cur.sg_status_list) !== (nd.status || "open")){
             try {
@@ -812,6 +928,31 @@ var SightShotGrid = (function(){
     linkId: function(l){ return l && l.version ? l.version.id : null; },
     linkLabel: function(l){ return l && l.version ? l.version.code || "#" + l.version.id : ""; },
     linkProject: function(l){ return l && l.project ? l.project.name || "" : ""; },
+    // The web pages of a link (the tracker menu's "Linked to" line): [{kind: media|entity|project, label, url}].
+    linkPages: function(l){
+      var base = l && l.site ? siteUrl(l.site) : "", out = [];
+      if (!base) return out;
+      var page = function(type, id){ return base + "/detail/" + encodeURIComponent(type) + "/" + Number(id); };
+      if (l.version && l.version.id) out.push({ kind: "media", label: l.version.code || "#" + l.version.id, url: page("Version", l.version.id) });
+      if (l.entity && l.entity.type && l.entity.id) out.push({ kind: "entity", label: l.entity.name || l.entity.type + " #" + l.entity.id, url: page(l.entity.type, l.entity.id) });
+      if (l.project && l.project.id) out.push({ kind: "project", label: l.project.name || "Project #" + l.project.id, url: page("Project", l.project.id) });
+      return out;
+    },
+    // The web pages of the people named as note / reply authors: Map name -> url, for the names that are a
+    // HumanUser's name or login on the client's site (authors pulled from ShotGrid carry the name; sudo posts the login).
+    userPages: async function(client, names){
+      var out = new Map(), want = Array.from(new Set((names || []).filter(Boolean).map(String)));
+      if (!want.length) return out;
+      var base = siteUrl(client.host), page = function(u){ return base + "/detail/HumanUser/" + Number(u.id); };
+      var users = await client.search("HumanUser", [["name", "in", want]], ["name", "login"], { limit: 500 });
+      users.forEach(function(u){ if (u.name && !out.has(u.name)) out.set(u.name, page(u)); });
+      var rest = want.filter(function(n){ return !out.has(n); });
+      if (rest.length){
+        users = await client.search("HumanUser", [["login", "in", rest]], ["name", "login"], { limit: 500 });
+        users.forEach(function(u){ if (u.login && !out.has(u.login)) out.set(u.login, page(u)); });
+      }
+      return out;
+    },
     linkedIdOf: linkedVersionOf,
     recordSub: function(v){ return v && v.entity && v.entity.name ? String(v.entity.name) : ""; },
     // The tile chips' tracker half: every Note on these Versions (one search), open = not the "done" status code
@@ -866,7 +1007,7 @@ var SightShotGrid = (function(){
     createClient: createClient, loadVersion: loadVersion, linkOf: linkOf, VERSION_FIELDS: VERSION_FIELDS,
     versionFields: versionFields, fmtField: fmtField, versionFilters: versionFilters, browseVersions: browseVersions, BROWSE_FIELDS: BROWSE_FIELDS,
     DEFAULT_TILE_FIELDS: DEFAULT_TILE_FIELDS, FILMSTRIP_W: FILMSTRIP_W, filmstripFrames: filmstripFrames, filmstripCss: filmstripCss, linkedVersionOf: linkedVersionOf, picSig: picSig, annotFrame: annotFrame,
-    frameOf: frameOf, sync: sync,
+    frameOf: frameOf, sync: sync, contentOf: contentOf, splitContent: splitContent, viewNumbers: viewNumbers, capsSig: capsSig,
   };
 })();
 if (typeof globalThis !== "undefined") globalThis.SightShotGrid = SightShotGrid;
