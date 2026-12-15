@@ -130,6 +130,10 @@ input:focus, textarea:focus { border-color: var(--accent); }
 /* A video's colour correction areas (app.js gradeMirrors): the frame again, filtered and masked, fitted as the player. */
 .stage canvas.grm { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; display: block; transform-origin: 50% 50%; pointer-events: none; mask-size: 100% 100%; mask-repeat: no-repeat; -webkit-mask-size: 100% 100%; -webkit-mask-repeat: no-repeat; }
 .stage .sv { position: absolute; inset: 0; transform-origin: 50% 50%; }
+/* a still of a group sliding out (pslideOut): over the stage while the next one opens, then in the new stage */
+.pslide { position: fixed; z-index: 1; overflow: hidden; pointer-events: none; }
+.svgone { position: absolute; inset: 0; pointer-events: none; }
+.pslide img, .pslide svg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; display: block; }
 .stage .scrubimg[hidden] { display: none; }
 /* Taps go to the player under it: the cached frame is hidden as its seek lands, often mid-tap, and
    a tap whose target vanished gets no click (a tap on Play right after a scrub did nothing). */

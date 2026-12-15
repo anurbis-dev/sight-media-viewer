@@ -45,11 +45,15 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     await touch("touchEnd", []);
     await sleep(700);
   }
+  // Each step slides: the old picture (.svgone) goes out beside the new one, then is gone.
+  await p.evaluate(() => { window.__slid = 0; new MutationObserver((ms) => ms.forEach((m) => m.addedNodes.forEach((n) => { if (n.classList && n.classList.contains("svgone") && n.parentNode.classList.contains("stage")) window.__slid++; }))).observe(document.body, { childList: true, subtree: true }); });
   out.seq = [await name()];
   await swipe(-200); await at(names[1]); out.seq.push(await name());
   await swipe(-200); await at(names[2]); out.seq.push(await name());
   await swipe(-200); out.seq.push(await name());  // past the last: stays
   await swipe(200); await at(names[1]); out.seq.push(await name());
+  out.slid = await p.evaluate(() => window.__slid);
+  out.ghostLeft = await p.evaluate(() => !!document.querySelector(".pslide, .svgone"));
   out.fullscreenPic = await p.evaluate(() => !!document.querySelector("body > .view, .view"));
   // Zoomed in: a one-finger swipe does not step.
   await p.evaluate(() => { const S = window.__sightReview; S.R.pv = { z: 2, r: 0, o: [0, 0] }; });

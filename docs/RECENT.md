@@ -16,6 +16,14 @@ Entry format (heading must be exactly `## <version> — <YYYY-MM-DD> — <title>
 
 Add new entries directly below this line.
 
+## 0.194.1 — 2026-12-15 — Phone app: pictures slide as a strip
+- **What:** a swipe to the next / previous picture (full-screen viewer of notes; a group of stills in the player) is a
+  strip: the old one goes on fading out, the new one comes in right behind it (24 px gap) fading in, 420 ms.
+- **Where:** `mobile/js/app.js` `slideStrip` (shared), viewer `show`; player `pslideOut` / `pslideIn` (from `seqGo` /
+  `buildStage`), `.pslide` / `.svgone` in `mobile/index.html`; test `pwa_stills.cjs` (`slid`, `ghostLeft`).
+- **Notes:** the old `.sv` node is moved (not cloned: its blob URL is revoked) into a fixed clip, then into the new stage;
+  dropped after 1.5 s or on `renderHome` if no still arrives. The pswipe drag now follows the finger 1:1 toward a neighbour.
+
 ## 0.194.0 — 2026-12-15 — Phone app: swipe sideways on a picture steps through its group
 - **What:** in a group (sequence) of stills, a one-finger (or mouse) swipe sideways on the picture goes to the next (left) /
   previous (right) review, the picture following the finger a little; past the group's ends a toast, no wrap.
@@ -85,13 +93,3 @@ Add new entries directly below this line.
   (server: `trk.connected()`); server.py `PUT /api/trackers/<key>/open`; index.html `trkOpenRefresh` / `trkOpenSoon` / `trkOpenStale`.
 - **Notes:** owner chose library files only — versions never downloaded stay out. Rule: local open notes OR `open_remote > 0`
   under a connected, not paused key; a relink zeroes it. A failed tracker read sends nothing. Phone app has no such row.
-
-## 0.191.0 — 2026-12-14 — Tracker pages as links; lightbox title uses the bar's width
-- **What:** SG ▾ *Linked to* line: Version, its Shot / Asset and project open their ShotGrid pages; note / reply authors
-  link to their HumanUser page. Lightbox file name is cut only at the bar's buttons (the empty `#lightHint` spacer took 2/3).
-- **Where:** shotgrid-core.js `linkPages` / `userPages` (optional adapter methods, trackers-core.js), `linkOf` keeps
-  `entity.name`; annotate.js `extLink` / `authorHtml` / `trkResolveUsers`; mobile trackers.js `pageLink` / `authorPage`,
-  app.js `whoLine`; index.html `.light-hint`.
-- **Notes:** authors resolve only on notes with `data.sg.site` of a connected site (by name, then login; cached per
-  session, misses too; no connected site = not cached). A name not resolved yet is a span swapped
-  for the link in place — never a panel repaint (it dropped a reply being typed). Links made before 0.191 show `Shot #id` until relinked. Coreline has no pages: plain text.

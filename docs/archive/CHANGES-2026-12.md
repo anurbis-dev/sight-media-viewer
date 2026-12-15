@@ -2,6 +2,16 @@
 
 Older entries moved out of RECENT.md; newest first. Append-only history.
 
+## 0.191.0 — 2026-12-14 — Tracker pages as links; lightbox title uses the bar's width
+- **What:** SG ▾ *Linked to* line: Version, its Shot / Asset and project open their ShotGrid pages; note / reply authors
+  link to their HumanUser page. Lightbox file name is cut only at the bar's buttons (the empty `#lightHint` spacer took 2/3).
+- **Where:** shotgrid-core.js `linkPages` / `userPages` (optional adapter methods, trackers-core.js), `linkOf` keeps
+  `entity.name`; annotate.js `extLink` / `authorHtml` / `trkResolveUsers`; mobile trackers.js `pageLink` / `authorPage`,
+  app.js `whoLine`; index.html `.light-hint`.
+- **Notes:** authors resolve only on notes with `data.sg.site` of a connected site (by name, then login; cached per
+  session, misses too; no connected site = not cached). A name not resolved yet is a span swapped
+  for the link in place — never a panel repaint (it dropped a reply being typed). Links made before 0.191 show `Shot #id` until relinked. Coreline has no pages: plain text.
+
 ## 0.190.0 — 2026-12-14 — ShotGrid sync carries picture texts
 - **What:** a note's picture texts (`captions`) were dropped by the ShotGrid sync. Now they go under the Note's text as
   blocks `— Frame 1012 —` / `— View 2 —` / `— Sheet 1 —` / `— Attached picture 1 —`, and a pull splits them back.

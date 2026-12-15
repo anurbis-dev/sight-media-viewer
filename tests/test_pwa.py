@@ -730,6 +730,8 @@ class RoundTrip(unittest.TestCase):
         # Left, left, left past the end (stays), right.
         self.assertEqual(res["seq"], ["still_1.png", "still_2.png", "still_3.png", "still_3.png", "still_2.png"])
         self.assertFalse(res["fullscreenPic"])  # a swipe is no tap
+        self.assertEqual(res["slid"], 3)  # each step slid the old picture out (pslideOut / pslideIn)
+        self.assertFalse(res["ghostLeft"])
         self.assertEqual(res["zoomed"], "still_2.png")  # zoomed in: no step
 
     def test_touch(self) -> None:
