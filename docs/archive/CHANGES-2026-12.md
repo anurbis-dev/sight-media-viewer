@@ -2,6 +2,16 @@
 
 Older entries moved out of RECENT.md; newest first. Append-only history.
 
+## 0.190.0 — 2026-12-14 — ShotGrid sync carries picture texts
+- **What:** a note's picture texts (`captions`) were dropped by the ShotGrid sync. Now they go under the Note's text as
+  blocks `— Frame 1012 —` / `— View 2 —` / `— Sheet 1 —` / `— Attached picture 1 —`, and a pull splits them back.
+- **Where:** shotgrid-core.js `contentOf` / `splitContent` / `viewNumbers` / `capPictures`, used in `sync` pull + push;
+  tests/sg_unit.cjs; SHOTGRID.md note row, FORMAT.md, MANUAL.
+- **Notes:** a note with no captions sends its text byte for byte (old baselines `s.txt` / `seen.txt` stay valid);
+  notes with captions synced before get one content update. Pull reads back only Frame / Picture blocks (same picture on
+  every client); View / Sheet / Attached picture numbers differ per client, so those texts stay Sight's. Baseline
+  `seen.loc` stops two clients rewriting the Note in turn (SHOTGRID.md note row). Phone shares the core.
+
 ## 0.189.3 — 2026-12-14 — Tracker record download: an arc runs round its card
 - **What:** while a tracker record (ShotGrid version etc.) is fetched / synced into the cache, a bright arc runs round
   its library card's frame; the card's content dims as before.

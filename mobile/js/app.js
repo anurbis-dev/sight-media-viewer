@@ -3759,7 +3759,7 @@ function bindStage(stage){
       return;
     }
     // A second finger: the picture is moved by two; a scrub under way stops where it is.
-    if (one){ if (one.mode === "scrub") dragEnd(); else if (one.mode === "seq") seqDragEnd(); one = null; }
+    if (one){ if (one.mode === "scrub") dragEnd(); else if (one.mode === "seq") seqDragEnd(); else if (one.mode === "pswipe") applyPlayerView(); one = null; }
     eatUntil = Infinity;
     try { stage.setPointerCapture(e.pointerId); } catch {}
     gestStart();
@@ -3784,10 +3784,24 @@ function bindStage(stage){
         try { stage.setPointerCapture(e.pointerId); } catch {}
         return;
       }
-      if (one.mouse) return;
-      if (Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy)){ one.mode = "none"; return; }
-      if (dy < -40 && -dy > Math.abs(dx) * 1.5){ one.mode = "none"; setPanel(true); }
-      else if (dy > 60 && dy > Math.abs(dx) * 1.5){ one.mode = "none"; swipeLeave(); }
+      // A picture in a group (a set of stills), at fit: a swipe sideways steps to the next / previous one;
+      // the picture follows the finger a little (as the title's swipe, bindTitleSwipe).
+      if (!v && kindNow() === "image" && pvFitted(R.pv) && els && els.sv && seqOf(R.meta.key) && Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy)){
+        one.mode = "pswipe";
+        try { stage.setPointerCapture(e.pointerId); } catch {}
+      } else {
+        if (one.mouse) return;
+        if (Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy)){ one.mode = "none"; return; }
+      }
+      if (one.mode !== "pswipe"){
+        if (dy < -40 && -dy > Math.abs(dx) * 1.5){ one.mode = "none"; setPanel(true); }
+        else if (dy > 60 && dy > Math.abs(dx) * 1.5){ one.mode = "none"; swipeLeave(); }
+        return;
+      }
+    }
+    if (one.mode === "pswipe"){
+      const sv = els && els.sv;
+      if (sv){ sv.style.transition = ""; sv.style.transform = `translateX(${RC.clamp((e.clientX - one.x) * 0.5, -80, 80)}px)`; }
       return;
     }
     // The clip runs on from where it is, at a fixed pace (scrubDelta), not the screen's width for the whole clip.
@@ -3813,6 +3827,13 @@ function bindStage(stage){
       // eaten — a tap on Play right after a touch scrub must play.
       if (one.mode && one.mouse) eatUntil = performance.now() + 350;
       if (one.mode === "scrub" && R) dragEnd();
+      if (one.mode === "pswipe" && R){
+        eatUntil = performance.now() + 350;  // no tap (full screen) at the end of a swipe
+        applyPlayerView(true);  // back in place (the next picture, if any, slides in by openReview)
+        const dx = e.clientX - one.x, dy = e.clientY - one.y;
+        if (e.type === "pointerup" && Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5 && seqGo(dx < 0 ? 1 : -1) === false && !document.querySelector(".busy"))
+          toast(dx < 0 ? "The group's last item" : "The group's first item", 1500);
+      }
       one = null;
     }
     if (!g) return;

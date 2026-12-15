@@ -787,7 +787,8 @@
   Tap a group's picture to review it as a sequence: it opens on the clip you saw last there (the first one
   at first); the header shows ‹ / › around the clip's name and “group · 2 / 5” under it (keyboard: Page Up /
   Page Down), or swipe the clip's name sideways (left: next, right: previous). Back leaves the sequence in one
-  step. Pictures and 3D models in a group work the same way. When a group has two or more videos, a bar under
+  step. Pictures and 3D models in a group work the same way; on a picture (not zoomed in) a swipe sideways
+  anywhere on it steps too, as on the name. When a group has two or more videos, a bar under
   the timeline shows them end to end (a segment per clip, its name inside, the current one highlighted, ticks
   for notes and drawings): tap or drag it to move through the whole sequence, playing runs on from one clip into
   the next (loop: back to the first after the last), and dragging on the picture past a clip's start or end

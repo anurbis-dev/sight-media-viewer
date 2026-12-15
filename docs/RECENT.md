@@ -16,6 +16,14 @@ Entry format (heading must be exactly `## <version> — <YYYY-MM-DD> — <title>
 
 Add new entries directly below this line.
 
+## 0.194.0 — 2026-12-15 — Phone app: swipe sideways on a picture steps through its group
+- **What:** in a group (sequence) of stills, a one-finger (or mouse) swipe sideways on the picture goes to the next (left) /
+  previous (right) review, the picture following the finger a little; past the group's ends a toast, no wrap.
+- **Where:** `mobile/js/app.js` `bindStage` (mode `"pswipe"`, uses `seqGo`); test `tests/pwa_stills.cjs` (`test_pwa.test_stills_swipe`).
+- **Notes:** only for `kindNow() === "image"` at fit (`pvFitted`): zoomed in, a swipe does nothing (as before). Videos keep the
+  scrub (and scrub on across the cut), 3D keeps orbit. The title swipe (`bindTitleSwipe`) stays. `test_touch` fails before this
+  change too (`.click` on undefined) — not looked into.
+
 ## 0.193.2 — 2026-12-14 — Author = the tracker user's name when signed in
 - **What:** on a file (Sight) / review (phone) linked to a tracker signed in with the user's own account, new notes,
   replies and state changes carry the user's ShotGrid name; the typed-in name only for local reviews (owner).
@@ -87,13 +95,3 @@ Add new entries directly below this line.
 - **Notes:** authors resolve only on notes with `data.sg.site` of a connected site (by name, then login; cached per
   session, misses too; no connected site = not cached). A name not resolved yet is a span swapped
   for the link in place — never a panel repaint (it dropped a reply being typed). Links made before 0.191 show `Shot #id` until relinked. Coreline has no pages: plain text.
-
-## 0.190.0 — 2026-12-14 — ShotGrid sync carries picture texts
-- **What:** a note's picture texts (`captions`) were dropped by the ShotGrid sync. Now they go under the Note's text as
-  blocks `— Frame 1012 —` / `— View 2 —` / `— Sheet 1 —` / `— Attached picture 1 —`, and a pull splits them back.
-- **Where:** shotgrid-core.js `contentOf` / `splitContent` / `viewNumbers` / `capPictures`, used in `sync` pull + push;
-  tests/sg_unit.cjs; SHOTGRID.md note row, FORMAT.md, MANUAL.
-- **Notes:** a note with no captions sends its text byte for byte (old baselines `s.txt` / `seen.txt` stay valid);
-  notes with captions synced before get one content update. Pull reads back only Frame / Picture blocks (same picture on
-  every client); View / Sheet / Attached picture numbers differ per client, so those texts stay Sight's. Baseline
-  `seen.loc` stops two clients rewriting the Note in turn (SHOTGRID.md note row). Phone shares the core.
