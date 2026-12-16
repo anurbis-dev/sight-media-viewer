@@ -2,6 +2,14 @@
 
 Older entries moved out of RECENT.md; newest first. Append-only history.
 
+## 0.192.0 — 2026-12-14 — Reviews → Open notes takes tracker notes of linked files
+- **What:** a downloaded tracker version (or any linked file) whose record has open notes on a connected tracker is in
+  Reviews → Open notes (count, filter, card badge) before it is opened — notes reach the DB only on the lightbox's sync.
+- **Where:** library.py `tracker_links.open_remote`, `_open_sql`, `set_tracker_open`, `_with_remote_open`, `live_trackers`
+  (server: `trk.connected()`); server.py `PUT /api/trackers/<key>/open`; index.html `trkOpenRefresh` / `trkOpenSoon` / `trkOpenStale`.
+- **Notes:** owner chose library files only — versions never downloaded stay out. Rule: local open notes OR `open_remote > 0`
+  under a connected, not paused key; a relink zeroes it. A failed tracker read sends nothing. Phone app has no such row.
+
 ## 0.191.0 — 2026-12-14 — Tracker pages as links; lightbox title uses the bar's width
 - **What:** SG ▾ *Linked to* line: Version, its Shot / Asset and project open their ShotGrid pages; note / reply authors
   link to their HumanUser page. Lightbox file name is cut only at the bar's buttons (the empty `#lightHint` spacer took 2/3).

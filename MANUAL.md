@@ -739,8 +739,8 @@
   folds it into a round icon, a tap on the icon opens it; drag the plate or the icon to any side of
   the screen — on the left / right it is 25 % wide and up to 80 % high (on the right it ends above the
   pencil; kept for next time); a swipe up /
-  down shows the next / previous note — the picture goes on the way you swiped, fading out, and the
-  next one follows it in like a strip, fading in; the round ← Back button (top left) leaves — no swipe does; the pencil
+  down shows the next / previous note — the next picture comes in beside the one you drag, and when you let go
+  both move on together like a strip, one fading out as the other fades in; the round ← Back button (top left) leaves — no swipe does; the pencil
   (bottom right) draws a reply on it; back in the review the player stands on the frame you left on). Settings (⚙ on
   the home screen, or ⋯ → *Settings*) has the theme: Auto (the system's), Light, Dark — the player
   and the notes share it — and *Full screen*: Auto (the default — the app goes full screen at the

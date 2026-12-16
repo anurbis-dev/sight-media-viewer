@@ -16,6 +16,15 @@ Entry format (heading must be exactly `## <version> — <YYYY-MM-DD> — <title>
 
 Add new entries directly below this line.
 
+## 0.194.2 — 2026-12-16 — Phone app: swiped pictures move together, no empty screen
+- **What:** a swipe between pictures (full-screen viewer; a group of stills in the player) shows the next one beside the
+  dragged one as the finger moves (fading in as the old fades out); let go, both go on as one strip. Never the old alone.
+- **Where:** `mobile/js/app.js` `slideStrip` / `slideSpan` / `dragFade`; viewer `peekFor` / `placePeek` / `navigate`;
+  player `ppeekFor` / `ppeekPlace` / `pslideOut` / `pslideIn`; tests `pwa_stills.cjs` (`slid`, `minVis`).
+- **Notes:** the player's peek is the next review's `frames|img` (else its kept file), no drawings: the real stage swaps in
+  once the strip is still. Not ready at release → the old one waits where let go, then both slide. `test_touch`'s viewer
+  part has one picture per note (expects "1 / 2"): broken before, not looked into.
+
 ## 0.194.1 — 2026-12-15 — Phone app: pictures slide as a strip
 - **What:** a swipe to the next / previous picture (full-screen viewer of notes; a group of stills in the player) is a
   strip: the old one goes on fading out, the new one comes in right behind it (24 px gap) fading in, 420 ms.
@@ -85,11 +94,3 @@ Add new entries directly below this line.
 - **Notes:** only in the app window (local host + `?app`); a Sight tab in the user's own browser and phone / LAN pages keep
   plain links. Failed call → `window.open`. `SIGHT_SIGNIN_OPEN=0` (tests) opens nothing. Verified on Windows only: on
   macOS LaunchServices may hand the URL to Sight's own Chrome instance. Right-click → Open in new tab is not covered.
-
-## 0.192.0 — 2026-12-14 — Reviews → Open notes takes tracker notes of linked files
-- **What:** a downloaded tracker version (or any linked file) whose record has open notes on a connected tracker is in
-  Reviews → Open notes (count, filter, card badge) before it is opened — notes reach the DB only on the lightbox's sync.
-- **Where:** library.py `tracker_links.open_remote`, `_open_sql`, `set_tracker_open`, `_with_remote_open`, `live_trackers`
-  (server: `trk.connected()`); server.py `PUT /api/trackers/<key>/open`; index.html `trkOpenRefresh` / `trkOpenSoon` / `trkOpenStale`.
-- **Notes:** owner chose library files only — versions never downloaded stay out. Rule: local open notes OR `open_remote > 0`
-  under a connected, not paused key; a relink zeroes it. A failed tracker read sends nothing. Phone app has no such row.

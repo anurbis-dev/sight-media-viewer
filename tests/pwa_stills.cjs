@@ -1,6 +1,6 @@
 // A group of stills in the phone app (0.194.0): a finger swipe sideways on the picture steps to the
-// next / previous picture of the group; a swipe past the last one stays put; zoomed in, a swipe does
-// not step. Called by tests/test_pwa.py; prints a JSON summary.
+// next / previous picture of the group, the two moving as one strip (0.194.2); a swipe past the last
+// one stays put; zoomed in, a swipe does not step. Called by tests/test_pwa.py; prints a JSON summary.
 //
 //   node tests/pwa_stills.cjs <baseURL> <png> <png> <png>
 "use strict";
@@ -45,14 +45,35 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     await touch("touchEnd", []);
     await sleep(700);
   }
-  // Each step slides: the old picture (.svgone) goes out beside the new one, then is gone.
-  await p.evaluate(() => { window.__slid = 0; new MutationObserver((ms) => ms.forEach((m) => m.addedNodes.forEach((n) => { if (n.classList && n.classList.contains("svgone") && n.parentNode.classList.contains("stage")) window.__slid++; }))).observe(document.body, { childList: true, subtree: true }); });
+  // Each step slides as one strip: the old picture and the next one (the peek fetched as the swipe set off) move
+  // in the same frames, and the screen never goes empty between them (the pictures' opacities add up to about 1).
+  await p.evaluate(() => {
+    window.__slid = 0; window.__minVis = 1;
+    const op = (n) => n ? parseFloat(getComputedStyle(n).opacity) : 0;
+    const xOf = (n) => n.getBoundingClientRect().left;
+    let last = null, rec = false;
+    const tick = () => {
+      const gone = [...document.querySelectorAll(".pslide .svgone")];
+      const old = gone.find((n) => n.querySelector("svg")), peek = gone.find((n) => !n.querySelector("svg"));
+      const sv = document.querySelector(".stage .sv");
+      if (old || peek){
+        rec = true;
+        const vis = op(old) + op(peek) + (sv ? op(sv) : 0);
+        window.__minVis = Math.min(window.__minVis, vis);
+        if (old && peek && last && last.old === old && last.peek === peek && xOf(old) !== last.xo && xOf(peek) !== last.xp && op(old) < 0.95 && op(peek) > 0.05){ if (!last.counted) window.__slid++; last.counted = true; }
+        last = { old, peek, xo: old && xOf(old), xp: peek && xOf(peek), counted: last && last.old === old ? last.counted : false };
+      } else if (rec){ rec = false; last = null; }
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
   out.seq = [await name()];
   await swipe(-200); await at(names[1]); out.seq.push(await name());
   await swipe(-200); await at(names[2]); out.seq.push(await name());
   await swipe(-200); out.seq.push(await name());  // past the last: stays
   await swipe(200); await at(names[1]); out.seq.push(await name());
   out.slid = await p.evaluate(() => window.__slid);
+  out.minVis = await p.evaluate(() => window.__minVis);
   out.ghostLeft = await p.evaluate(() => !!document.querySelector(".pslide, .svgone"));
   out.fullscreenPic = await p.evaluate(() => !!document.querySelector("body > .view, .view"));
   // Zoomed in: a one-finger swipe does not step.
