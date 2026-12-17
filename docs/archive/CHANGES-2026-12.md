@@ -2,6 +2,13 @@
 
 Older entries moved out of RECENT.md; newest first. Append-only history.
 
+## 0.189.1 — 2026-12-11 — ShotGrid Filter ▾ conditions refused (400)
+- **What:** every Filter ▾ condition on a ShotGrid view (seen on Created date) failed: "Missing logical operator".
+- **Where:** shotgrid-core.js `toConditions` (leaves now `[path, relation, value]`, two values as a list),
+  `browseVersions` (base filters passed as arrays); tests filter_unit, pwa_sg_browser, sg_fake (now refuses object leaves).
+- **Notes:** the REST hash format reads any object in `conditions` as a group; `{path, relation, values}` is the RPC
+  API's. Checked live on the site for every field type and an OR group. Coreline's adapter is unaffected.
+
 ## 0.189.0 — 2026-12-11 — Compare: layer chips in a layers panel; timeline lanes scroll
 - **What:** the compare's file chips moved from the bottom bar into a panel over the picture (vertical, first = top of
   the stack), opened by a layers button left of the timeline; reorder / solo / offsets / sound / + Add unchanged. The

@@ -267,7 +267,8 @@ export function mount2d(stage, a, src, opts, host, makeVideo){
       if (undo && clickAt){ const t = clickAt.t; clickAt = null; el.pause(); vid.transport.seek(t); return; }
       clickAt = el.paused ? { t: el.currentTime } : null;
       if (el.paused) el.play(); else el.pause();
-    } : null,
+    } : opts.embedded ? null : (undo) => { host.seqTap?.(undo); }, // a still in a sequence plays / pauses its clock (else nothing)
+
     instantClick: true, // (play / pause on the release, not 250 ms later; a double-click undoes it, then fits)
     dblclick: (e) => { e.preventDefault(); if (unturnFit()) return; if (vs.mode === "fit") toOne(); else toFit(); },
     scrub: isVid ? vid.dragScrub : null,

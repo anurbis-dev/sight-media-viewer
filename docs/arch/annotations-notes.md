@@ -53,7 +53,12 @@ each (`seqGo` + `seqWaitClip`: clip on screen, annotator bound and loaded, fps k
 (= `gatherReport`), then POSTs `/api/review/export/pdf-all` | `zip-all` (`review.build_pdf_all` merges per-clip
 PDFs and numbers the pages through; `build_zip_all` puts each clip under "NN name/") or one `/export/html` per
 clip; `.srev` needs no pictures and no visits: `/export/package-all` with every clip id, the server keeps the clips
-with notes or tombstones and writes one bundle (FORMAT.md "Bundle", `review.build_bundle`). Afterwards `seqGo` back to the clip / time it started from.
+with notes or tombstones and writes one bundle (FORMAT.md "Bundle", `review.build_bundle`). Afterwards `seqGo` back to the clip / time it started from. The library's
+*Export notes ▸* (`gridExportNotes`, 0.193) reuses it: `.srev` straight to `package-all` with the selected ids; PDF / ZIP /
+web page open the selected files with notes as a sequence (`openSequence(list, {min: 1, play: false})`, stills for
+pictures) and call `seqExportAll(kind, {noun, left, close, reopen})` — `close` shuts the lightbox in its `finally`
+and the last toast comes after it; files no sequence shows (3D) are only named (`left`). Server file names still say
+"Sequence review".
 
 **Data** — rows of `annotations` with `scope='asset'`, `target_asset_id` = the asset. `kind` /
 `shape_kind`: `stroke` brush|pencil|marker (`data.pts` = flat `[x, y, pressure, …]`), `shape`

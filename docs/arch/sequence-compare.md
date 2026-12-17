@@ -29,6 +29,15 @@ re-read when the player leaves them. `jumpMarker` with no marker left asks `host
 `seqProbe` loads each other clip's metadata once (hidden `<video preload=metadata>`) and POSTs a playback copy
 only for those without a picture — never for all (`start_playback_copy` transcodes anything without a copy).
 Touch selection mode (`state.touchSelect`, long-press) — see RECENT 0.66.0.
+Stills (0.193): `seqable` (video, image, PSD) / `seqIsStill`. A still has no player and no `light.video`: its clock is
+`light.seqPic = {t, at, play, raf}` (`seqPicSet` / `seqPicTick` / `seqPicToggle`; `seqPlaying()` covers both kinds),
+`s.durs[k]` = `seqStillSec()` (theme `seqStillSec`, `seqStillSecChanged` on the slider). `showInLight` stops the
+clock first, then a still consumes `pendT` / `pendPlay` itself right after `fillStage` (default: play from 0, as a
+video autoplays); `seqGo` to a still makes no hold and no preload (`seqPreload` skips a still next). Space and the
+view2d click (`host.seqTap`) toggle it; `seqPicTick` pauses it while `annot.isOn()`. Marks: a still's rows give one
+mark at t 0 (also for the still on screen, re-read 1.2 s after `marksChanged`). `seqProbe` skips stills (never
+`convertForPlayback` an image). Library rule unchanged: the Sequence button / Space need 2+ videos (`seqSelN`) — the
+selection's pictures then play in place; stills alone come from the right-click menu or the mode menu.
 
 **Dictation engines** (`dictation.js`): `webspeech` (browser, default) and `service` (the user's own
 OpenAI-compatible speech-to-text endpoint) — chosen by the UI setting `sight.dictation.engine` (Settings → Dictation;

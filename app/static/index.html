@@ -936,6 +936,7 @@ body.k-alt:not(.k-rot) .view.vid, body.k-alt:not(.k-rot) .view.vid .view-media, 
     <button class="btn" id="tsView" type="button" hidden></button>
     <button class="btn" id="tsMove" type="button" hidden title="Change their place in this collection's manual order">Move</button>
     <button class="btn" id="tsMoveEnd" type="button" hidden>To end</button>
+    <button class="btn ghost" id="tsMenu" type="button" style="width:40px;padding:0" aria-label="More actions" title="More actions — the tile menu (right-click on a mouse): collections, rating, Export notes…">⋯</button>
     <button class="btn ghost" id="tsClose" type="button" style="width:40px;padding:0" aria-label="Leave selection mode" title="Leave selection mode">✕</button>
   </div>
   <div id="colorPop" class="color-pop" hidden></div>
@@ -1102,6 +1103,7 @@ const SORT_OPTIONS = [
 const DEFAULT_THEME = {
   name: true, kind: true, created: false, res: false, size: false, videoCache: 0, videoAhead: 70,
   snapPx: 22, // Ctrl-scrub snap to an annotated frame, in pointer px (was a fixed 10)
+  seqStillSec: 2, // how long a picture holds in a sequence, seconds (0.5 … 30)
   vstrip: true, vstripFrames: 0, vstripCap: 0, // video tile filmstrips (filmstrip.js): on, frames (0 = auto), cache MB (0 = 500)
   // Graphite (0.54.0): Inter 13 px, compact rows, one blue accent, frameless cards captioned underneath.
   bg: "#17181b", fg: "#e9eaec", border: "#e9eaec", button: "#5b8cff", accent: "#5b8cff",
@@ -2967,10 +2969,10 @@ function lightSetAssets(){
 // The menu's rows for `files` viewed in `mode`. ctx (the lightbox only): { asset, vers } — the file on screen and how
 // many versions it has, for Compare with a single file (its versions) and the reason when there is nothing to compare.
 function vmodeRows(files, mode, ctx = {}){
-  const n = files.length, vids = files.filter(playableVid).length;
+  const n = files.length, vids = files.filter(seqable).length;
   const one = { m: "one", ok: true, note: n > 1 ? `The ${n} files one at a time (← / →)` : "The file on its own" };
-  const seq = { m: "seq", ok: vids >= 2, note: vids >= 2 ? `The ${vids} videos back to back`
-    : "Needs 2 or more videos here — select them in the library and press Space, or drop them on the picture" };
+  const seq = { m: "seq", ok: vids >= 2, note: vids >= 2 ? `The ${vids} files back to back (pictures hold as stills)`
+    : "Needs 2 or more videos or pictures here — select them in the library and press Space, or drop them on the picture" };
   let cmpRow;
   if (mode === "cmp" || n >= 2){
     // (over the limit Compare opens the first ones that fit — compare.js CMP_LIMIT: dozens of clips at once would stall it)
@@ -3096,8 +3098,8 @@ function switchViewMode(m, files, focus){
     if (a) lightShowSet(a, files);
     return;
   }
-  // seq: the videos of the set, in its order, starting (playing) on the focus when it is one of them
-  const vids = files.filter(playableVid);
+  // seq: the videos and pictures of the set, in its order, starting (playing) on the focus when it is one of them
+  const vids = files.filter(seqable);
   if (vids.length < 2) return;
   const k = Math.max(0, vids.findIndex((x) => x.id === focus));
   openSequence(vids);
@@ -3125,9 +3127,12 @@ function compareIds(ids, opts){
   sel.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
   openCompare(sel.map((a) => a.id), sel[0].id, null, opts);
 }
-// The library's one button for 2+ selected files (top bar, touch selection bar): videos among them → Sequence (the
-// shots one after another — any number: one clip is decoded at a time); else stills → Compare as Tiles (limited by
-// compare.js CMP_LIMIT). The viewer's mode menu switches between them afterwards. null: no button.
+// The library's one button for 2+ selected files (top bar, touch selection bar): 2+ videos among them → Sequence (the
+// shots one after another, the pictures selected with them as stills — any number: one clip is decoded at a time);
+// else stills → Compare as Tiles (limited by compare.js CMP_LIMIT). The viewer's mode menu switches between them
+// afterwards. null: no button. nSeq: seqSelN().
+// What the button's Sequence plays: the whole selection (seqSelection) when 2+ videos are in it, else 0.
+function seqSelN(){ const l = seqSelection(); return l.filter(playableVid).length >= 2 ? l.length : 0; }
 function selViewMode(nSeq){
   if (nSeq >= 2) return { m: "seq", n: nSeq };
   const n = cmpCandidates(state.selectedIds).length;
@@ -3140,20 +3145,15 @@ function paintViewSelBtn(b, v, top){
   const name = v.m === "seq" ? "Sequence" : "Compare";
   const html = `${VM_ICON[v.m].replace("<svg ", `<svg class="tl-ix" style="vertical-align:-3px;margin-right:4px" `)}${top ? `<span class="tl-l">${name}</span><span class="tl-s">${v.m === "seq" ? "Seq" : "Cmp"}</span>` : name} <span class="vm-n">${v.n}</span>`;
   if (b._h !== html){ b._h = html; b.innerHTML = html; }
-  const title = v.m === "seq" ? `Play the ${v.n} selected videos one after another, in the order they were selected (Space over one of them)`
+  const title = v.m === "seq" ? `Play the ${v.n} selected files one after another, in the order they were selected — pictures hold as stills (Space over one of them)`
     : `Compare the ${v.n} selected files side by side, as Tiles (K: in the last layout)`;
   if (b.title !== title){ b.title = title; b.setAttribute("aria-label", v.m === "seq" ? "Play in sequence" : "Compare"); }
 }
 function viewSelection(){
-  const v = selViewMode(seqSelection().length);
+  const v = selViewMode(seqSelN());
   if (!v) return;
   if (v.m === "cmp"){ compareIds(state.selectedIds, { layout: "grid" }); return; }
-  const vids = seqSelection();
-  openSequence(vids);
-  // the pictures selected with them stay in the viewer's set (the mode menu's Single / Compare)
-  if (!light?.seq) return;
-  const pics = cmpCandidates(state.selectedIds).filter((a) => !playableVid(a)).map((a) => a.id);
-  if (pics.length){ light.cmpStack = [...vids.map((a) => a.id).filter((id) => id !== light.id), ...pics]; paintCmpBtn(); }
+  openSequence(seqSelection()); // (the pictures selected with the videos play as stills in their places)
 }
 // opt.fromLight: the viewer's own mode menu — its file, whatever pane the pointer was last over (a tap moves no pointer).
 async function compareFromContext(opt = {}){
@@ -3281,6 +3281,7 @@ function loadTheme(){
   t.videoCache = clampCache(t.videoCache);
   t.videoAhead = clampAhead(t.videoAhead);
   t.snapPx = clampSnap(t.snapPx);
+  t.seqStillSec = clampStill(t.seqStillSec);
   return t;
 }
 // 0.54.0 changed the default look (Graphite). A theme saved before it holds every key, so the new
@@ -4417,7 +4418,7 @@ function selectSet(ids, anchor){
 function paintSelection(){
   const set = new Set(state.selectedIds);
   for (const [id, el] of cardPool) el.classList.toggle("on", set.has(id));
-  const nSeq = seqSelection().length;
+  const nSeq = seqSelN();
   paintViewSelBtn(document.getElementById("viewSelBtn"), selViewMode(nSeq), true);
   fitTop();
   syncTouchSel(nSeq);
@@ -4442,7 +4443,7 @@ function syncTouchSel(nSeq){
   if (!on) return;
   const n = state.selectedIds.length;
   document.getElementById("tsCount").textContent = movePick ? "Tap a tile to put them before it" : `${n} selected`;
-  paintViewSelBtn(document.getElementById("tsView"), movePick ? null : selViewMode(nSeq ?? seqSelection().length), false);
+  paintViewSelBtn(document.getElementById("tsView"), movePick ? null : selViewMode(nSeq ?? seqSelN()), false);
   const mv = document.getElementById("tsMove");
   mv.hidden = !canReorder();
   mv.textContent = movePick ? "Cancel" : "Move";
@@ -6852,6 +6853,7 @@ function saveTurn(id, t){
 // placeholder and no claim on light.video / light.setZoom. Returns the viewer ({ fit, zoom, destroy, … }).
 const viewerHost = {
   ctl: () => light,
+  seqTap: (undo) => seqPicToggle(undo),
   annot,
   theme: () => state.theme,
   thumbSrc: (a) => thumbSrc(a),
@@ -6890,30 +6892,42 @@ function attachViewer(stage, a, src, opts = {}){
 // preloaded in a hidden muted <video> (seqPreload) and adopted by attachViewer at the cut (seqAdvance).
 // pendT / pendPlay: where a clip opened by seqGo lands once its metadata is in (pendT < 0 = from the end).
 // One pass over the items (assetById is a linear find; paintSelection runs on every marquee move).
+// A sequence takes videos and stills (pictures, PSD composites), mixed, in the given order (0.193). A still has no
+// player: it holds for Settings → Video → "Still in sequence" seconds on its own clock (light.seqPic, seqPicSet).
+// (declarations, not consts: the mode menu / selection paint may run before this line has)
+function seqable(x){ return !!x && x.status !== "missing" && (x.kind === "video" || x.kind === "image" || x.ext === ".psd"); }
+function seqIsStill(x){ return !!x && x.kind !== "video"; }
 function seqCandidates(ids){
   if (!ids.length) return [];
   const byId = new Map(state.items.map((a) => [a.id, a]));
-  return ids.map((id) => byId.get(id)).filter((a) => a && a.kind === "video" && a.status !== "missing");
+  return ids.map((id) => byId.get(id)).filter(seqable);
 }
 function seqSelection(){ return seqCandidates(state.selectedIds); }
-function openSequence(list){
-  if (!list || list.length < 2){ flash("Sequence: select 2 or more videos"); return; }
+// opts.min: fewer files allowed (the grid's notes export runs through a sequence of 1); opts.play === false: the
+// first clip opens paused.
+function openSequence(list, opts = {}){
+  if (!list || list.length < (opts.min || 2)){ flash("Sequence: select 2 or more videos or pictures"); return; }
   if (light) closeLight();
   toggleLight(list[0]);
   if (!light) return;
-  light.seq = { list, i: 0, durs: list.map((a) => Number(a.duration) || 0), loop: vLoopOn(), buf: null, pendT: null, pendPlay: null, marks: list.map(() => []) };
+  if (opts.play === false) light.video?.pause();
+  const still = seqStillSec();
+  light.seq = { list, i: 0, durs: list.map((a) => (seqIsStill(a) ? still : Number(a.duration) || 0)), loop: vLoopOn(), buf: null, pendT: null, pendPlay: null, marks: list.map(() => []) };
   light.seqSnaps = {};
-  seqQueueMarks(light.seq, list.map((a, k) => k).slice(1)); // clip 0 is on screen: annotate reports its marks
-  seqQueueDurs(light.seq, list.map((a, k) => k).slice(1));  // clip 0's length comes from its player
+  // clip 0 on screen: a video's marks come from annotate, its length from its player (a still's from its rows)
+  seqQueueMarks(light.seq, list.map((a, k) => k).filter((k) => k || seqIsStill(list[k])));
+  seqQueueDurs(light.seq, list.map((a, k) => k).slice(1));
   seqProbe(light.seq);
   light.el.querySelector(".seqbar").hidden = false;
   light.el.querySelector(".t").textContent = `Clip 1/${list.length} · ${list[0].name}`;
+  if (seqIsStill(list[0])) seqPicSet(0, opts.play !== false); // (a video autoplays as it opens)
   paintSeqBar(true);
   seqPreload();
   paintCmpBtn(); // (the Single / Sequence / Compare switch)
 }
 function endSequence(){
   if (!light?.seq) return;
+  seqPicStop();
   seqDropBuf();
   seqDropHold();
   light.seqStill = null;
@@ -6934,15 +6948,16 @@ function seqQueueMarks(s, ks){
   };
   while (s.markRun < 4 && s.markQ.length) next();
 }
-// Videos dropped on a playing sequence (the library beside it): new clips at its end; pictures join the set (the
-// mode menu's Single / Compare). No limit: the sequence decodes one clip at a time (plus the next, preloaded).
+// Videos and pictures dropped on a playing sequence (the library beside it): new clips at its end; anything else
+// Compare can show joins the set (the mode menu's Single / Compare). No limit: the sequence decodes one clip at a
+// time (plus the next, preloaded).
 function seqAppend(ids){
   const s = light?.seq;
   if (!s) return;
   const have = new Set(s.list.map((a) => a.id));
   const objs = [...new Set(ids)].map((id) => assetById(id) || canvasCtl?.assetOf?.(id)).filter(Boolean);
-  const vids = objs.filter((a) => playableVid(a) && !have.has(a.id));
-  const pics = objs.filter((a) => comparable(a) && !playableVid(a));
+  const vids = objs.filter((a) => seqable(a) && !have.has(a.id));
+  const pics = objs.filter((a) => comparable(a) && !seqable(a));
   const st = (light.cmpStack ||= []);
   // (the clips first: showInLight keeps the set only while it holds the clip the cut moves to)
   for (const a of s.list) if (a.id !== light.id && !st.includes(a.id)) st.push(a.id);
@@ -6950,7 +6965,7 @@ function seqAppend(ids){
   for (const a of [...vids, ...pics]) if (a.id !== light.id && !st.includes(a.id)) st.push(a.id);
   if (!vids.length && st.length === before){ flashV3DToast(objs.length ? "Already in the sequence — or not a video or picture" : "Nothing to add"); return; }
   const k0 = s.list.length;
-  for (const a of vids){ s.list.push(a); s.durs.push(Number(a.duration) || 0); s.marks.push([]); }
+  for (const a of vids){ s.list.push(a); s.durs.push(seqIsStill(a) ? seqStillSec() : Number(a.duration) || 0); s.marks.push([]); }
   if (vids.length){
     seqQueueMarks(s, vids.map((a, j) => k0 + j));
     seqQueueDurs(s, vids.map((a, j) => k0 + j));
@@ -7009,13 +7024,21 @@ async function seqLoadMarks(k){
   if (!a) return;
   let rows = [];
   try { rows = await annotStore.loadRows("asset", a.id); } catch { return; }
-  if (light?.seq !== s || s.i === k) return; // the clip on screen reports its own marks
+  // the clip on screen reports its own marks (a video: annotate's marks(); a still has none there, its rows are read)
+  if (light?.seq !== s || s.list[k] !== a || (s.i === k && !seqIsStill(a))) return;
   const out = [];
   const add = (t, note) => {
     if (!(t >= 0)) return;
     const m = out.find((x) => Math.abs(x.t - t) < 0.0015);
     if (m) m.note = m.note || note; else out.push({ t, note });
   };
+  // A still: one mark at its segment's start — a note one when it has notes, else a plain one for drawings.
+  if (seqIsStill(a)){
+    for (const r of rows || []) if (r.kind !== "status" && !r.data?.deleted) add(0, r.kind === "note" || !!r.data?.note);
+    s.marks[k] = out;
+    seqRepaintSoon();
+    return;
+  }
   for (const r of rows || []){
     if (r.kind === "status" || r.data?.deleted) continue;
     const isNote = r.kind === "note";
@@ -7027,11 +7050,20 @@ async function seqLoadMarks(k){
 }
 function seqReviewChanged(aid){
   const s = light?.seq;
-  if (s) s.list.forEach((a, k) => { if (a.id === aid && k !== s.i) seqLoadMarks(k); });
+  if (s) s.list.forEach((a, k) => { if (a.id === aid && (k !== s.i || seqIsStill(a))) seqLoadMarks(k); });
 }
+let seqStillMarkTimer = 0;
 function seqMarksFromAnnot(){
   const s = light?.seq;
-  if (!s || !light.video || annot.loading()) return; // still loading: keep the fetched estimate meanwhile
+  if (!s || annot.loading()) return; // still loading: keep the fetched estimate meanwhile
+  // A still on screen: its rows again once the edit has settled (annotate saves them shortly after).
+  if (!light.video){
+    if (!seqIsStill(s.list[s.i])) return;
+    const k = s.i;
+    clearTimeout(seqStillMarkTimer);
+    seqStillMarkTimer = setTimeout(() => { if (light?.seq === s) seqLoadMarks(k); }, 1200);
+    return;
+  }
   s.marks[s.i] = annot.marks();
   seqRepaintSoon();
 }
@@ -7087,6 +7119,7 @@ async function seqProbe(s){
       for (let d = 1; d < n; d++){ const j = (s.i + d) % n; if (!s.probed.has(j)){ k = j; break; } }
       if (k < 0) return;
       s.probed.add(k);
+      if (seqIsStill(s.list[k])) continue; // (a picture: no player, nothing to convert)
       if (await seqProbePlayable(annotStore.mediaUrl(s.list[k].id))) continue;
       if (light?.seq !== s) return;
       s.unplayable.add(k);
@@ -7156,6 +7189,76 @@ function seqSetDur(k, d){
   s.durs[k] = d;
   paintSeqBar(true);
 }
+// How long a still holds in a sequence (Settings → Video → Still in sequence), seconds.
+function clampStill(n){ const x = Number(n); return Number.isFinite(x) ? Math.min(30, Math.max(0.5, Math.round(x * 2) / 2)) : 2; }
+function seqStillSec(){ return clampStill(state.theme.seqStillSec); }
+// The setting changed: every still of an open sequence takes the new length (the one on screen keeps its place).
+function seqStillSecChanged(){
+  const s = light?.seq;
+  if (!s) return;
+  const onPic = seqIsStill(s.list[s.i]) && light.seqPic, t = onPic ? seqPicT() : 0, play = !!light.seqPic?.play;
+  s.list.forEach((a, k) => { if (seqIsStill(a)) s.durs[k] = seqStillSec(); });
+  if (onPic) seqPicSet(t, play);
+  paintSeqBar(true);
+}
+// A still's clock: light.seqPic = { t, at, play, raf } — t its local time while paused, `at` the performance.now()
+// of its t = 0 while playing. Space / a click or tap on the picture plays and pauses it as on a video; at its
+// end the sequence cuts on (seqAdvance), looping as the video bar's loop says. Stopped by showInLight (any file).
+function seqPicT(){
+  const p = light?.seqPic;
+  return !p ? 0 : p.play ? (performance.now() - p.at) / 1000 : p.t;
+}
+function seqPicStop(){
+  const p = light?.seqPic;
+  if (!p) return;
+  cancelAnimationFrame(p.raf);
+  light.seqPic = null;
+}
+function seqPicSet(t, play){
+  const s = light?.seq;
+  if (!s || !seqIsStill(light.asset) || light.asset.id !== s.list[s.i]?.id) return;
+  const d = seqDurs()[s.i];
+  t = Math.max(0, Math.min(d - 0.001, t < 0 ? d + t : t));
+  const p = light.seqPic || (light.seqPic = { raf: 0 });
+  cancelAnimationFrame(p.raf);
+  p.raf = 0; p.play = !!play; p.t = t; p.at = performance.now() - t * 1000;
+  if (p.play) p.raf = requestAnimationFrame(seqPicTick);
+  paintSeqBar(false);
+}
+function seqPicTick(){
+  const p = light?.seqPic, s = light?.seq;
+  if (!p || !s || !p.play) return;
+  p.raf = 0;
+  const d = seqDurs()[s.i];
+  // Drawing / writing on it: the still stays (a cut would take the picture away under the pen); a compare opened over
+  // the sequence pauses it as openCompare pauses a video (else the next clip would play hidden behind the compare).
+  if (annot.isOn() || cmp.isOpen()){ seqPicSet(seqPicT(), false); return; }
+  if (seqPicT() >= d){
+    p.play = false; p.t = d - 0.001;   // (the last one, not looping: it stays at its end, paused)
+    paintSeqBar(false);
+    seqAdvance();
+    return;
+  }
+  paintSeqBar(false);
+  p.raf = requestAnimationFrame(seqPicTick);
+}
+// Space / a click on a still of a sequence. True: it was one (else the caller's own action runs).
+// undo: a double-click's second click — the clock goes back to where the first one found it (as a video's frame).
+function seqPicToggle(undo){
+  const s = light?.seq;
+  if (!s || light.video || !seqIsStill(light.asset)) return false;
+  const p = light.seqPic;
+  if (undo && light.seqPicPrev){ const b = light.seqPicPrev; light.seqPicPrev = null; seqPicSet(b.t, b.play); return true; }
+  light.seqPicPrev = { t: p ? seqPicT() : 0, play: !!p?.play };
+  if (p?.play) seqPicSet(seqPicT(), false);
+  else {
+    const t = p ? p.t : 0;
+    seqPicSet(t >= seqDurs()[s.i] - 0.002 ? 0 : t, true); // (at its end: from its start again)
+  }
+  return true;
+}
+// Whether the sequence is playing, whatever is on screen.
+function seqPlaying(){ return light?.video ? !light.video.paused : !!light?.seqPic?.play; }
 function seqLocate(T){
   const d = seqDurs();
   let acc = 0;
@@ -7182,7 +7285,7 @@ function paintSeqBar(segs){
     bar.querySelector(".seq-marks").innerHTML = mk;
   }
   const el = light.video;
-  const cur = light.scrubT != null ? light.scrubT : (el ? el.currentTime || 0 : 0);
+  const cur = light.scrubT != null ? light.scrubT : (el ? el.currentTime || 0 : light.seqPic ? seqPicT() : 0);
   const T = d.slice(0, s.i).reduce((a, x) => a + x, 0) + Math.min(cur, d[s.i]);
   bar.querySelector(".seq-head").style.left = (T / total * 100) + "%";
   bar.querySelector("[data-gt]").textContent = `${fmtTime(T)} / ${fmtTime(total)}`;
@@ -7209,7 +7312,13 @@ function htmlToText(t){
 function reviewerName(){ try { return localStorage.getItem("sight.reviewer") || ""; } catch { return ""; } }
 async function seqWaitClip(s, k, ms){
   const a = s.list[k], t0 = Date.now();
-  const ok = () => light?.seq === s && s.i === k && s.pendT == null && light.video?.videoWidth > 0
+  // (a still: its picture decoded — the thumbnail placeholder is no frame for the report)
+  const shown = () => {
+    if (!seqIsStill(a)) return light.video?.videoWidth > 0;
+    const im = light.el.querySelector(".light-frame img.view-media");
+    return !light.video && !!im?.complete && im.naturalWidth > 0;
+  };
+  const ok = () => light?.seq === s && s.i === k && s.pendT == null && shown()
     && annot.assetId() === a.id && annot.ready();
   while (!ok()){
     if (light?.seq !== s || Date.now() - t0 > ms) return false;
@@ -7220,39 +7329,49 @@ async function seqWaitClip(s, k, ms){
   while (!annot.fpsKnown() && Date.now() - t1 < 3000) await new Promise((r) => setTimeout(r, 60));
   return true;
 }
-async function seqExportAll(kind){
+// opts (the grid's Export notes, gridExportNotes): noun — what the files are called in the toasts ("file"); left —
+// names of selected files with notes that no sequence can show (3D, documents), listed in the last toast; close —
+// the sequence was opened for the export: the lightbox closes afterwards (reopen: the file it showed before).
+async function seqExportAll(kind, opts = {}){
   const s = light?.seq;
   if (!s) return;
   // The lightbox's toast (HTML); once the lightbox is gone, the page's own (plain text).
   const say = (t, ms) => { if (light) annot.toast(t, ms); else flash(htmlToText(t), ms); };
-  if (seqExporting || annot.busy()){ say("An export is already running", 2500); return; }
+  if (seqExporting || annot.busy()){
+    if (opts.close && light?.seq === s) closeLight(); // (the sequence was opened for this export only)
+    say("An export is already running", 2500);
+    return;
+  }
   seqExporting = true;
   const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
-  let back = null, moved = false;
+  const noun = opts.noun || "clip", none = opts.noun ? `No selected ${noun} has notes` : "No clip in the sequence has notes";
+  const leftOut = () => opts.left?.length ? ` · left out (no sequence shows them, export them one by one): ${esc(opts.left.join(", "))}` : "";
+  let back = null, moved = false, out = null;   // out: the last toast [html, ms], shown once the lightbox is settled
   try {
     await annot.flush();
     if (kind === "pkg"){   // one bundle, straight from the stored rows; the server picks the clips (notes or tombstones)
       say(`<span class="ld">Saving the review file…</span>`, 60000);
       const r = await api("/api/review/export/package-all", { method: "POST", headers: { "content-type": "application/json" },
         body: JSON.stringify({ asset_ids: s.list.map((a) => a.id), author: reviewerName(), reveal: true }) });
-      say(r?.clips ? `Saved <b>${esc(r.name || "")}</b> · ${plural(r.clips, "clip")}` : "No clip in the sequence has notes", r?.clips ? 4500 : 2500);
+      out = r?.clips ? [`Saved <b>${esc(r.name || "")}</b> · ${plural(r.clips, noun)}`, 4500] : [none, 2500];
       return;
     }
-    say(`<span class="ld">Looking for clips with notes…</span>`, 60000);
+    say(`<span class="ld">Looking for ${noun}s with notes…</span>`, 60000);
     const has = await Promise.all(s.list.map((a) => annotStore.loadRows("asset", a.id)
       .then((rows) => (rows || []).some((r) => r.kind === "note" && !r.data?.deleted)).catch(() => false)));
     if (light?.seq !== s) throw new Error("the sequence was closed");
     // Where to come back to: taken now (a playing clip may have moved on during the scan).
-    back = { k: s.i, t: light.video?.currentTime || 0, play: !!light.video && !light.video.paused };
+    back = { k: s.i, t: light.video ? light.video.currentTime || 0 : seqPicT(), play: seqPlaying() };
     const ks = s.list.map((_, k) => k).filter((k) => has[k]);
-    if (!ks.length){ say("No clip in the sequence has notes", 2500); return; }
+    if (!ks.length){ out = [none + leftOut(), opts.left?.length ? 7000 : 2500]; return; }
     const post = (url, body) => api(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
     light.video?.pause();
+    if (light.seqPic?.play) seqPicSet(seqPicT(), false);
     const reports = [], skipped = [];
     for (const [j, k] of ks.entries()){
       if (light?.seq !== s) throw new Error("the sequence was closed");
-      say(`<span class="ld" style="${ldPhase()}">Clip ${j + 1} of ${ks.length}: ${esc(s.list[k].name)}…</span>`, 120000);
-      if (s.i !== k || !light.video){ moved = true; seqGo(k, 0, false); }
+      say(`<span class="ld" style="${ldPhase()}">${noun === "clip" ? "Clip" : "File"} ${j + 1} of ${ks.length}: ${esc(s.list[k].name)}…</span>`, 120000);
+      if (s.i !== k || (!seqIsStill(s.list[k]) && !light.video)){ moved = true; seqGo(k, 0, false); }
       if (!(await seqWaitClip(s, k, 45000))){ skipped.push(s.list[k].name); continue; }
       const rep = await annot.report(kind);
       if (light?.seq !== s) throw new Error("the sequence was closed");
@@ -7266,27 +7385,42 @@ async function seqExportAll(kind){
       say(`<span class="ld">${{ html: "Building the web page…", pdf: "Building the PDF…" }[kind] || "Building the ZIP…"}</span>`, 120000);
       // One web page for all the clips (multi-clip page; one clip → a plain one-clip page).
       const r = await post(`/api/review/export/${kind}-all`, { reports, author: reviewerName(), reveal: true });
-      msg = kind === "html" ? `Saved <b>${esc(r.name)}</b> · ${plural(r.clips || reports.length, "clip")} — opens in any browser; replies come back as one .srev file`
+      msg = kind === "html" ? `Saved <b>${esc(r.name)}</b> · ${plural(r.clips || reports.length, noun)} — opens in any browser; replies come back as one .srev file`
           + (r.missing?.length ? ` · left out (no longer in the library): ${esc(r.missing.join(", "))}` : "")
-        : kind === "pdf" ? `Saved <b>${esc(r.name)}</b> · ${plural(reports.length, "clip")}, ${plural(r.pages, "page")}`
-        : `Saved <b>${esc(r.name)}</b> · ${plural(reports.length, "clip")}, ${plural(r.notes, "note")}, ${plural(r.pictures, "picture")}`;
+        : kind === "pdf" ? `Saved <b>${esc(r.name)}</b> · ${plural(reports.length, noun)}, ${plural(r.pages, "page")}`
+        : `Saved <b>${esc(r.name)}</b> · ${plural(reports.length, noun)}, ${plural(r.notes, "note")}, ${plural(r.pictures, "picture")}`;
     } else msg = "Nothing exported";
-    if (skipped.length) msg += ` · skipped (did not load, or another clip came on screen): ${esc(skipped.join(", "))}`;
-    say(msg, skipped.length ? 7000 : 4500);
+    if (skipped.length) msg += ` · skipped (did not load, or another ${noun} came on screen): ${esc(skipped.join(", "))}`;
+    msg += leftOut();
+    out = [msg, skipped.length || opts.left?.length ? 7000 : 4500];
   } catch (e){
     console.warn(e);
-    say(`Export failed${e?.message ? ": " + esc(e.message) : ""}`, 5000);
+    out = [`Export failed${e?.message ? ": " + esc(e.message) : ""}`, 5000];
   } finally {
     seqExporting = false;
-    if (back && light?.seq === s){
+    if (opts.close){
+      if (light?.seq === s){ closeLight(); if (opts.reopen) toggleLight(opts.reopen); }
+    } else if (back && light?.seq === s){
       if (moved) seqGo(back.k, back.t, back.play);
       else if (back.play && light.video?.paused) light.video.play().catch(() => {});
+      else if (back.play && !light.video) seqPicSet(seqPicT(), true);
     }
+    if (out) say(...out);
   }
 }
 function seqGo(k, t, play){
   const s = light?.seq;
   if (!s || k < 0 || k >= s.list.length) return;
+  // A still: its clock is the whole player — on screen already, it just moves; else it opens and lands at once
+  // (showInLight: pendT / pendPlay), with no frame to hold over the cut.
+  if (seqIsStill(s.list[k])){
+    if (k === s.i && light.asset?.id === s.list[k].id && !light.video){ seqPicSet(t, play); return; }
+    s.pendT = t; s.pendPlay = !!play;
+    seqDropHold();
+    showInLight(s.list[k], { seqPend: true });
+    seqPreload();
+    return;
+  }
   if (k === s.i && light.vctl && light.video?.duration){
     const d = light.video.duration;
     light.vctl.seek(t < 0 ? Math.max(0, d + t) : t);
@@ -7368,6 +7502,7 @@ function seqDragTo(drag, T){
   if (!s) return;
   const { k, t } = seqLocate(T);
   if (k !== s.i){ if (drag.began){ light.vctl?.end(); drag.began = false; } seqGo(k, t, false); return; }
+  if (!light.video && seqIsStill(s.list[k])){ seqPicSet(t, false); return; } // (a still: its clock, paused)
   if (!light.vctl) return;
   if (!drag.began){ light.vctl.begin(); drag.began = true; }
   if (light.vctl.seek(t) == null) s.pendT = t; // metadata not in yet: land there once it is
@@ -7403,7 +7538,7 @@ function seqNow(){
   const s = light.seq, d = seqDurs(), el = light.video;
   // A jump still landing (metadata not in): where it will land, not the element's 0.
   const cur = s.pendT != null ? (s.pendT < 0 ? d[s.i] + s.pendT : s.pendT)
-    : light.scrubT != null ? light.scrubT : (el ? el.currentTime || 0 : 0);
+    : light.scrubT != null ? light.scrubT : (el ? el.currentTime || 0 : light.seqPic ? seqPicT() : 0);
   return d.slice(0, s.i).reduce((a, x) => a + x, 0) + Math.max(0, Math.min(cur, d[s.i]));
 }
 // The viewer's drag-to-scrub, handed over once it starts (attachViewer): the same feel (the window's width is the
@@ -7445,13 +7580,14 @@ function seqScrubBegin(e, fine){
 // playing from the start; the end is reached paused (playing into it would only cut / loop at once).
 function lightEdgeJump(dir){
   const el = light?.video, s = light?.seq;
-  if (!el) return;
-  const fd = 1 / vClipFps(vCurAsset(), true).fps;
+  if (!el && !s) return;
   if (s && s.list.length > 1){
-    if (dir < 0) seqGo(0, 0, !el.paused);
-    else { const last = s.list.length - 1; seqGo(last, -0.5 / vClipFps(s.list[last], s.i === last).fps, false); }   // the last clip's own frame rate
+    if (dir < 0) seqGo(0, 0, seqPlaying());
+    else { const last = s.list.length - 1; seqGo(last, seqIsStill(s.list[last]) ? -0.001 : -0.5 / vClipFps(s.list[last], s.i === last).fps, false); }   // the last clip's own frame rate
     return;
   }
+  if (!el) return;
+  const fd = 1 / vClipFps(vCurAsset(), true).fps;
   if (!(el.duration > 0) || !light.vctl) return;
   if (dir < 0){ light.vctl.seek(0); return; }
   el.pause();
@@ -7462,7 +7598,7 @@ function seqJump(dir){
   if (!s) return;
   let k = s.i + dir;
   if (k < 0 || k >= s.list.length){ if (!s.loop) return; k = (k + s.list.length) % s.list.length; }
-  seqGo(k, 0, !!light.video && !light.video.paused);
+  seqGo(k, 0, seqPlaying());
 }
 // The sequence's loop follows the video bar's loop button (one setting: vbar.vToggleLoop, L / Shift+L).
 function seqLoopSet(on){
@@ -7538,7 +7674,7 @@ function seqPreload(){
   if (!s) return;
   let k = s.i + 1;
   if (k >= s.list.length) k = s.loop ? 0 : -1;
-  if (k === s.i) k = -1;
+  if (k === s.i || (k >= 0 && seqIsStill(s.list[k]))) k = -1; // (a still next: nothing to preload, it shows its thumbnail first)
   if (s.buf && s.buf.k === k) return;
   seqDropBuf();
   if (k < 0) return;
@@ -7917,6 +8053,7 @@ function showInLight(a, opts = {}){
   if (!light) return;
   if (a && a.trk){ openTrkItem(a); return; }
   flushRotatedThumb();
+  seqPicStop(); // (a still's clock is that still's alone)
   // Sequence: follow the clip being shown; any other file (versions, compare's "open") ends the sequence.
   if (light.seq){
     const k = light.seq.list.findIndex((x) => x.id === a.id);
@@ -7989,6 +8126,12 @@ function showInLight(a, opts = {}){
   renderLightInfo();
   annot.setAsset(a); // before fillStage: the viewer it mounts binds itself to this asset
   fillStage(light.el.querySelector(".light-frame"), a, opts);
+  if (light.seq && seqIsStill(a)){
+    // A still lands at once where seqGo aimed it; shown any other way it plays from its start, as a video autoplays.
+    const s = light.seq, t = s.pendT ?? 0, play = s.pendPlay ?? true;
+    s.pendT = s.pendPlay = null;
+    seqPicSet(t, play);
+  }
   if (light.seq) paintSeqBar(true);
   syncUvPane(); // the new stage has no UV pane yet; boot3d re-adds it once the model is up
 }
@@ -8008,6 +8151,7 @@ function closeLight(){
   flushRotatedThumb();
   vMenuClose();
   light.closing = true;
+  seqPicStop(); // (a still's clock: no tick may outlive this viewer)
   // The 2D viewer's input first: a scrub it ends re-pins the RAM window, which releaseMedia then drops.
   const lf = light.el.querySelector(".light-frame");
   if (lf?._vinput){ lf._vinput.destroy(); lf._vinput = null; }
@@ -9001,6 +9145,54 @@ $("ctx").addEventListener("click", (e) => {
 });
 ctxSub.addEventListener("pointerenter", () => { clearTimeout(ctxSubTimer); ctxSubTimer = 0; });
 
+// Export notes of the files selected in the library (the tile menu, the touch bar's ⋯, the palette): the exports the
+// notes panel makes for a sequence's clips, for any selection. The .srev comes straight from the stored rows; the
+// PDF / ZIP / web page need each file's pictures drawn on screen, so the files with notes are opened as a sequence
+// (pictures as stills) and seqExportAll walks it, then the lightbox closes again (reopening the file it showed).
+// Files no sequence shows (3D models, documents) are left out of those and named in the last toast.
+const GRID_EXPORTS = [
+  ["pdf", "PDF report…", "One PDF: a section per file"],
+  ["zip", "Notes as ZIP…", "One ZIP: a folder per file, then a folder per note"],
+  ["html", "Web page…", "One web page for every file — the reviewer can reply and send back one .srev"],
+  ["pkg", "Review file (.srev)…", "One review file holding every selected file with notes (needs Sight 0.75 or later to open)"],
+];
+let gridExporting = false;
+async function gridExportNotes(ids, kind){
+  ids = [...new Set(ids)].filter((id) => !String(id).startsWith("trk:"));
+  if (!ids.length || !GRID_EXPORTS.some(([k]) => k === kind)) return;
+  if (gridExporting || seqExporting || annot.busy()){ flash("An export is already running", 2500); return; }
+  gridExporting = true;
+  const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+  try {
+    if (light) await annot.flush(); // (notes typed in an open viewer reach the rows first)
+    if (kind === "pkg"){
+      flash("Saving the review file…", 60000);
+      const r = await api("/api/review/export/package-all", { method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ asset_ids: ids, author: reviewerName(), reveal: true }) });
+      flash(r?.clips ? `Saved ${r.name || ""} · ${plural(r.clips, "file")}` : "No selected file has notes", r?.clips ? 4500 : 2500);
+      return;
+    }
+    flash("Looking for files with notes…", 60000);
+    const files = ids.map((id) => assetById(id)).filter(Boolean);
+    const has = await Promise.all(files.map((a) => annotStore.loadRows("asset", a.id)
+      .then((rows) => (rows || []).some((r) => r.kind === "note" && !r.data?.deleted)).catch(() => false)));
+    const noted = files.filter((_, k) => has[k]);
+    const list = noted.filter(seqable), left = noted.filter((a) => !seqable(a)).map((a) => a.name);
+    if (!list.length){
+      flash(left.length ? `No sequence shows these, export their notes one by one: ${left.join(", ")}` : "No selected file has notes", left.length ? 6000 : 2500);
+      return;
+    }
+    const reopen = light && !light.seq && !cmp.isOpen() ? light.asset : null;
+    if (cmp.isOpen()) cmp.close();
+    flash(`Opening ${plural(list.length, "file")} with notes…`, 800); // (the scan's long toast gives way to the viewer's own)
+    openSequence(list, { min: 1, play: false });
+    if (!light?.seq) return;
+    await seqExportAll(kind, { noun: "file", left, close: true, reopen });
+  } catch (e){
+    console.warn(e);
+    flash(`Export failed${e?.message ? ": " + e.message : ""}`, 5000);
+  } finally { gridExporting = false; }
+}
 function showCtx(x, y, id){
   const menu = $("ctx");
   if (!id || String(id).startsWith("trk:")){ menu.hidden = true; return; }   // (a tracker record: no file actions)
@@ -9016,6 +9208,7 @@ function showCtx(x, y, id){
     <button type="button" data-act="find">Find in Folder</button>
     <button type="button" data-act="native">Open Natively</button>
     <button type="button" data-act="refreshthumbs">⟳ Refresh thumbnail${ids.length > 1 ? "s (" + ids.length + ")" : ""}</button>
+    <button type="button" data-act="exportmenu">Export notes${ids.length > 1 ? " (" + ids.length + ")" : ""} ▸</button>
     <div class="sep"></div>
     <div class="sub">Add to collection</div>
     ${cols.map((c) => `<button type="button" data-act="collect" data-cid="${c.id}">${esc(c.name)}</button>`).join("")}
@@ -9077,6 +9270,15 @@ function showCtx(x, y, id){
     } else if (act === "refreshthumbs"){
       hideCtx();
       refreshThumbs();
+    } else if (act === "exportmenu"){
+      // The kinds in place of the menu (a tap works as a click: no hover submenu)
+      menu.innerHTML = `
+        <div class="sub">Export notes · ${ids.length} file${ids.length > 1 ? "s" : ""}</div>
+        ${GRID_EXPORTS.map(([k, label, title]) => `<button type="button" data-act="export" data-kind="${k}" title="${esc(title)}">${esc(label)}</button>`).join("")}`;
+      placeMenu(menu, x, y);
+    } else if (act === "export"){
+      hideCtx();
+      gridExportNotes(ids, btn.dataset.kind);
     }
   };
 }
@@ -9852,7 +10054,7 @@ function paletteActions(){
     { label: "Load canvas from file…", run: loadBoardNew },
     { label: "Import review file (.srev)…", run: () => pickReviewFile() },
     { label: "Compare versions / selected files", hint: "K", run: () => compareFromContext() },
-    ...(seqSelection().length >= 2 ? [{ label: "Play selected videos in sequence", hint: "Space", run: () => openSequence(seqSelection()) }] : []),
+    ...(seqSelection().length >= 2 ? [{ label: "Play selected in sequence", hint: seqSelN() ? "Space" : "", run: () => openSequence(seqSelection()) }] : []),
     { label: "Toggle sidebar", run: () => $("side").classList.toggle("open") },
     { label: "Toggle inspector", run: toggleDetails },
     ...((() => { const n = state.selectedIds.filter((id) => !String(id).startsWith("trk:")).length; return n ? [{ label: "Refresh thumbnails of selection", hint: String(n), run: refreshThumbs }] : []; })()),
@@ -9860,6 +10062,8 @@ function paletteActions(){
       { label: "Reveal in File System", hint: String(sel.length), run: () => revealAssets(sel) },
       { label: "Find in Folder", hint: String(sel.length), run: () => findInFolder(sel) },
     ] : [])(activeSelectionAssetIds()),
+    ...((sel) => sel.length ? GRID_EXPORTS.map(([k, label]) => ({ label: `Export notes of selection: ${label}`, hint: String(sel.length), run: () => gridExportNotes(sel, k) }))
+      : [])(state.selectedIds.filter((id) => !String(id).startsWith("trk:"))),
     ...(((state.meta.counts || {}).missing) ? [{ label: "Remove missing files from library", hint: String(state.meta.counts.missing), run: () => purgeMissing(false) }] : []),
     { label: "Reset all settings to defaults", run: resetAllSettings },
     // Only listed in developer mode (Sight-dev.bat / --dev); end users never see it.
@@ -10729,6 +10933,7 @@ function bindSliders(root, store, defaults, onSet){
 function bindThemeSliders(root){
   bindSliders(root, state.theme, RUNTIME_DEFAULT_THEME, (key, v) => {
     saveTheme();
+    if (key === "seqStillSec") seqStillSecChanged();
     if (key === "videoAhead") fetch("/api/video/focus", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ahead: clampAhead(v) }) }).catch(() => {});
   });
 }
@@ -10929,6 +11134,7 @@ function renderOptions(){
         <input type="number" id="videoCache" min="0" step="32" placeholder="Auto" autocomplete="off" spellcheck="false" value="${t.videoCache ? t.videoCache : ""}"></label>
       ${sliderRow("Cache ahead", "videoAhead", 50, 90, 5, " %")}
       ${sliderRow("Annotation snap", "snapPx", 6, 64, 1, " px", "Ctrl (Cmd) while scrubbing a video snaps the playhead to an annotated frame within this many pixels of the pointer")}
+      ${sliderRow("Still in sequence", "seqStillSec", 0.5, 30, 0.5, " s", "How long a picture holds when a sequence plays through it (pictures and videos mixed, or pictures alone)")}
       <label class="opt" title="Move the pointer over a video tile (or drag a finger sideways on it) to see its frames; a 3D model's tile turns the model round (8 views). Each strip is made the first time, small frames (no bigger than the thumbnail), and kept in the cache below.">Filmstrips on tiles <input type="checkbox" data-opt="vstrip" ${t.vstrip !== false ? "checked" : ""}></label>
       <label class="field" title="Frames in each strip. Empty = Auto: one frame per 3 seconds of video, at least 5, at most 50. Or type 2–50. Strips already made are made again the next time with the new count.">Filmstrip frames
         <input type="number" id="vstripFrames" min="0" max="50" step="1" placeholder="Auto" autocomplete="off" spellcheck="false" value="${clampStripFrames(t.vstripFrames) || ""}"></label>
@@ -11262,6 +11468,13 @@ splitBtn.onclick = toggleCanvasSplit;
 $("viewSelBtn").onclick = () => viewSelection();
 $("tsView").onclick = () => viewSelection();
 $("tsClose").onclick = () => selectOnly(null);
+// The tile menu for a touch screen (a finger has no right button; a long press starts selecting instead).
+$("tsMenu").onclick = () => {
+  const id = state.selectedIds.find((x) => !String(x).startsWith("trk:"));
+  if (!id) return;
+  const r = $("tsMenu").getBoundingClientRect();
+  showCtx(r.left, r.top, id);
+};
 $("tsMove").onclick = () => { movePick = !movePick && canReorder(); syncTouchSel(); };
 $("tsMoveEnd").onclick = () => {
   dropReorder(null, false, true);
@@ -11795,6 +12008,7 @@ document.addEventListener("keydown", (e) => {
       else media.pause();
       return;
     }
+    if (lightKeys && seqPicToggle()) return; // a still of a sequence: its clock, as a video's play / pause
     if (lightKeys){ closeLight(); return; }
     // The library beside the viewer: Space on a file shows it there in Single, as a click does (a compare / sequence ends).
     if (lightSplitOn()){
@@ -11803,13 +12017,14 @@ document.addEventListener("keydown", (e) => {
       return;
     }
     if (cmp.isOpen()) return;
-    // Space previews the thumbnail under the cursor; what is selected doesn't matter — except over one of
-    // 2+ selected videos, where it plays the selected videos back to back (Sequence, in selection order).
+    // Space previews the thumbnail under the cursor; what is selected doesn't matter — except over one of a
+    // selection with 2+ videos, where it plays the selection back to back (Sequence, in selection order; its
+    // pictures hold as stills). Stills alone keep the set view below.
     const a = assetUnderPointer();
     if (!a && lastPtr && document.elementFromPoint(lastPtr.x, lastPtr.y)?.closest(".citem.missing")){ flash("File is missing"); return; }
     if (!a || heavyKeyBlocked(e, a)) return;
     const seqList = state.selectedIds.includes(a.id) ? seqSelection() : [];
-    if (seqList.length >= 2 && seqList.some((x) => x.id === a.id)){ openSequence(seqList); return; }
+    if (seqList.filter(playableVid).length >= 2 && seqList.some((x) => x.id === a.id)){ openSequence(seqList); return; }
     // Over one of 2+ selected images / videos: the viewer views that set (Single / Compare in its bar, K compares it).
     const set = state.selectedIds.includes(a.id) ? cmpCandidates(state.selectedIds) : [];
     toggleLight(a);
@@ -11818,14 +12033,14 @@ document.addEventListener("keydown", (e) => {
   }
   // L on a video: loop / play once (in a sequence: the whole sequence), as the bar's loop button and the compare's L.
   // (While annotating L is the annotator's Lasso: annot.onKey has it first.)
-  if (lightKeys && light.video && !typing && !annot.isOn() && !cmp.isOpen() && hotkey(e, "KeyL")){
+  if (lightKeys && (light.video || light.seq) && !typing && !annot.isOn() && !cmp.isOpen() && hotkey(e, "KeyL")){
     e.preventDefault();
     if (!e.repeat) vToggleLoop();
     return;
   }
   // Shift+← / Shift+→ on a video: its first / last frame — the whole sequence's when a sequence plays.
   // (While annotating, the arrows stay the annotator's; plain ← / → are untouched.)
-  if (lightKeys && light.video && !typing && !annot.isOn() && !cmp.isOpen() && (hotkey(e, "Shift+ArrowLeft") || hotkey(e, "Shift+ArrowRight"))){
+  if (lightKeys && (light.video || light.seq) && !typing && !annot.isOn() && !cmp.isOpen() && (hotkey(e, "Shift+ArrowLeft") || hotkey(e, "Shift+ArrowRight"))){
     e.preventDefault();
     if (!e.repeat) lightEdgeJump(hotkey(e, "Shift+ArrowRight") ? 1 : -1);
     return;
@@ -11840,7 +12055,7 @@ document.addEventListener("keydown", (e) => {
       for (const k of ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"]) arrows.push([m + k, () => {}]);
     const sq = [
       ...arrows,
-      ["Home", () => seqGo(0, 0, !!light.video && !light.video.paused)],
+      ["Home", () => seqGo(0, 0, seqPlaying())],
       ["Shift+KeyL", () => { if (!e.repeat) vToggleLoop(); }],
     ];
     if (runHotkeys(e, sq)){ e.preventDefault(); return; }

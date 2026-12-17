@@ -148,6 +148,12 @@ separate plan: `docs/PLAN-viewer.md`.
   Sight writes the proxy on export (`ffmpeg` is already bundled) and can push / pull the `.srev`
   there. Review from scratch on any file in the folder.
 
+### 9. Pictures in a group's sequence (owner, 2026-12-17)
+- Desktop 0.193 plays stills in a Sequence (Settings → Video → Still in sequence, default 2 s; arch/sequence-compare.md
+  "Sequence"). The phone's group sequence (arch/phone.md "Sequences") is videos only: give it the same stills — the same
+  hold length, a segment on the sequence bar, tap = play / pause, a note mark at the still's start. Owner chose a
+  separate block for it.
+
 ## Open questions (ask when the stage comes)
 - ~~Stage 3: which formats besides image / video matter on the phone first~~ — answered: none yet.
 - Only if the PWA hits a Safari limit: iOS signing / Apple Developer account for a Capacitor build.

@@ -825,8 +825,8 @@
   those; with one selected or under the cursor (or in the lightbox), compares the versions of that
   file (see *Versions* above). Also the palette and *Compare* in the viewer's mode menu. With two or
   more files selected, one button appears in the top bar (and in the touch selection bar): with two or more videos
-  among them it is *▶▶ Sequence* (the shots one after another), otherwise *Compare*, which opens the pictures
-  side by side as *Tiles*; the viewer's mode menu switches to the other one. The right-click menu still has
+  among them it is *▶▶ Sequence* (the shots one after another, the pictures selected with them as stills in their
+  places), otherwise *Compare*, which opens the pictures side by side as *Tiles*; the viewer's mode menu switches to the other one. The right-click menu still has
   *Compare (N)* beside *Play in sequence*.
   - **How much fits**: every layer of a comparison is live on screen, so a comparison holds at most 8 HD videos
     (a clip larger than about 2.5 MP — QHD, 4K — counts as two), 400 megapixels of pictures and 16 layers. Over
@@ -836,7 +836,7 @@
   - **Any files from the viewer**: with the library beside the viewer (`Tab`), drag images / videos from the
     grid anywhere onto the viewer, in any mode — they join what is open at once: in *Single* the viewer's set
     (the mode button counts them; *Compare* in its menu or `K` opens them), in *Sequence* new clips at its end
-    (pictures join the set), in *Compare* new layers (up to the limit above). While drawing, pictures dropped
+    (pictures too, as stills), in *Compare* new layers (up to the limit above). While drawing, pictures dropped
     on the frame itself become reference images instead. The dragged tiles stay visible over the viewer. Moving the viewer
     to a file outside that set starts a new one. On a touch screen:
     select the files in the library beside the viewer (long-press a tile), tap the mode button and *Compare*. A picture
@@ -926,9 +926,9 @@
   same place in the compare's bar) shows the current mode, with the number of files when there are several
   (`Space` over one of 2+ selected images / videos, files dropped onto the picture from the library beside it, a
   sequence, or a comparison). Its menu: *Single* — the files one at a time (the viewer, `←` / `→` as usual);
-  *Sequence* — the videos played back to back; *Compare* — side by side or stacked (also `K`; with a single file,
+  *Sequence* — the videos and pictures played back to back; *Compare* — side by side or stacked (also `K`; with a single file,
   *Compare versions*). The button is always there; a mode that can't be used right now stays in the menu, greyed,
-  with what it needs (two videos, files to compare). Switching keeps the set, so you go back and forth without
+  with what it needs (two videos or pictures, files to compare). Switching keeps the set, so you go back and forth without
   losing it; ⤢ on a compare chip also keeps it. The button shows the mode's icon (and the count), not its name —
   the name is in the menu and the tooltip. `Esc` closes
   the open menu. Beside the library (`Tab`) the comparison opens in the viewer's place
@@ -938,7 +938,12 @@
   sequence or comparison they join it (new clips / layers).
 - **Play in sequence** — select two or more videos (Ctrl-click them in the order you want: that order
   is kept; a Shift-range or a marquee adds them in grid order) and press Space over one of them, or
-  click *▶▶ Sequence* in the top bar (the one button for the selection; also in the right-click menu and the palette). The clips play back
+  click *▶▶ Sequence* in the top bar (the one button for the selection; also in the right-click menu and the palette).
+  Pictures (images, PSD) can be in it too, mixed with the videos or alone (the right-click menu's *Play in
+  sequence*, the viewer's mode menu): each **still** holds for *Settings → Video → Still in sequence* seconds
+  (2 by default, 0.5–30) and is a segment of that length on the bar; `Space` or a click / tap on the picture plays
+  and pauses it as on a video, dragging on the bar moves within it, and its notes show as one tick at its start.
+  A playing still stops while the notes panel / drawing is on (so it does not cut away under the pen). The clips play back
   to back in the full-screen viewer, cut to cut with no black frame. The bar above the timeline shows
   every clip as a segment (alternating shades, name inside); tap or drag it to move through the whole
   sequence, the timeline under it is the current clip's own. A green strip along the bottom of a segment is
@@ -958,6 +963,13 @@
   to picture them, then returns to where you were. Importing such a file (drag it in, or *Import review file*) merges every clip it holds that
   is in your library and tells you in one message how many were updated, which are not in your library and which
   could not be read; the others still land. Older Sight versions (before 0.75) cannot open it.
+- **Export notes of selected files** — in the library, right-click the selection (touch: the *⋯* button of the
+  selection bar) → *Export notes ▸* → *PDF report* / *Notes as ZIP* / *Web page* / *Review file (.srev)*; also in
+  the palette (*Export notes of selection*). The same files as the sequence export above, for any selection: the
+  `.srev` is written at once from the stored notes (3D models included); for the PDF, ZIP and web page Sight opens the
+  selected files that have notes as a sequence (pictures as stills), pictures each one, then closes the viewer again.
+  Files no sequence can show (3D models, documents) are left out of those three and named in the message — export
+  them from their own viewer.
   The **web page for all clips** has a strip of the clips on top (name, notes, open notes; a dot marks a clip
   changed on the page): tap one, use the ‹ / › buttons at its ends, or `←` / `→` (not while typing). The bottom
   bar counts every clip's changes; *Download reply* gives one `.srev` with the clips answered, *Discard* asks
@@ -967,7 +979,8 @@
   Opening any other file from the viewer ends the sequence; `Esc` closes.
 - **Selecting by touch** — hold a tile for half a second to start touch selection with just that tile;
   then each tap adds or removes a tile (the order you tap is the sequence order) and a double tap opens
-  nothing. A bar at the bottom shows how many are selected, *▶▶ Play in sequence* (2+ videos) and ✕;
+  nothing. A bar at the bottom shows how many are selected, *▶▶ Play in sequence* (2+ videos), *⋯* (the
+  right-click menu of the tiles: collections, rating, *Export notes ▸*…) and ✕;
   ✕ or `Esc` ends it (a tap that misses a tile does nothing then). A stylus works like a finger. Moving
   the finger while holding just scrolls.
 - **Missing files** — files that were moved or deleted stay in the library as "Missing" (sidebar row, shown only while there are some),

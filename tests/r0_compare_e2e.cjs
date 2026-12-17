@@ -330,7 +330,7 @@ L.run(async (cfg, t) => {
   t.ok("…Single there goes back to the viewer, the set kept", await until(async () => !(await cmpOpen()) && (await vm()).label === "Single" && (await vm()).n === "2"));
   await p.click(".light #lightModes .vm-btn");
   v = await vm();
-  t.ok("…Compare is usable there; Sequence greyed (pictures)", v.items[2].ok && !v.items[1].ok, v);
+  t.ok("…Compare is usable there; Sequence too (pictures play as stills, 0.193)", v.items[2].ok && v.items[1].ok, v);
   await p.click('.light #lightModes .vm-pop [data-m="cmp"]');
   t.ok("the menu's Compare opens the comparison again", await until(() => cmpOpen()));
   await pickMode("one", ".cmp .cmp-modes");
@@ -383,25 +383,25 @@ L.run(async (cfg, t) => {
       loopBtn: !document.querySelector(".light .vbar [data-loop]").hidden, seqLoop: !!document.querySelector(".light .seqbar [data-seq]") };
   });
   let s = await seq();
-  t.eq("the sequence bar: a segment per clip", s.segs, ["v_1.mp4", "v_2.mp4"]);
-  t.eq("…the title names the clip", s.title, "Clip 1/2 · v_1.mp4");
+  t.eq("the sequence bar: a segment per clip, the picture selected with them a still at its end (0.193)", s.segs, ["v_1.mp4", "v_2.mp4", "c_a.png"]);
+  t.eq("…the title names the clip", s.title, "Clip 1/3 · v_1.mp4");
   v = await vm();
   t.ok("…the mode menu says Sequence, 3 files (the picture selected with them in the set); all three modes usable", v.label === "Sequence" && v.n === "3" && v.items.every((x) => x.ok), v);
   await dropOn(".light .light-bar", [C3]);
   t.ok("a picture dropped on the sequence joins the set at once", await until(async () => (await vm()).n === "4"));
-  t.eq("…the clips stay two", (await seq()).segs.length, 2);
+  t.eq("…and the sequence, at its end (0.193)", (await seq()).segs.length, 4);
   await pickMode("one");
   t.ok("…Single ends the sequence (the bar goes), the set stays", await until(async () => await p.$eval(".light .seqbar", (b) => b.hidden) && (await vm()).label === "Single" && (await vm()).n === "4"));
   await pickMode("seq");
   t.ok("…Sequence plays them again", await until(async () => !(await p.$eval(".light .seqbar", (b) => b.hidden)) && (await vm()).label === "Sequence"));
   await p.keyboard.press("Home");
-  await until(async () => /^Clip 1\/2/.test((await seq()).title));
+  await until(async () => /^Clip 1\/4/.test((await seq()).title));
   await p.mouse.move(700, 300);
   await p.keyboard.press("ArrowRight");
-  t.ok("→: the next clip", await until(async () => /^Clip 2\/2 · v_2\.mp4$/.test((await seq()).title)), (await seq()).title);
+  t.ok("→: the next clip", await until(async () => /^Clip 2\/4 · v_2\.mp4$/.test((await seq()).title)), (await seq()).title);
   t.eq("…its segment is current", (await seq()).cur, 1);
   await p.keyboard.press("ArrowLeft");
-  t.ok("←: back to the first", await until(async () => /^Clip 1\/2/.test((await seq()).title)), (await seq()).title);
+  t.ok("←: back to the first", await until(async () => /^Clip 1\/4/.test((await seq()).title)), (await seq()).title);
   s = await seq();
   t.ok("no clip / loop buttons on the sequence bar; the video bar's loop button stays in a sequence", !s.seqLoop && s.loopBtn, s);
   const loop0 = s.loop;
@@ -414,8 +414,8 @@ L.run(async (cfg, t) => {
   t.ok("…L too", await until(async () => (await seq()).loop === !loop0));
   await p.keyboard.press("KeyL");
   const tr = await p.locator(".light .seqbar .seq-track").boundingBox();
-  await p.mouse.click(tr.x + tr.width * 0.8, tr.y + tr.height / 2);   // (2 s + 3 s: 80 % is 4 s, in clip 2)
-  t.ok("a click on the track lands in the clip under it", await until(async () => /^Clip 2\/2/.test((await seq()).title)), (await seq()).title);
+  await p.mouse.click(tr.x + tr.width * 0.4, tr.y + tr.height / 2);   // (2 s + 3 s + 2 s + 2 s stills: 40 % is 3.6 s, in clip 2)
+  t.ok("a click on the track lands in the clip under it", await until(async () => /^Clip 2\/4/.test((await seq()).title)), (await seq()).title);
   await p.keyboard.press("Escape"); await p.keyboard.press("Escape");
   await L.lightGone(p);
   // Every clip's real length splits the bar from the start (the library row has none): with 2 s / 3 s / 4 s clips the
@@ -505,7 +505,7 @@ L.run(async (cfg, t) => {
   await p.tap(".light #lightModes .vm-btn");
   t.ok("touch: the mode menu offers to add the library's selection", await until(() => p.isVisible('.light #lightModes .vm-pop [data-m="add"]')));
   await p.tap('.light #lightModes .vm-pop [data-m="add"]');
-  t.ok("…a tap adds it to the set at once (the sequence goes on); the item goes", await until(async () => (await vm()).n === "3" && /^Clip 2\/2/.test(await L.lightTitle(p))
+  t.ok("…a tap adds it to the set and the sequence's end at once (the sequence goes on); the item goes", await until(async () => (await vm()).n === "3" && /^Clip 2\/3/.test(await L.lightTitle(p))
     && !(await p.$$eval(".light #lightModes .vm-pop [data-m]", (x) => x.map((b) => b.dataset.m))).includes("add")), await vm());
   await p.tap(".light #lightModes .vm-btn");
   t.ok("touch: a tap opens the mode menu", await until(() => p.isVisible(".light #lightModes .vm-pop")));

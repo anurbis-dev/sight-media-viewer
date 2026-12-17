@@ -16,6 +16,15 @@ Entry format (heading must be exactly `## <version> — <YYYY-MM-DD> — <title>
 
 Add new entries directly below this line.
 
+## 0.193.0 — 2026-12-17 — Pictures in a sequence; Export notes of selected files
+- **What:** Sequence plays stills (images / PSD, mixed with videos or alone; Settings → Video → Still in sequence, 2 s); tile
+  right-click / touch bar ⋯ / palette → *Export notes ▸* PDF / ZIP / web page / .srev for any selection.
+- **Where:** index.html `seqable`, `seqPic*` clock, `seqGo` / `showInLight` / `seqExportAll(kind, opts)`, `gridExportNotes`,
+  `GRID_EXPORTS`, `#tsMenu`; view2d.js still click → `host.seqTap`; tests `test_seq_stills`, `r0_compare_e2e` updated.
+- **Notes:** owner: batch export goes through the sequence (pictures need the viewer). Sequence button / Space still need 2+
+  videos (`seqSelN`). 3D only in the .srev. Not done: phone stills (PLAN-mobile §9), server file names ("Sequence review").
+  Pre-existing reds, not from this block: R0Look snapshot `help.compare`, R0Annotate `test_geometry_golden` (red on HEAD too).
+
 ## 0.192.4 — 2026-12-14 — Lightbox: no RAM read-out beside the video bar
 - **What:** the "RAM used / limit MB" text right of the lightbox play bar is gone (owner: not needed there; maybe elsewhere later).
 - **Where:** index.html (`.vmem` span + CSS, the clear on open), `video-bar.js` `paintVBar`, `labels.js` `vbar.ram`; tests
@@ -85,10 +94,3 @@ Add new entries directly below this line.
 - **Where:** `server.py serve_video` (`VIDEO_RANGE_CAP` = 2 MiB per range response); `tests/test_video_range.py`.
 - **Notes:** cause = Chromium's 6 sockets per host held by paused players' open `bytes=N-` responses (backend.md
   "Video range cap"). compare.js untouched. Repro: 1080p 30 Mbit/s 40 s clips; small clips buffer whole and pass.
-
-## 0.189.1 — 2026-12-11 — ShotGrid Filter ▾ conditions refused (400)
-- **What:** every Filter ▾ condition on a ShotGrid view (seen on Created date) failed: "Missing logical operator".
-- **Where:** shotgrid-core.js `toConditions` (leaves now `[path, relation, value]`, two values as a list),
-  `browseVersions` (base filters passed as arrays); tests filter_unit, pwa_sg_browser, sg_fake (now refuses object leaves).
-- **Notes:** the REST hash format reads any object in `conditions` as a group; `{path, relation, values}` is the RPC
-  API's. Checked live on the site for every field type and an OR group. Coreline's adapter is unaffected.
