@@ -5,7 +5,8 @@
 // (`trackerSheet`: link the review to a media entity, Sync — the adapter's sync with this app's merge, app.js
 // mergeInto, and report pictures, report.js gatherReport) and its settings in Settings → Trackers (the adapter's
 // declarative form, rendered by SightTrackers.mountForm like Sight's Settings → Trackers). The app talks to the
-// tracker itself with the credentials kept on this device (adapter.deviceClient; ShotGrid: the script key, or a
+// tracker itself with the credentials kept on this device (adapter.deviceClient; ShotGrid: the script key or the user's
+// own browser sign-in, adapter.deviceSignin — its session kept here; or a
 // pass-through proxy, tools/sg-proxy-worker.js, when the site does not answer browser requests from this app — CORS).
 //
 // Storage, per kind (adapter.storeKey(name, "phone"); ShotGrid keeps its pre-0.108 names — sight-review:sg,
@@ -109,14 +110,16 @@ function checkTrackers(){
 }
 window.addEventListener("storage", (e) => { if (e.key === null || TRACKER_KINDS.some((k) => [connKey(adapterOf(k.id)), listKey(adapterOf(k.id))].includes(e.key))) checkTrackers(); });
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") checkTrackers(); });
-// Disconnect: the secret goes (ShotGrid: the key; the site, script name, proxy and logins stay for the next connect).
-// (key: the tracker key; a kind: its first connected site, as before 0.110)
+// Disconnect: the secrets and the sign-in go (ShotGrid: the key and the session — settings.signOut; the site, script
+// name, proxy and logins stay for the next connect). (key: the tracker key; a kind: its first connected site, as before 0.110)
 export function trackerDisconnect(key){
-  const sk = TRK()?.split(key), kind = sk ? sk.kind : key, A = adapterOf(kind), sec = A && TRK().secretOf(A, "phone");
-  if (!sec) return;
+  const sk = TRK()?.split(key), kind = sk ? sk.kind : key, A = adapterOf(kind);
+  const secs = A ? TRK().formFields(A, "phone").filter((x) => x.type === "secret") : [];
+  if (!secs.length) return;
   const list = trackerConnections(kind), cur = trackerConfig(key), i = list.indexOf(list.find((c) => JSON.stringify(c) === JSON.stringify(cur)));
   if (i < 0) return;
-  list[i] = { ...list[i], [sec.name]: "" };
+  list[i] = { ...list[i], ...(A.settings.signOut || {}) };
+  secs.forEach((x) => { list[i][x.name] = ""; });
   saveConnections(kind, list);
 }
 // Connect a tracker…: every kind (a connected one too: another site of it); a pick opens a connection form — the
@@ -141,7 +144,8 @@ export function trackerSettings(kind, ui, key){
   const A = adapterOf(kind);
   if (!A || !A.settings) return;
   const { sheet, el, btn, toast } = ui, F = A.settings;
-  const sec = TRK().secretOf(A, "phone"), needs = TRK().pick(F.needs, "phone") || "its settings";
+  const secs = TRK().formFields(A, "phone").filter((x) => x.type === "secret"), needs = TRK().pick(F.needs, "phone") || "its settings";
+  const SI = F.signin && F.signin.keep ? F.signin : null;
   const list0 = trackerConnections(kind);
   const orig = key ? list0.find((c) => keyOfConn(kind, c) === key) || null : list0.find((c) => !ready(A, c)) || null;
   const c = orig || {};
@@ -155,19 +159,63 @@ export function trackerSettings(kind, ui, key){
     const f = el("form", "trkform");
     f.dataset.tracker = kind;
     const form = TRK().mountForm(f, A, "phone");
-    form.fill(c);
+    // no sign-in choice stored (a connection from before 0.193): one with a saved secret keeps the script, a new one is
+    // offered the browser sign-in first (as in Sight)
+    form.fill(SI && !c[SI.mode] ? { ...c, [SI.mode]: secs.some((x) => c[x.name]) ? SI.other : SI.user } : c);
     const msg = el("p", "trkmsg", ready(A, c) ? "Set up." : "Not set up.");
     f.appendChild(msg);
+    // the browser sign-in's result (SI.keep — ShotGrid: session, login) and the fields it was made with (SI.keptWith)
+    let signed = SI ? { ...c } : {};
     const read = () => {
       const n = form.read();
       TRK().formFields(A, "phone").forEach((x) => { if (x.clean && typeof n[x.name] === "string") n[x.name] = x.clean(n[x.name]); });
-      // the secret goes with the fields it was given for (ShotGrid: the key with the site + script): another value
-      // without a new secret drops it
-      if (sec && !n[sec.name]) n[sec.name] = (sec.keptWith || []).every((k) => n[k] === c[k]) ? c[sec.name] || "" : "";
+      // a secret goes with the fields it was given for (ShotGrid: the key with the site + script): another value
+      // without a new secret drops it; so does the sign-in with another site
+      secs.forEach((sec) => { if (!n[sec.name]) n[sec.name] = (sec.keptWith || []).every((k) => n[k] === c[k]) ? c[sec.name] || "" : ""; });
+      if (SI){ const mine = (SI.keptWith || []).every((k) => n[k] === signed[k]); SI.keep.forEach((k) => { n[k] = mine ? signed[k] || "" : ""; }); }
       return n;
     };
+    // Sign in… (the account line, settings field "account"): the site's approval page as a link to tap (opened later
+    // than the tap, a page is blocked as a popup), then waits for the approval; approved = saved and connected.
+    const who = f.querySelector(".trk-who"), siBtn = f.querySelector("[data-act=signin]");
+    let run = null;
+    const paint = () => {
+      if (!who || !siBtn) return;
+      const n = read(), on = SI && n[SI.keep[0]];
+      who.textContent = run ? "" : on ? `Signed in as ${n.name || n.login || "?"}` : "Not signed in";
+      siBtn.textContent = run ? "Cancel" : on ? "Sign in again…" : "Sign in…";
+    };
+    if (SI && siBtn && A.deviceSignin){
+      f.addEventListener("input", paint); f.addEventListener("change", paint);
+      siBtn.onclick = async () => {
+        if (run){ run.stopped = true; run = null; msg.textContent = ""; paint(); return; }
+        const n = read();
+        if (!n.site){ msg.textContent = "Enter the site address first."; return; }
+        const me = run = { stopped: false };
+        paint();
+        msg.textContent = ""; msg.appendChild(el("span", "ld", "Starting the sign-in…"));
+        try {
+          const r = await A.deviceSignin(n, { machine: "Sight Review", stopped: () => me.stopped || !f.isConnected,
+            onUrl: (u) => {
+              if (me.stopped) return;
+              msg.textContent = ""; msg.appendChild(el("span", "ld", "Approve Sight on ShotGrid's page, then come back here — "));
+              const l = el("a", "", "open the sign-in page"); l.href = u; l.target = "_blank"; l.rel = "noopener"; msg.appendChild(l);
+            } });
+          if (!r || me.stopped) return;
+          // the user's ShotGrid name: the author of notes on reviews linked to this site (reviewAuthor)
+          if (A.userName){ try { r.name = await A.userName(clientOf(A, { ...n, ...r, [SI.mode]: SI.user }), r.login); } catch { r.name = ""; } }
+          if (me.stopped) return;
+          signed = { ...n, ...r };
+          run = null;
+          paint();             // (a save refused below — the site already connected — leaves the sheet showing who signed in)
+          f.requestSubmit();   // (saved and connected at once, as Sight does on an approval)
+        } catch (e){ if (!me.stopped) msg.textContent = errText(e) + hintOf(A, e, n); }
+        finally { if (run === me){ run = null; paint(); } }
+      };
+      paint();
+    }
     const a = el("div", "acts");
-    if ((F.required || []).some((k) => c[k])) a.appendChild(btn("btn", "Forget", () => {
+    if (TRK().requiredOf(A, c).some((k) => c[k])) a.appendChild(btn("btn", "Forget", () => {
       const list = trackerConnections(kind), i = at(list);
       if (i >= 0) list.splice(i, 1);
       saveConnections(kind, list); toast(A.name + " connection removed"); close();
@@ -216,6 +264,17 @@ export function reviewLinks(meta){
   return out;
 }
 export const reviewLink = (meta, key) => (key && reviewLinks(meta)[key]) || null;
+// Who writes on a review: on one linked to a tracker this device is signed in to with the user's own account, that
+// user's name there (settings.signin.keep "name", else the login); else the name typed in (`fallback`, local reviews).
+export function reviewAuthor(meta, fallback){
+  for (const key of Object.keys(reviewLinks(meta))){
+    const A = adapterOf(TRK()?.split(key)?.kind), SI = A && A.settings && A.settings.signin;
+    if (!SI || !trackers().some((t) => t.key === key)) continue;
+    const c = trackerConfig(key);
+    if (c[SI.mode] === SI.user && c.session) return c.name || c.login || fallback;
+  }
+  return fallback;
+}
 // entry {link, state} or null (unlink)
 export function setReviewLink(meta, key, entry){
   const all = reviewLinks(meta);

@@ -30,12 +30,14 @@ not obvious from either: an owner preference, a rejected approach, a root cause 
   a layer removed from Compare is forgotten everywhere, including the library-selection fallback (`light.gone`).
 - Sequence has no item cap (per-shot review of hundreds of clips must work).
 - Batch notes export of library files goes through the Sequence (pictures as stills), not a second exporter
-  (owner, 0.193): pictures need the viewer on screen; extend `seqExportAll` rather than rendering elsewhere.
+  (owner, 0.195): pictures need the viewer on screen; extend `seqExportAll` rather than rendering elsewhere.
 - Every loading indicator is the Sight mark `.ld` (the logo ring with its blue dot turning; `.ld-col` for a big one
   above the text) — never a generic CSS spinner (0.192.2: the tracker-sync cover had one).
 - Check what is installed before installing anything.
-- ShotGrid sign-in is the browser sign-in with the user's own account, no password fields (0.177), even if the
-  owner says "login-password".
+- ShotGrid sign-in is the browser sign-in with the user's own account (Autodesk), no password fields — Sight (0.177)
+  and the phone (0.193) alike, even if the owner says "login-password" (that is what they mean by it).
+- The typed-in reviewer name is for local reviews only: signed in to a tracker with the user's own account, the author
+  on a file / review linked to it is the user's name there (0.193.2).
 
 ## Process lessons
 

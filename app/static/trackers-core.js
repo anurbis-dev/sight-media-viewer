@@ -90,7 +90,8 @@
 //                                        custom (build(document, app) -> {el, get(), set(value)}, empty = its stored
 //                                        value when unset: a section too specific for the types above)
 //                                        clean? (the phone stores what it reads: e.g. the site normalised)
-//   required: [name]                     connected = all of these set (the phone; Sight's server decides for itself)
+//   required: [name] | fn(values)->[name] connected = all of these set (the phone; Sight's server decides for itself);
+//                                        a function when it depends on a choice (ShotGrid's phone: script or password)
 //   needs                                the same in words ("site, script name and key")
 //   intro: {phone}                       the phone sheet's paragraph
 //   disconnectTitle, testTitle, saveError, cache: {clearTitle} (Sight: the media cache box)
@@ -197,9 +198,11 @@ var SightTrackers = (function(){
     var f = (a && a.settings && a.settings.fields) || [];
     return f.filter(function(x){ return x && x.name && (!x.apps || x.apps.indexOf(app) >= 0); });
   }
+  // The first secret field (Sight's ShotGrid: the key; the phone keeps every secret of its form: mobile/js/trackers.js).
   function secretOf(a, app){ return formFields(a, app).filter(function(x){ return x.type === "secret"; })[0] || null; }
+  function requiredOf(a, v){ var r = a && a.settings && a.settings.required; return (typeof r === "function" ? r(v || {}) : r) || []; }
   // values from the form / the device -> connected? (every required field set)
-  function formReady(a, v){ var r = (a && a.settings && a.settings.required) || []; return !!v && r.length > 0 && r.every(function(n){ return !!v[n]; }); }
+  function formReady(a, v){ var r = requiredOf(a, v); return !!v && r.length > 0 && r.every(function(n){ return !!v[n]; }); }
   // A saved secret that went with fields now changed (another site / script): the server dropped it.
   function secretLost(a, app, before, after){
     var s = secretOf(a, app);
@@ -227,7 +230,7 @@ var SightTrackers = (function(){
   // {read() -> values (a secret only when typed), fill(values), focus(), input(name) -> element}.
   // A field with `when: {field, is}` shows only while that field's value is `is` (ShotGrid: the script's fields only
   // with "API script" picked); hidden fields are still read and saved. A `when` naming a field this app does not have
-  // never hides anything (the phone has no sign-in choice).
+  // never hides anything. (Sight hides the field's label; the phone its caption and control.)
   function mountForm(host, a, app, opts){
     var doc = host.ownerDocument, parts = (opts && opts.parts) || {}, ctl = {};
     function mk(tag, cls, text){ var e = doc.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
@@ -246,8 +249,8 @@ var SightTrackers = (function(){
       if (f.type !== "custom"){ c.el.name = f.name; if (ph) c.el.placeholder = ph; }
       c.ph = ph || "";
       if (app === "phone"){
-        if (f.type === "checkbox"){ var l = mk("label", "chk"); l.appendChild(c.el); l.appendChild(doc.createTextNode(" " + label)); if (title) l.title = title; into.appendChild(l); }
-        else { var b = mk("b", "lab", label); if (title) b.title = title; into.appendChild(b); into.appendChild(c.el); }
+        if (f.type === "checkbox"){ var l = mk("label", "chk"); l.appendChild(c.el); l.appendChild(doc.createTextNode(" " + label)); if (title) l.title = title; into.appendChild(l); c.hide = [l]; }
+        else { var b = mk("b", "lab", label); if (title) b.title = title; into.appendChild(b); into.appendChild(c.el); c.hide = [b, c.el]; }
       } else {
         var w = mk("label", f.type === "checkbox" ? "opt" : "field");
         if (title) w.title = title;
@@ -262,10 +265,13 @@ var SightTrackers = (function(){
     function applyWhen(){
       Object.keys(ctl).forEach(function(n){
         var c = ctl[n], w = c.f.when;
-        if (!w || !c.w || !ctl[w.field]) return;
+        var els = c.w ? [c.w] : c.hide || [];
+        if (!w || !els.length || !ctl[w.field]) return;
         var off = valueOf(w.field) !== w.is;
-        c.w.hidden = off;
-        c.w.style.display = off ? "none" : "";   // (label.field / .opt set a display of their own, [hidden] alone loses)
+        els.forEach(function(e){
+          e.hidden = off;
+          e.style.display = off ? "none" : "";   // (label.field / .opt / inputs set a display of their own, [hidden] alone loses)
+        });
       });
     }
     host.addEventListener("change", applyWhen);
@@ -316,7 +322,7 @@ var SightTrackers = (function(){
   return { hostOf: hostOf, key: key, split: split, adapter: adapter, adapterOf: adapterOf, kinds: kinds,
     shortHost: shortHost, siteLabel: siteLabel, storeName: storeName, readStored: readStored, claimLegacy: claimLegacy,
     legacyConnectionHost: legacyConnectionHost, openCount: openCount, reviewTally: reviewTally,
-    pick: pick, formFields: formFields, secretOf: secretOf, formReady: formReady, secretLost: secretLost, formStored: formStored, mountForm: mountForm };
+    pick: pick, formFields: formFields, secretOf: secretOf, requiredOf: requiredOf, formReady: formReady, secretLost: secretLost, formStored: formStored, mountForm: mountForm };
 })();
 if (typeof globalThis !== "undefined") globalThis.SightTrackers = SightTrackers;
 if (typeof module === "object" && module && module.exports) module.exports = SightTrackers;

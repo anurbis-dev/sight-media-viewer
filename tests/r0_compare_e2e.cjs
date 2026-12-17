@@ -330,7 +330,7 @@ L.run(async (cfg, t) => {
   t.ok("…Single there goes back to the viewer, the set kept", await until(async () => !(await cmpOpen()) && (await vm()).label === "Single" && (await vm()).n === "2"));
   await p.click(".light #lightModes .vm-btn");
   v = await vm();
-  t.ok("…Compare is usable there; Sequence too (pictures play as stills, 0.193)", v.items[2].ok && v.items[1].ok, v);
+  t.ok("…Compare is usable there; Sequence too (pictures play as stills, 0.195)", v.items[2].ok && v.items[1].ok, v);
   await p.click('.light #lightModes .vm-pop [data-m="cmp"]');
   t.ok("the menu's Compare opens the comparison again", await until(() => cmpOpen()));
   await pickMode("one", ".cmp .cmp-modes");
@@ -383,13 +383,13 @@ L.run(async (cfg, t) => {
       loopBtn: !document.querySelector(".light .vbar [data-loop]").hidden, seqLoop: !!document.querySelector(".light .seqbar [data-seq]") };
   });
   let s = await seq();
-  t.eq("the sequence bar: a segment per clip, the picture selected with them a still at its end (0.193)", s.segs, ["v_1.mp4", "v_2.mp4", "c_a.png"]);
+  t.eq("the sequence bar: a segment per clip, the picture selected with them a still at its end (0.195)", s.segs, ["v_1.mp4", "v_2.mp4", "c_a.png"]);
   t.eq("…the title names the clip", s.title, "Clip 1/3 · v_1.mp4");
   v = await vm();
   t.ok("…the mode menu says Sequence, 3 files (the picture selected with them in the set); all three modes usable", v.label === "Sequence" && v.n === "3" && v.items.every((x) => x.ok), v);
   await dropOn(".light .light-bar", [C3]);
   t.ok("a picture dropped on the sequence joins the set at once", await until(async () => (await vm()).n === "4"));
-  t.eq("…and the sequence, at its end (0.193)", (await seq()).segs.length, 4);
+  t.eq("…and the sequence, at its end (0.195)", (await seq()).segs.length, 4);
   await pickMode("one");
   t.ok("…Single ends the sequence (the bar goes), the set stays", await until(async () => await p.$eval(".light .seqbar", (b) => b.hidden) && (await vm()).label === "Single" && (await vm()).n === "4"));
   await pickMode("seq");

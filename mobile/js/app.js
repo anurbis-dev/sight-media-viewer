@@ -14,7 +14,7 @@ import * as M from "./model.js";
 import { gatherReport, toHtml, toPdf, fmtDate } from "./report.js";
 import { runHotkeys } from "../core/keys.js";
 import { createPlate } from "../core/caption-plate.js";
-import { trackerSheet, trackerBrowser, userSheet, trackers, trackerDisconnect, connectTracker, trackerSettings, trackerLabel, TRACKER_KINDS, linkReview, reviewLink, setReviewLink, reviewLinkLabel, pageLink, authorPage } from "./trackers.js";
+import { trackerSheet, trackerBrowser, userSheet, trackers, trackerDisconnect, connectTracker, trackerSettings, trackerLabel, TRACKER_KINDS, linkReview, reviewLink, setReviewLink, reviewAuthor, reviewLinkLabel, pageLink, authorPage } from "./trackers.js";
 
 const RC = window.SightReviewCore, DRAW = window.SightReviewDraw;
 if (DRAW.css) DRAW.css();  // its floating bar (.rd-panel) dresses the player's header and transport too
@@ -241,12 +241,16 @@ async function setName(){
   try { localStorage.setItem("sight-review:name", who); } catch {}
   return true;
 }
-const ensureName = async () => !!who || setName();
+// Who writes on the open review: the tracker user's name on one linked to a tracker signed in with the user's own
+// account (trackers.js reviewAuthor), else the name typed in (local reviews).
+const author = () => (R && R.meta ? reviewAuthor(R.meta, who) : who);
+const ensureName = async () => !!author() || setName();
 
 // ---- current review ----------------------------------------------------------------------------
 // R: {meta (the reviews record), rows, file, url, video, grab, fps, frames: Map(tag → {blob, w, h,
 // url}), shotUrls, drafts, openReply, newOpen, replyTo, curNote, filter, hide}
 let R = null;
+let pslide = null;  // a still sliding out of the player (pslideOut): {st, clip, sv, x0, c0, w0, dir, t, url, moved, inn}
 const kindNow = () => R && R.meta.asset.kind;
 // The bar over the player is writing something: a new note (newOpen) or a reply on a video note
 // over the player (replyTo = its id). Drafts are keyed by "+new" / the note's id.
@@ -672,6 +676,7 @@ async function renderHome(){
   fsArm();  // a new screen: auto full screen may ask again
   document.title = "Sight Review";
   openRow = null;
+  pslideDrop(); ppeekDrop();
   document.querySelectorAll("body > .item.ghost").forEach((g) => g.remove());  // a drag cut short by this render
   root.textContent = "";
   root.className = "home";
@@ -1694,7 +1699,117 @@ function seqGo(d, sure){
   }
   const base = openingKey || R.meta.key, g = seqOf(base), ks = g ? seqKeys(g, base) : [], k = ks[ks.indexOf(base) + d];
   if (!g || !k) return false;
+  pslideOut(d, k);
   openReview(k, null, false, undefined, { replace: true, dir: d });
+}
+// A still of a group going to the next / previous one: the old picture (its .sv, drawings and all) and the next one
+// move as one strip (slideStrip). The next one's picture is fetched as the swipe sets off and follows the finger in a
+// fixed clip over the stage (ppeek); let go, both slide at once while the next review opens behind them, and its
+// stage shows once they are still. With no peek yet, the old one waits in the clip until the new stage's still is
+// decoded, then both slide. Only at fit, a still to a still; else no slide.
+const picW = (img, W, H) => img && img.naturalWidth && img.naturalHeight ? Math.min(W, H * img.naturalWidth / img.naturalHeight) : W;
+let ppeek = null;  // {key, dir, st, clip, box, img, url, ready, dead}
+function ppeekDrop(anim){
+  const q = ppeek;
+  if (!q) return;
+  ppeek = null; q.dead = true;
+  const rm = () => { q.clip.remove(); if (q.url) URL.revokeObjectURL(q.url); };
+  if (anim && q.ready && q.box.animate) q.box.animate([{ opacity: q.box.style.opacity || 0 }, { opacity: 0 }], { duration: 200, fill: "forwards" }).onfinish = rm;
+  else rm();
+}
+// The neighbour that way (dir 1: the next) of the review on the stage, shown beside it as the finger drags.
+function ppeekFor(dir){
+  const base = R && (openingKey || R.meta.key), g = base && seqOf(base), ks = g ? seqKeys(g, base) : [], k = ks[ks.indexOf(base) + dir];
+  if (ppeek && ppeek.key === k && ppeek.dir === dir && ppeek.st === els.stage) return;
+  ppeekDrop();
+  if (!k || !els || !els.stage) return;
+  const st = els.stage, clip = el("div", "pslide"), box = el("div", "svgone"), img = el("img");
+  img.alt = ""; img.draggable = false; box.style.opacity = "0"; box.appendChild(img); clip.appendChild(box);
+  const q = ppeek = { key: k, dir, st, clip, box, img, url: null, ready: false, dead: false };
+  (async () => {
+    // (the picture made for the review's thumbnails / notes when there is one: small, quick to decode)
+    const f = await DB.get("frames", k + "|img").catch(() => null) || await DB.get("files", k).catch(() => null);
+    const m = await DB.get("reviews", k).catch(() => null);
+    if (q.dead || !f || !f.blob || !m || m.asset.kind !== "image") return;
+    q.url = URL.createObjectURL(f.blob); img.src = q.url;
+    await (img.decode ? img.decode().catch(() => {}) : new Promise((r) => { img.onload = img.onerror = r; }));
+    if (q.dead || !img.naturalWidth || !st.isConnected) return;
+    const sr = st.getBoundingClientRect();
+    Object.assign(clip.style, { left: sr.left + "px", top: sr.top + "px", width: sr.width + "px", height: sr.height + "px" });
+    document.body.appendChild(clip);
+    q.ready = true;
+    ppeekPlace(q.dx || 0);
+  })();
+}
+// The peek where the strip starts from, the old picture dragged dx px.
+function ppeekPlace(dx){
+  const q = ppeek;
+  if (!q) return;
+  q.dx = dx;
+  if (!q.ready) return;
+  const W = q.st.clientWidth, H = q.st.clientHeight, old = els && els.sv && els.sv.querySelector(":scope > img");
+  const at = q.dir * Math.max(slideSpan(q.dir, W / 2 + dx, picW(old, W, H), W / 2, picW(q.img, W, H)), W / 3);
+  q.box.style.transform = `translateX(${at}px)`;
+  q.box.style.opacity = String(dx * q.dir < 0 ? 1 - dragFade(dx, W) : 0);
+}
+// Ends a slide: no still came (another kind, no file, Back), or a second swipe. An open that did not go through
+// (the review gone, an error) leaves the old picture where it was.
+function pslideDrop(){
+  const p = pslide;
+  if (!p) return;
+  pslide = null; clearTimeout(p.t);
+  if (p.inn) p.inn.style.opacity = "";
+  if (els && els.stage === p.st && els.sv === p.sv && p.st.isConnected){
+    p.sv._strip = null;  // (its strip's end must not remove it now)
+    if (p.sv.getAnimations) p.sv.getAnimations().forEach((a) => a.cancel());
+    p.sv.className = "sv"; p.sv.style.transform = ""; p.sv.style.opacity = ""; p.st.appendChild(p.sv);
+  }
+  p.clip.remove();
+  if (p.url) URL.revokeObjectURL(p.url);
+}
+function pslideOut(dir, key){
+  pslideDrop();
+  const q = ppeek && ppeek.dir === dir && ppeek.key === key && ppeek.ready && ppeek.st === (els && els.stage) ? ppeek : null;
+  if (q) ppeek = null;
+  ppeekDrop();
+  const sv = els && els.sv, img = sv && sv.querySelector(":scope > img");
+  if (!R || R.video || kindNow() !== "image" || !img || !sv.isConnected || !pvFitted(R.pv) || !img.complete){ if (q){ q.clip.remove(); URL.revokeObjectURL(q.url); } return; }
+  const st = els.stage, sr = st.getBoundingClientRect(), vr = sv.getBoundingClientRect();
+  const clip = q ? q.clip : el("div", "pslide");
+  Object.assign(clip.style, { left: sr.left + "px", top: sr.top + "px", width: sr.width + "px", height: sr.height + "px" });
+  const x0 = vr.left - sr.left;
+  sv.className = "svgone";  // (no longer the stage's .sv: applyStageView / the click leave it alone)
+  sv.style.transition = ""; sv.style.transform = `translateX(${x0}px)`;
+  clip.appendChild(sv); document.body.appendChild(clip);
+  pslide = { st, clip, sv, x0, c0: sr.width / 2 + x0, w0: picW(img, sr.width, sr.height), dir, t: setTimeout(pslideDrop, 1500) };
+  if (!q) return;
+  // The peek is there: both go now; the new stage (pslideIn) shows once they are still.
+  const p = pslide, W = sr.width, H = sr.height;
+  p.url = q.url;
+  p.moved = slideStrip({ out: sv, outAt: (d) => `translateX(${x0 + d}px)`, inn: q.box, innAt: (d) => `translateX(${d}px)`, dir,
+    c0: p.c0, w0: p.w0, c1: W / 2, w1: picW(q.img, W, H), span: W, drop: sv });
+}
+// The new still is on the stage (buildStage): after the strip that ran from the peek, or (no peek) the old one
+// and this one slide together once it is decoded.
+function pslideIn(sv, img){
+  const p = pslide;
+  if (!p) return;
+  clearTimeout(p.t);
+  p.inn = sv; sv.style.opacity = "0";
+  const go = () => {
+    if (pslide !== p) return;  // dropped meanwhile (pslideDrop)
+    pslide = null;
+    sv.style.opacity = "";
+    const st = sv.parentNode;
+    if (p.moved){ p.clip.remove(); URL.revokeObjectURL(p.url); return; }
+    if (!st || !st.isConnected || !st.classList.contains("stage") || !els || els.sv !== sv || !pvFitted(R.pv)){ p.clip.remove(); return; }
+    st.insertBefore(p.sv, sv); p.clip.remove();
+    const W = st.clientWidth, H = st.clientHeight;
+    slideStrip({ out: p.sv, outAt: (d) => `translateX(${p.x0 + d}px)`, inn: sv, innAt: (d) => `translateX(${d}px)`, dir: p.dir,
+      c0: p.c0, w0: p.w0, c1: W / 2, w1: picW(img, W, H), span: W });
+  };
+  const dec = Promise.race([img.decode ? img.decode().catch(() => {}) : Promise.resolve(), new Promise((r) => setTimeout(r, SLIDE_WAIT))]);
+  Promise.all([dec, p.moved]).then(go);
 }
 // Swipe the header's title sideways: the next (left) / previous (right) clip. It follows the finger a little.
 function bindTitleSwipe(ttl){
@@ -2659,6 +2774,7 @@ function buildStage(){
   const sv = el("div", "sv");
   els.sv = sv;
   const missing = (what) => {
+    pslideDrop();
     const n = el("div", "none"), d = el("div");
     d.appendChild(el("div", "", what));
     d.appendChild(el("div", "", `${a.name} · ${fmtBytes(a.size)}`));
@@ -2667,12 +2783,13 @@ function buildStage(){
     d.appendChild(l); n.appendChild(d); stage.appendChild(n);
   };
   if (a.kind !== "model3d") bindStage(stage);  // (3D: the model takes the fingers, model3d.js)
+  if (a.kind !== "image") pslideDrop();  // (a still slides in only onto a still)
   els.m3d = null; els.animUi = null; els.sqb = null; els.picUrl = null;
   if (!(a.kind === "video" && R.url)){ seqDropHold(); seqPend = null; }  // nothing here to land on
   if (els.sel3d){ els.sel3d.remove(); els.sel3d = null; }
   if (a.kind === "model3d") buildStage3d(stage, missing);
   else if (a.kind === "image"){
-    const show = (url) => { const img = el("img"); img.src = url; img.alt = ""; img.draggable = false; stage.textContent = ""; sv.appendChild(img); sv.appendChild(svg); stage.appendChild(sv); els.picUrl = url; paintOverlay(); applyStageView(); };
+    const show = (url) => { const img = el("img"); img.src = url; img.alt = ""; img.draggable = false; stage.textContent = ""; sv.appendChild(img); sv.appendChild(svg); stage.appendChild(sv); els.picUrl = url; paintOverlay(); applyStageView(); pslideIn(sv, img); };
     if (R.url) show(R.url);
     else {
       getPicture().then((p) => { if (!els || els.stage !== stage) return; if (p) show(p.url); else missing("The picture is not on this device."); });
@@ -3756,7 +3873,7 @@ function bindStage(stage){
       return;
     }
     // A second finger: the picture is moved by two; a scrub under way stops where it is.
-    if (one){ if (one.mode === "scrub") dragEnd(); else if (one.mode === "seq") seqDragEnd(); one = null; }
+    if (one){ if (one.mode === "scrub") dragEnd(); else if (one.mode === "seq") seqDragEnd(); else if (one.mode === "pswipe"){ ppeekDrop(); applyPlayerView(); } one = null; }
     eatUntil = Infinity;
     try { stage.setPointerCapture(e.pointerId); } catch {}
     gestStart();
@@ -3781,10 +3898,34 @@ function bindStage(stage){
         try { stage.setPointerCapture(e.pointerId); } catch {}
         return;
       }
-      if (one.mouse) return;
-      if (Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy)){ one.mode = "none"; return; }
-      if (dy < -40 && -dy > Math.abs(dx) * 1.5){ one.mode = "none"; setPanel(true); }
-      else if (dy > 60 && dy > Math.abs(dx) * 1.5){ one.mode = "none"; swipeLeave(); }
+      // A picture in a group (a set of stills), at fit: a swipe sideways steps to the next / previous one;
+      // the picture follows the finger a little (as the title's swipe, bindTitleSwipe).
+      if (!v && kindNow() === "image" && pvFitted(R.pv) && els && els.sv && seqOf(R.meta.key) && Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy)){
+        one.mode = "pswipe";
+        const ks = seqKeys(seqOf(R.meta.key), R.meta.key), i = ks.indexOf(R.meta.key);
+        one.prev = i > 0; one.next = i >= 0 && i < ks.length - 1;
+        try { stage.setPointerCapture(e.pointerId); } catch {}
+      } else {
+        if (one.mouse) return;
+        if (Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy)){ one.mode = "none"; return; }
+      }
+      if (one.mode !== "pswipe"){
+        if (dy < -40 && -dy > Math.abs(dx) * 1.5){ one.mode = "none"; setPanel(true); }
+        else if (dy > 60 && dy > Math.abs(dx) * 1.5){ one.mode = "none"; swipeLeave(); }
+        return;
+      }
+    }
+    if (one.mode === "pswipe"){
+      const sv = els && els.sv;
+      // (with a picture that way the finger drags it; past the group's end it only gives a little)
+      const dx = e.clientX - one.x, free = dx < 0 ? one.next : one.prev;
+      if (sv){
+        sv.style.transition = ""; sv.style.transform = `translateX(${free ? dx : RC.clamp(dx * 0.3, -50, 50)}px)`;
+        sv.style.opacity = free ? String(dragFade(dx, stage.clientWidth)) : "";
+      }
+      // (the neighbour that way comes in beside it: ppeek)
+      if (free && dx) ppeekFor(dx < 0 ? 1 : -1);
+      if (ppeek) ppeekPlace(free ? dx : 0);
       return;
     }
     // The clip runs on from where it is, at a fixed pace (scrubDelta), not the screen's width for the whole clip.
@@ -3810,6 +3951,13 @@ function bindStage(stage){
       // eaten — a tap on Play right after a touch scrub must play.
       if (one.mode && one.mouse) eatUntil = performance.now() + 350;
       if (one.mode === "scrub" && R) dragEnd();
+      if (one.mode === "pswipe" && R){
+        eatUntil = performance.now() + 350;  // no tap (full screen) at the end of a swipe
+        const dx = e.clientX - one.x, dy = e.clientY - one.y;
+        const went = e.type === "pointerup" && Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5 ? seqGo(dx < 0 ? 1 : -1) : null;
+        if (!pslide){ ppeekDrop(true); applyPlayerView(true); }  // back in place (going on: it slides out, pslideOut)
+        if (went === false && !document.querySelector(".busy")) toast(dx < 0 ? "The group's last item" : "The group's first item", 1500);
+      }
       one = null;
     }
     if (!g) return;
@@ -3859,8 +4007,9 @@ function applyPlayerView(anim){
   const sv = els && els.sv;
   if (!sv || !R) return;
   const pv = R.pv;
-  sv.style.transition = anim ? "transform .2s ease-out" : "";
+  sv.style.transition = anim ? "transform .2s ease-out, opacity .2s ease-out" : "";
   sv.style.transform = pvFitted(pv) ? "" : `translate(${pv.o[0]}px,${pv.o[1]}px) rotate(${pv.r}deg) scale(${pv.z})`;
+  sv.style.opacity = "";
   if (els.fitB) els.fitB.hidden = pvFitted(pv);
 }
 // The controls hidden (R.clean, for this review while it is open): only the button that shows them.
@@ -4149,7 +4298,7 @@ function noteCard(n){
 }
 async function quickState(n, s){
   if (!await ensureName()) return;
-  M.setNoteState(n, s, who);
+  M.setNoteState(n, s, author());
   dirty();
 }
 // Every frame a video note's thread is on: the frames it stands on (noteTimes) and the ones its
@@ -4212,10 +4361,10 @@ function sendReply(n, text, shots, state, draw){
   // On the note's own frame: the note's ctx (its hold too, FORMAT.md); on another frame its own.
   const own = (fc) => is3d() ? !fc || !fc.vk || !c || fc.vk === c.vk : !fc || fc.t == null || !c || c.t == null || frameKey(fc.t) === frameKey(c.t);
   if (text || shots.length || draw){
-    const r = M.addReply(n, { text, author: who, shots }, t);
+    const r = M.addReply(n, { text, author: author(), shots }, t);
     drawFrames(draw).forEach((x) => { const fc = x.frame && x.frame.ctx; R.rows.push(...M.drawingRows(x.items, { note: n.id, reply: r.id, ctx: M.drawCtx(own(fc) ? c : fc), z: M.maxZ(R.rows) + 1 }, t)); });
   }
-  if (state) M.setNoteState(n, state, who, t + 1);
+  if (state) M.setNoteState(n, state, author(), t + 1);
   dirty();
 }
 function replyEntry(n, r){
@@ -4577,7 +4726,7 @@ function paintNewBar(){
       const t = now(), ctx = draw ? draw.frame.ctx : ctxNow(true);
       // A 3D note keeps the look it was written with (FORMAT.md ctx.v3d): Sight puts it back when the note opens.
       const nctx = ctx && is3d() && R.v3d && !R.v3d.isSplat ? Object.assign({}, ctx, { v3d: M.v3dOfLook({ ...R.v3d.shading, light: R.v3d.light }, ctx.explode) }) : ctx;
-      const n = M.newNote({ text, author: who, ctx: nctx, shots }, t);
+      const n = M.newNote({ text, author: author(), ctx: nctx, shots }, t);
       R.rows.push(n);
       // Every frame drawn on goes with the note, each drawing on its own frame.
       drawFrames(draw).forEach((x) => R.rows.push(...M.drawingRows(x.items, { note: n.id, ctx: M.drawCtx(x.frame.ctx || ctx), z: M.maxZ(R.rows) + 1 }, t)));
@@ -4906,10 +5055,40 @@ function playerPlace(){
 // back / Esc) leaves — no swipe closes it.
 // o: {url, vb, rows, view, onDraw(), note, label (caption: which frame), nav(dir) / side(dir) →
 // Promise<o | null>, onClose(o)}
-// The next picture comes in like a strip: the swiped one goes on the way the finger sent it,
-// fading out, the next follows it in from that side, one screen behind, fading in (decoded first, at most
-// SLIDE_WAIT ms, so it never comes in blank).
-const SLIDE_MS = 300, SLIDE_WAIT = 600;
+// The next picture comes in like a strip: the swiped one and the next one always move together, the next right
+// behind it (SLIDE_GAP px), one fading out as the other fades in. The next one is fetched as the swipe starts and
+// follows the finger beside the swiped one (a peek); let go, both go on as one strip. If it is not there yet, the
+// swiped one waits where it was let go (it never leaves alone: no empty screen between them), at most SLIDE_WAIT ms
+// for the decode once it is fetched.
+const SLIDE_MS = 420, SLIDE_WAIT = 600, SLIDE_GAP = 24, SLIDE_EASE = "cubic-bezier(.25,.6,.3,1)";
+// Where the next picture sits behind the swiped one along an axis: c0 / w0, c1 / w1 each one's centre and size
+// along it (the next one at its own place), dir 1: the next one is to the right / below.
+const slideSpan = (dir, c0, w0, c1, w1) => dir * (c0 - c1) + (w0 + w1) / 2 + SLIDE_GAP;
+// Two pictures as one strip: o.out goes on from where it is, o.inn comes from o.dir * s (slideSpan) to its place,
+// each from its opacity now. o.outAt(d) / o.innAt(d): each one's transform moved d px along the axis; o.c0 / o.w0,
+// o.c1 / o.w1 as slideSpan; o.span: the screen along the axis (the least travel is a third of it); o.drop: removed at
+// the end (default o.out). Returns a promise settled when the strip is still.
+function slideStrip(o){
+  const drop = o.drop || o.out;
+  if (!o.out.animate){ drop.remove(); return Promise.resolve(); }
+  const s = Math.max(slideSpan(o.dir, o.c0, o.w0, o.c1, o.w1), o.span / 3);
+  const op = (n, d) => { const v = parseFloat(getComputedStyle(n).opacity); return isNaN(v) ? d : v; };
+  const opOut = op(o.out, 1), opIn = o.inn.style.opacity === "" ? 0 : op(o.inn, 0);
+  o.inn.style.opacity = ""; o.inn.style.transform = o.innAt(0);  // (where it stays once the animation ends)
+  const mv = { duration: SLIDE_MS, easing: SLIDE_EASE }, fade = { duration: SLIDE_MS, easing: "ease-in-out" };
+  o.inn.animate([{ transform: o.innAt(o.dir * s) }, { transform: o.innAt(0) }], mv);
+  o.inn.animate([{ opacity: opIn }, { opacity: 1 }], fade);
+  o.out.animate([{ opacity: opOut }, { opacity: 0 }], { ...fade, fill: "forwards" });
+  // (a strip started on the same node later, or the node put back (pslideDrop: _strip = null), keeps it)
+  const tok = {}; o.out._strip = tok;
+  return new Promise((done) => {
+    const rm = () => { if (o.out._strip === tok){ o.out._strip = null; drop.remove(); } done(); };
+    o.out.animate([{ transform: o.outAt(0) }, { transform: o.outAt(-o.dir * s) }], { ...mv, fill: "forwards" }).onfinish = rm;
+    setTimeout(rm, SLIDE_MS + 200);  // onfinish never comes for a node already gone
+  });
+}
+// While a picture is dragged toward a neighbour it fades (d px of a span px screen); the peek: 1 minus that.
+const dragFade = (d, span) => 1 - Math.min(Math.abs(d) / (span || 1), 1) * 0.6;
 function viewer(o){
   const v = el("div", "view");
   const back = btn("fab back", null, () => close(), "Back"); back.innerHTML = ico("back", 24);
@@ -4928,34 +5107,80 @@ function viewer(o){
     const i = sheets.indexOf(close); if (i >= 0) sheets.splice(i, 1);
     if (o.onClose) o.onClose(o);
   };
-  // slide {axis: "x" | "y", dir: 1 (next: comes from the right / bottom) | -1}: the old picture goes
-  // on from where the finger left it, fading out; the new one follows it in, a screen behind.
-  async function show(no, slide){
+  // A picture's box (its drawings over it), not placed yet.
+  const makeBox = (no) => {
     const nb = el("div", "vb");
     const img = el("img"); img.src = no.url; img.alt = ""; img.draggable = false; nb.appendChild(img);
     if (no.rows && no.rows.length) nb.appendChild(overlay(no.vb, no.rows, null, no.url));
-    if (slide){
-      await Promise.race([img.decode ? img.decode().catch(() => {}) : Promise.resolve(), new Promise((r) => setTimeout(r, SLIDE_WAIT))]);
-      if (!v.isConnected) return;
+    return { nb, img };
+  };
+  const decoded = (img) => Promise.race([img.decode ? img.decode().catch(() => {}) : Promise.resolve(), new Promise((r) => setTimeout(r, SLIDE_WAIT))]);
+  // slide {axis: "x" | "y", dir: 1 (next: comes from the right / bottom) | -1, nb: the peek's box if it came}: the
+  // old picture and the new one move on together from where they are (slideStrip).
+  async function show(no, slide){
+    let nb = slide && slide.nb;
+    if (!nb){
+      const b = makeBox(no); nb = b.nb;
+      if (slide){ await decoded(b.img); if (!v.isConnected) return; }
     }
-    const was = box, wasV = V, wasOff = off;
+    const was = box, op = slide && slide.nb ? nb.style.opacity : "0";
     o = no; box = nb;
-    v.insertBefore(box, foot);
+    if (!nb.parentNode) v.insertBefore(box, foot);
     pen.hidden = !o.onDraw;
     paintPlate();
     off = [0, 0];
     fit();
     if (!was) return;
-    if (!slide || !was.animate){ was.remove(); return; }
-    // Along the swipe's axis: the old one from where it was let go to a screen away, the new one
-    // from a screen (minus that) behind it to its place — the two move as one strip.
-    const ax = slide.axis === "x", D = (ax ? innerWidth : innerHeight) * slide.dir, k = ax ? 0 : 1;
+    if (!slide){ was.remove(); return; }
+    // Along the swipe's axis: the old one on from where it was let go, the new one right behind it.
+    box.style.opacity = op;
+    const ax = slide.axis === "x", r0 = was.getBoundingClientRect(), r1 = box.getBoundingClientRect();
     const at = (vv, o2, d) => `translate(${vv.x + o2[0] + (ax ? d : 0)}px,${vv.y + o2[1] + (ax ? 0 : d)}px) scale(${vv.z})`;
-    const ease = "cubic-bezier(.25,.8,.3,1)";
-    // The incoming one comes out of transparency as the outgoing one fades.
-    box.animate([{ transform: at(V, [0, 0], D + wasOff[k]), opacity: 0 }, { transform: at(V, [0, 0], 0), opacity: 1 }], { duration: SLIDE_MS, easing: ease });
-    was.animate([{ transform: at(wasV, wasOff, 0), opacity: 1 }, { transform: at(wasV, [0, 0], -D), opacity: 0 }], { duration: SLIDE_MS, easing: ease, fill: "forwards" }).onfinish = () => was.remove();
-    setTimeout(() => was.remove(), SLIDE_MS + 200);  // onfinish never comes for a node already gone
+    const wasV = slide.wasV, wasOff = slide.wasOff;
+    slideStrip({ out: was, outAt: (d) => at(wasV, wasOff, d), inn: box, innAt: (d) => at(V, [0, 0], d), dir: slide.dir,
+      c0: ax ? r0.left + r0.width / 2 : r0.top + r0.height / 2, w0: ax ? r0.width : r0.height,
+      c1: ax ? r1.left + r1.width / 2 : r1.top + r1.height / 2, w1: ax ? r1.width : r1.height, span: ax ? innerWidth : innerHeight });
+  }
+  // The peek: the neighbour the finger drags toward, fetched as the swipe sets off (o.side / o.nav) and shown
+  // beside the dragged picture where the strip starts from, fading in as the dragged one fades out.
+  // {axis, dir, of: the picture it is the neighbour of, p: Promise<o | null>, nb, V, dead}
+  let pk = null;
+  const dropPeek = (anim) => {
+    const q = pk;
+    if (!q) return;
+    pk = null; q.dead = true;
+    if (!q.nb) return;
+    if (anim && q.nb.animate) q.nb.animate([{ opacity: q.nb.style.opacity || 0 }, { opacity: 0 }], { duration: 200, fill: "forwards" }).onfinish = () => q.nb.remove();
+    else q.nb.remove();
+  };
+  function peekFor(axis, dir){
+    if (pk && pk.of === o && pk.axis === axis && pk.dir === dir) return;
+    dropPeek();
+    const fn = axis === "x" ? o.side : o.nav;
+    if (!fn) return;
+    const q = pk = { axis, dir, of: o, nb: null, V: null, dead: false };
+    q.p = fn(dir).catch(() => null).then(async (no) => {
+      if (q.dead || !no || !v.isConnected) return no;
+      const b = makeBox(no);
+      await decoded(b.img);
+      if (q.dead || !v.isConnected) return no;
+      b.nb.style.opacity = "0";
+      v.insertBefore(b.nb, box);
+      q.V = sizeBox(b.nb, no); q.nb = b.nb;
+      placePeek();
+      return no;
+    });
+  }
+  function placePeek(){
+    const q = pk;
+    if (!q || !q.nb) return;
+    const ax = q.axis === "x", d = ax ? off[0] : off[1], span = ax ? innerWidth : innerHeight;
+    const w0 = (ax ? parseFloat(box.style.width) : parseFloat(box.style.height)) * V.z;
+    const w1 = ax ? parseFloat(q.nb.style.width) : parseFloat(q.nb.style.height);
+    const c0 = (ax ? V.x : V.y) + d + w0 / 2, c1 = (ax ? q.V.x : q.V.y) + w1 / 2;
+    const at = Math.max(slideSpan(q.dir, c0, w0, c1, w1), span / 3) * q.dir;
+    q.nb.style.transform = `translate(${q.V.x + (ax ? at : 0)}px,${q.V.y + (ax ? 0 : at)}px) scale(1)`;
+    q.nb.style.opacity = String(d * q.dir < 0 ? 1 - dragFade(d, span) : 0);
   }
   // The plate: the note's text (a reply's picture: the reply's words) and, on a note's own picture,
   // that picture's text (o.pic, FORMAT.md captions) with the pencil-on-the-plate to edit it.
@@ -4983,39 +5208,49 @@ function viewer(o){
       } : null,
     });
   }
-  function fit(){
-    const vw = o.view || { rot: 0, mirror: false };  // per picture: an attached one is not turned
-    const W = innerWidth, H = innerHeight, a = vw.rot % 180 ? o.vb[3] / o.vb[2] : o.vb[2] / o.vb[3];
+  // A box sized to fit the screen; its place at fit.
+  function sizeBox(b, no){
+    const vw = no.view || { rot: 0, mirror: false };  // per picture: an attached one is not turned
+    const W = innerWidth, H = innerHeight, a = vw.rot % 180 ? no.vb[3] / no.vb[2] : no.vb[2] / no.vb[3];
     let w = W, h = W / a;
     if (h > H){ h = H; w = H * a; }
-    box.style.width = w + "px"; box.style.height = h + "px";
-    box.querySelectorAll(":scope > img, :scope > svg").forEach((n) => turnEl(n, w, h, vw));
-    V = { z: 1, x: (W - w) / 2, y: (H - h) / 2 };
+    b.style.width = w + "px"; b.style.height = h + "px";
+    b.querySelectorAll(":scope > img, :scope > svg").forEach((n) => turnEl(n, w, h, vw));
+    return { z: 1, x: (W - w) / 2, y: (H - h) / 2 };
+  }
+  function fit(){
+    V = sizeBox(box, o);
     apply();
   }
   const apply = (anim) => {
-    box.style.transition = anim ? "transform .2s ease-out" : "";
+    box.style.transition = anim ? "transform .2s ease-out, opacity .2s ease-out" : "";
     box.style.transform = `translate(${V.x + off[0]}px,${V.y + off[1]}px) scale(${V.z})`;
+    box.style.opacity = off[0] || off[1] ? String(dragFade(off[0] || off[1], off[0] ? innerWidth : innerHeight)) : "";
   };
   const zoomAt = (x, y, z) => { z = RC.clamp(z, 1, 12); const lx = (x - V.x) / V.z, ly = (y - V.y) / V.z; V = { z, x: x - lx * z, y: y - ly * z }; if (z === 1) fit(); else apply(); };
   // Swipes at fit: the picture follows the finger along the axis it set off on; up / down walks
   // the notes (o.nav), sideways the note's own pictures (o.side). The next one slides in behind it.
   async function navigate(dir, axis = "y"){
-    if (busyNav){ off = [0, 0]; apply(true); return; }
+    if (busyNav){ dropPeek(true); off = [0, 0]; apply(true); return; }
     const fn = axis === "x" ? o.side : o.nav;
     // Busy until the next picture is shown: a second swipe (or Back) in between would act on the old one.
-    // The swiped picture waits where it was let go while the next one loads, then both slide.
-    const next = fn ? await (busyNav = true, fn(dir)).catch(() => null) : null;
+    // The swiped picture waits where it was let go until the next one is there (the peek, else fetched now).
+    const q = pk && pk.of === o && pk.axis === axis && pk.dir === dir ? pk : null;
+    if (q) pk = null; else dropPeek(true);
+    const wasV = V, wasOff = off;
+    busyNav = true;
+    const next = q ? await q.p : fn ? await fn(dir).catch(() => null) : null;
     if (!v.isConnected){ busyNav = false; return; }
     if (!next){
       busyNav = false;
+      if (q && q.nb) q.nb.remove();
       off = [0, 0]; apply(true);
       // (o.ends: [last, first] words for the sideways walk of something that is no note's pictures)
       if (axis === "y"){ if (o.nav) toast(dir > 0 ? "No later note" : "No earlier note", 1500); }
       else if (o.side) toast(o.ends ? o.ends[dir > 0 ? 0 : 1] : dir > 0 ? "The note's last picture" : "The note's first picture", 1500);
       return;
     }
-    await show(next, { axis, dir });
+    await show(next, { axis, dir, nb: q && q.nb, wasV, wasOff });
     setTimeout(() => { busyNav = false; }, SLIDE_MS);  // a swipe mid-slide would stack two
   }
   const pts = new Map();
@@ -5024,7 +5259,7 @@ function viewer(o){
     const p = [...pts.values()];
     if (!p.length){ g = null; return; }
     const m = p.length > 1 ? [(p[0].x + p[1].x) / 2, (p[0].y + p[1].y) / 2] : [p[0].x, p[0].y];
-    if (sw && sw.axis && (off[0] || off[1])){ off = [0, 0]; apply(true); }  // a swipe that became a pinch
+    if (sw && sw.axis && (off[0] || off[1])){ dropPeek(true); off = [0, 0]; apply(true); }  // a swipe that became a pinch
     g = { v: { ...V }, m, d: p.length > 1 ? RC.hyp(p[0].x - p[1].x, p[0].y - p[1].y) : 0 };
     sw = p.length === 1 && V.z <= 1.01 ? { x: p[0].x, y: p[0].y, axis: null } : null;
   };
@@ -5041,7 +5276,12 @@ function viewer(o){
     if (sw){
       const dx = q.x - sw.x, dy = q.y - sw.y;
       if (!sw.axis && Math.abs(dx) + Math.abs(dy) > 10) sw.axis = Math.abs(dx) > Math.abs(dy) ? "x" : "y";
-      if (sw.axis){ off = sw.axis === "x" ? [dx, 0] : [0, dy]; apply(); }
+      if (sw.axis){
+        off = sw.axis === "x" ? [dx, 0] : [0, dy]; apply();
+        const d = off[0] || off[1];
+        if (d && !busyNav) peekFor(sw.axis, d < 0 ? 1 : -1);
+        placePeek();
+      }
       return;
     }
     const p = [...pts.values()];
@@ -5060,8 +5300,8 @@ function viewer(o){
       sw = null;
       if (Math.abs(dx) > 70 && Math.abs(dx) > Math.abs(dy)){ navigate(dx < 0 ? 1 : -1, "x"); start(); return; }
       if (Math.abs(dy) > 70) { navigate(dy < 0 ? 1 : -1); start(); return; }
-      off = [0, 0]; apply(true);
-    } else if (sw && sw.axis){ sw = null; off = [0, 0]; apply(true); }
+      dropPeek(true); off = [0, 0]; apply(true);
+    } else if (sw && sw.axis){ sw = null; dropPeek(true); off = [0, 0]; apply(true); }
     if (!pts.size && !moved && e.type === "pointerup"){
       const t = now();
       if (t - lastTap < 320){ zoomAt(e.clientX, e.clientY, V.z > 1.2 ? 1 : 2.5); lastTap = 0; } else lastTap = t;
@@ -5280,7 +5520,7 @@ async function trkPictures(ids, opt){
   // (report pictures carry no shot id: pictures pulled from ShotGrid are left out by id before the report is made)
   const rows = skip.size ? R.rows.map((r) => r.kind === "note" && want.has(r.id) && (r.data.shots || []).some((s) => skip.has(s))
     ? Object.assign({}, r, { data: Object.assign({}, r.data, { shots: r.data.shots.filter((s) => !skip.has(s)) }) }) : r) : R.rows;
-  const p = await gatherReport({ asset: Object.assign({}, R.meta.asset), rows, fps: R.fps, author: who, appLabel: APP_LABEL, src: reportSrc() });
+  const p = await gatherReport({ asset: Object.assign({}, R.meta.asset), rows, fps: R.fps, author: author(), appLabel: APP_LABEL, src: reportSrc() });
   p.notes.forEach((n) => { if (want.has(n.id)) out.set(n.id, [n.frame].concat(n.shots || []).filter((x) => x && x.blob).map((x, i) => ({ blob: x.blob, name: "pic" + (i + 1) }))); });
   return out;
 }
@@ -5298,7 +5538,7 @@ async function exportReport(type){
   try {
     const a = Object.assign({}, R.meta.asset);
     await refShots(R);  // reference images' pictures known before they are burned into the report
-    const payload = await gatherReport({ asset: a, rows: R.rows, fps: R.fps, author: who, appLabel: APP_LABEL, src: reportSrc(), progress: (i, n) => b.set(`Frames ${i + 1} / ${n}…`) });
+    const payload = await gatherReport({ asset: a, rows: R.rows, fps: R.fps, author: author(), appLabel: APP_LABEL, src: reportSrc(), progress: (i, n) => b.set(`Frames ${i + 1} / ${n}…`) });
     if (a.kind === "video" && payload.notes.some((n) => !n.frame) && !R.grab) toast("Some frames are not on this device: pick the video again to include them", 5000);
     if (a.kind === "model3d" && payload.notes.some((n) => !n.frame) && !R.v3d) toast("Some views are not on this device: pick the model again to include them", 5000);
     b.set(type === "pdf" ? "Laying out the pages…" : "Writing the page…");
@@ -5325,7 +5565,7 @@ async function packageOf(key){
     const s = await DB.get("shots", id).catch(() => null);
     if (s) shots[id] = await blobToDataUrl(s.blob);
   }
-  return { key, meta, mark: meta.changed, pkg: M.buildPackage({ asset: meta.asset, rows, shots, author: who, app: APP_LABEL + " (phone)" }) };
+  return { key, meta, mark: meta.changed, pkg: M.buildPackage({ asset: meta.asset, rows, shots, author: reviewAuthor(meta, who), app: APP_LABEL + " (phone)" }) };
 }
 // Never sent (no mark: made here, or before 0.77) counts as changed; sending more than needed is harmless.
 const isChanged = (m) => m.changed !== false;
@@ -5343,7 +5583,7 @@ async function exportSrev(){
   if (!await ensureName()) return;
   const p = await packageOf(R.meta.key);
   if (!p) return;
-  const name = safeName(stemOf(R.meta.asset.name) + " review" + (who ? " - " + who : "")) + ".srev";
+  const name = safeName(stemOf(R.meta.asset.name) + " review" + (author() ? " - " + author() : "")) + ".srev";
   offerFile(new Blob([JSON.stringify(p.pkg)], { type: "application/json" }), name, "Review file", () => markSent([p]));
 }
 // A group's reply for Sight: one bundle (FORMAT.md "Bundle") of its reviews changed since the last send —
@@ -5351,7 +5591,7 @@ async function exportSrev(){
 // the user moved to another group still goes back. The bundle keeps the id of the bundle it answers
 // (a group made here: its own id).
 async function exportBundle(g){
-  if (!await ensureName()) return;
+  if (!who && !await setName()) return;   // (several reviews: the typed-in name, whatever review is open — not author())
   await flush();
   const cur = loadGroups().find((x) => x.id === g.id) || g, bid = cur.bundle || cur.id;
   const all = await DB.all("reviews").catch(() => []), byKey = new Map(all.map((m) => [m.key, m]));
@@ -5431,4 +5671,4 @@ root.addEventListener("scroll", () => { if (root.scrollTop || root.scrollLeft){ 
 initSW();
 route();
 // For tests and debugging only.
-window.__sightReview = { get R(){ return R; }, scrubPool, seekCost, setLag: (x) => { if (R){ lagBy.set(lagKey(false), x); lagBy.set(lagKey(true), x); } lagBy.set("*", x); lagBy.set("*:m", x); }, get bridgeLast(){ return bridgeLast; }, set androidAudio(x){ androidAudio = !!x; }, setVol, togglePlay, seekTo, DB, M, flush, openMedia, importReviewFile, drawingsOn, setPanel, goView, showNote, exportBundle, loadGroups };
+window.__sightReview = { get R(){ return R; }, scrubPool, seekCost, setLag: (x) => { if (R){ lagBy.set(lagKey(false), x); lagBy.set(lagKey(true), x); } lagBy.set("*", x); lagBy.set("*:m", x); }, get bridgeLast(){ return bridgeLast; }, set androidAudio(x){ androidAudio = !!x; }, setVol, togglePlay, seekTo, DB, M, flush, openMedia, importReviewFile, drawingsOn, setPanel, goView, showNote, exportBundle, loadGroups, viewer };

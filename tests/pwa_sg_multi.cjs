@@ -29,6 +29,7 @@ const H1 = new URL(site1).host, H2 = new URL(site2).host;
   await p.waitForSelector(".sheet form.trkform");
   assert.strictEqual(await p.inputValue(".trkform input[name=site]"), "", "a new site starts empty");
   // the same site again: refused
+  await p.selectOption(".trkform select[data-auth]", "script");   // (a new connection offers the account first, 0.193)
   await p.fill(".trkform input[name=site]", site1); await p.fill(".trkform input[name=script]", "sight"); await p.fill(".trkform input[name=key]", "secret");
   await p.tap('.trkform button:has-text("Save")');
   await p.waitForFunction(() => /already connected/.test(document.querySelector(".trkmsg").textContent));
@@ -70,6 +71,10 @@ const H1 = new URL(site1).host, H2 = new URL(site2).host;
   await p.tap('.sheet .menu button:has-text("ShotGrid — another site")');
   await p.waitForSelector(".sheet form.trkform");
   assert.strictEqual(await p.inputValue(".trkform input[name=site]"), site1, "the kept settings fill the form");
+  // (kept from before 0.193 with no choice stored and its key gone: the account is offered, as in Sight — 0.177.1)
+  assert.strictEqual(await p.inputValue(".trkform select[data-auth]"), "user");
+  await p.selectOption(".trkform select[data-auth]", "script");
+  assert.strictEqual(await p.inputValue(".trkform input[name=script]"), "sight", "the script name is kept");
   await p.fill(".trkform input[name=key]", "secret");
   await p.tap('.trkform button:has-text("Save")');
   await p.waitForFunction(() => document.querySelectorAll(".hometabs button").length === 3);

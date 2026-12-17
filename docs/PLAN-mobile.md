@@ -149,7 +149,7 @@ separate plan: `docs/PLAN-viewer.md`.
   there. Review from scratch on any file in the folder.
 
 ### 9. Pictures in a group's sequence (owner, 2026-12-17)
-- Desktop 0.193 plays stills in a Sequence (Settings → Video → Still in sequence, default 2 s; arch/sequence-compare.md
+- Desktop 0.195 plays stills in a Sequence (Settings → Video → Still in sequence, default 2 s; arch/sequence-compare.md
   "Sequence"). The phone's group sequence (arch/phone.md "Sequences") is videos only: give it the same stills — the same
   hold length, a segment on the sequence bar, tap = play / pause, a note mark at the still's start. Owner chose a
   separate block for it.

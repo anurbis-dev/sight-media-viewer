@@ -1,4 +1,4 @@
-// Pictures in a sequence (0.193) and the library's Export notes (tests/test_seq_stills.py runs it). Media: p_a.png
+// Pictures in a sequence (0.195) and the library's Export notes (tests/test_seq_stills.py runs it). Media: p_a.png
 // (a note), p_b.png (no notes), v_a.mp4 (2 s, a note at 1 s), m_box.obj (a 3D model with a note: no sequence shows it).
 //   - the tile menu's Play in sequence takes pictures and a video, in selection order: a segment each, a picture
 //     2 s long (Settings → Video → Still in sequence); the first picture plays on its clock and cuts to the video

@@ -516,7 +516,9 @@
   brings it back to that frame. The texts of 3D views, sheets and attached pictures are edited in Sight only. Later edits travel on the next sync (the later edit
   wins). Deleting a note does not delete it on the other side. The phone app has the same: the + of Sources → *Add Tracker* → ShotGrid
   (later *ShotGrid settings…*) and *Export and more → ShotGrid…*; if the site does not answer the phone app, put a proxy's address in
-  the connection (`tools/sg-proxy-worker.js`, a Cloudflare Worker). In Sight (not yet the phone app), when a linked file opens its tracker's notes are read: a
+  the connection (`tools/sg-proxy-worker.js`, a Cloudflare Worker). On the phone too *Sign in with* offers **My ShotGrid account**:
+  tap *Sign in…*, then *open the sign-in page*, approve Sight on ShotGrid's page and come back — the app connects (notes
+  are posted as you); *Disconnect* signs out. An API script works as before. In Sight (not yet the phone app), when a linked file opens its tracker's notes are read: a
   file with no notes of its own is synced at once; otherwise, while the notes here and there differ (a note on one side
   only, or resolved on one side and open on the other), its **SG ▾** (or **CL ▾**) button turns amber — open it and
   *Sync now*. While a sync runs, the review panel is shut under a *Syncing…* cover. In **SG ▾** the *Linked to* line's
@@ -539,7 +541,9 @@
 - **You (reviewer name, tracker logins)** — the round person button (your initials once you have a name) at the top
   of the sidebar, and the same button in the review panel's header: your reviewer name (stored with every note) and
   a row per connected tracker with its state dot (its site, *Settings…* opens its settings window); with none
-  connected it holds only the name. On the phone it sits at the left of the home bar.
+  connected it holds only the name. On the phone it sits at the left of the home bar. The name is for local reviews:
+  on a file / review linked to a tracker you are signed in to with your own account (ShotGrid: *My ShotGrid account*),
+  notes, replies and state changes carry your name on that tracker instead.
 - **ShotGrid in the sidebar** — once ShotGrid is connected, *ShotGrid · <site>* is a row under Sources. Its dot blinks
   green while Sight is connecting or reading, blinks orange on an error answer and turns red if the site does not
   answer; the row stays until you remove it. Open it for the projects and click one: its Versions fill the library grid as tiles, newest first
@@ -735,8 +739,8 @@
   folds it into a round icon, a tap on the icon opens it; drag the plate or the icon to any side of
   the screen — on the left / right it is 25 % wide and up to 80 % high (on the right it ends above the
   pencil; kept for next time); a swipe up /
-  down shows the next / previous note — the picture goes on the way you swiped, fading out, and the
-  next one follows it in like a strip, fading in; the round ← Back button (top left) leaves — no swipe does; the pencil
+  down shows the next / previous note — the next picture comes in beside the one you drag, and when you let go
+  both move on together like a strip, one fading out as the other fades in; the round ← Back button (top left) leaves — no swipe does; the pencil
   (bottom right) draws a reply on it; back in the review the player stands on the frame you left on). Settings (⚙ on
   the home screen, or ⋯ → *Settings*) has the theme: Auto (the system's), Light, Dark — the player
   and the notes share it — and *Full screen*: Auto (the default — the app goes full screen at the
@@ -783,7 +787,8 @@
   Tap a group's picture to review it as a sequence: it opens on the clip you saw last there (the first one
   at first); the header shows ‹ / › around the clip's name and “group · 2 / 5” under it (keyboard: Page Up /
   Page Down), or swipe the clip's name sideways (left: next, right: previous). Back leaves the sequence in one
-  step. Pictures and 3D models in a group work the same way. When a group has two or more videos, a bar under
+  step. Pictures and 3D models in a group work the same way; on a picture (not zoomed in) a swipe sideways
+  anywhere on it steps too, as on the name. When a group has two or more videos, a bar under
   the timeline shows them end to end (a segment per clip, its name inside, the current one highlighted, ticks
   for notes and drawings): tap or drag it to move through the whole sequence, playing runs on from one clip into
   the next (loop: back to the first after the last), and dragging on the picture past a clip's start or end

@@ -49,8 +49,16 @@ Desktop / RV / tk-core do on Autodesk Identity sites — the "app session launch
 3. `PUT <site>/internal_api/app_session_request/<id>` (empty body) every 2 s for at most 180 s: 200
    `{approved: false}` = wait; 200 `{approved: true, sessionToken, userLogin}` = done; 404 = refused / expired there.
 4. REST tokens from the session: `POST /api/v1.1/auth/access_token` `grant_type=session_token&session_token=…`
-   (documented in the REST reference). Notes are posted as that user (no sudo: "Post as the reviewer" and the logins
-   table are for the script only and are ignored in this mode).
+   (documented in the REST reference). Notes are posted as that user (no sudo: "Post as the reviewer" is for the
+   script only and is ignored in this mode). Since 0.193.1 `sync` gets `me` (the login): the user's own notes /
+   replies go without a name; anyone else's carry it (subject "Ann — …", reply "Ann: …"), as with the script without
+   sudo. "Own" = the author is their ShotGrid name (one HumanUser search by login per sync), their login, or a
+   reviewer name the logins table maps to their login.
+   **Author (0.193.2).** Signed in as the user, a note / reply / state change written on a file or review linked to
+   that site carries the user's ShotGrid name (`adapter.userName(client, login)`, a HumanUser search): Sight
+   `annotate.js` `reviewer()` → `trkAuthor()` (the link from `trkCheck` / `trkLink`, the name cached per key + login,
+   the login until it is known); the phone `reviewAuthor(meta, who)` (the name stored at sign-in, `signin.keep`).
+   The typed-in name stays for everything else.
 
 Which choice the form opens on (0.177.1): the stored `auth` (`"user"` / `"script"`, saved whenever the page sends
 it; a PUT without `auth` keeps what is stored). With none stored (a setup from before 0.177.1) only a saved script
@@ -75,9 +83,14 @@ The page (index.html) wraps `window.fetch`: a call that meets that header waits 
 *Later* / Escape lets it fail and keeps the window away for that site for 10 minutes (Settings… → *Sign in again…*
 is always there). One window at a time; concurrent calls share it. A call with a stream body is not repeated.
 
-Not done: the **phone app** keeps the API script (it has no server to keep the session, and `internal_api` most
-likely does not answer a browser origin — a proxy-worker route could carry it later: docs/PLAN.md). The page served
-to a phone by Sight goes through Sight's server as on the desktop (the window is plain buttons, touch works).
+**Phone (0.193).** The phone runs the same protocol itself: `adapter.deviceSignin(conn, {onUrl, stopped})` in
+shotgrid-core.js (through the connection's proxy when set — `tools/sg-proxy-worker.js` passes `internal_api` too). The
+approval page is shown as a link to tap (a page opened after an await is blocked as a popup); polling every 2 s for at
+most 5 min; the approval saves the connection at once. Stored in the connection (localStorage): `auth: "user"`,
+`session`, `login` (`settings.signin.keep`, kept while the site is the same); `createClient({session})` asks for
+`grant_type=session_token`, no sudo. A connection with no `auth` (before 0.193) opens as the script only while it has a
+key (Sight's 0.177.1 rule). Disconnect applies `settings.signOut`. Not done on the phone: the re-login window — an
+ended session fails the call with "sign in again" (`err.expired`).
 
 ## Mapping
 

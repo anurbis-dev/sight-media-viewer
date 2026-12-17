@@ -120,13 +120,14 @@ const v = {id: 7, code: 'sh010', image: 'https://i/7.jpg', filmstrip_image: null
 console.log(JSON.stringify({
   sight: T.formFields(A, 'sight').map((f) => [f.name, f.type, f.part || '']),
   phone: T.formFields(A, 'phone').map((f) => f.name),
-  ready: [T.formReady(A, {site: 'a', script: 'b', key: 'c'}), T.formReady(A, {site: 'a', script: 'b', key: ''})],
+  ready: [T.formReady(A, {site: 'a', script: 'b', key: 'c'}), T.formReady(A, {site: 'a', script: 'b', key: ''}),
+    T.formReady(A, {site: 'a', auth: 'user', session: 's'}), T.formReady(A, {site: 'a', auth: 'user', script: 'b', key: 'c'})],
   stored: T.formStored(A, 'sight', st), storedEmpty: T.formStored(A, 'sight', {site: 'https://s.example'}),
   lost: [T.secretLost(A, 'sight', st, {...st, hasKey: false, site: 'https://t.example'}), T.secretLost(A, 'sight', st, {...st, hasKey: false})],
   keys: ['connection', 'filter', 'fields', 'where', 'project', 'thumbs', 'thumb'].map((n) => A.storeKey(n, 'phone')),
   clean: A.settings.fields[0].clean('studio.example/api/v1.1'),
   pic: [A.pictureUrl(v, 'image'), A.pictureUrl(v, 'filmstrip')], media: [A.mediaSource(v), A.mediaSource(v, {still: true})],
-  sub: A.recordSub(v), note: [A.deviceNote({sudo: true}), A.deviceNote({})],
+  sub: A.recordSub(v), note: [A.deviceNote({sudo: true}), A.deviceNote({}), A.deviceNote({auth: 'user', login: 'ann', sudo: true})],
   hint: [A.deviceHint(new TypeError('x'), {}), A.deviceHint(new TypeError('x'), {proxy: 'p'}), A.deviceHint(new Error('x'), {})],
   via: A.deviceClient({site: 's.example', script: 'a', key: 'b', proxy: 'https://p.example'}).host,
 }));"""
@@ -136,8 +137,9 @@ console.log(JSON.stringify({
         got = json.loads(r.stdout)
         self.assertEqual(got["sight"], [["site", "text", ""], ["auth", "custom", ""], ["account", "custom", ""], ["script", "text", ""], ["key", "secret", ""], ["sudo", "checkbox", ""],
                                         ["logins", "pairs", ""], ["statusMap", "custom", ""], ["cacheLimitGB", "number", "cache"]])
-        self.assertEqual(got["phone"], ["site", "script", "key", "proxy", "sudo", "logins", "statusMap"])
-        self.assertEqual(got["ready"], [True, False])
+        self.assertEqual(got["phone"], ["site", "auth", "account", "script", "key", "proxy", "sudo", "logins", "statusMap"])
+        # (the phone's browser sign-in, 0.193: connected by its session, not by a script left in the connection)
+        self.assertEqual(got["ready"], [True, False, True, False])
         # (Remove also signs out: settings.signOut; "auth" as stored, null = kept by the server)
         self.assertEqual(got["stored"], {"site": "https://s.example", "script": "sight", "key": "", "sudo": True, "logins": {"Ann": "ann"},
                                          "statusMap": {"open": "o"}, "cacheLimitGB": 5, "session": "", "auth": None})
@@ -151,7 +153,7 @@ console.log(JSON.stringify({
         # mark: the upload's attachment id; the Version's picture has none (updated_at moves with any edit)
         self.assertEqual(got["media"], [{"url": "https://m/7.mov", "name": "sh010.mov", "type": "video/quicktime", "mark": "31"},
                                         {"url": "https://i/7.jpg", "name": "sh010.jpg", "type": "image/jpeg", "mark": ""}])
-        self.assertEqual((got["sub"], got["note"]), ("sh010", ["as reviewer", ""]))
+        self.assertEqual((got["sub"], got["note"]), ("sh010", ["as reviewer", "", "as ann"]))
         self.assertTrue(got["hint"][0].startswith(" — the site may not answer"))
         self.assertEqual(got["hint"][1:], ["", ""])
         self.assertEqual(got["via"], "s.example")

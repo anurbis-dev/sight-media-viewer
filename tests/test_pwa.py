@@ -694,6 +694,10 @@ class RoundTrip(unittest.TestCase):
             r = subprocess.run([NODE, str(ROOT / "tests" / "pwa_sg_browser.cjs"), self.base, site, str(self.tmp)],
                                capture_output=True, text=True, timeout=300, cwd=ROOT / "tests")
             self.assertEqual(r.returncode, 0, r.stdout[-2000:] + r.stderr[-4000:])
+            # the phone's browser sign-in with the user's own account (0.193)
+            r = subprocess.run([NODE, str(ROOT / "tests" / "pwa_sg_signin.cjs"), self.base, site],
+                               capture_output=True, text=True, timeout=300, cwd=ROOT / "tests")
+            self.assertEqual(r.returncode, 0, r.stdout[-2000:] + r.stderr[-4000:])
             # two sites of ShotGrid at once (0.110): the old single connection migrated, a tab per site, one disconnected
             fake2 = subprocess.Popen([NODE, str(ROOT / "tests" / "sg_fake_server.cjs")], stdout=subprocess.PIPE, text=True)
             try:
@@ -709,6 +713,27 @@ class RoundTrip(unittest.TestCase):
             fake.terminate()
             fake.wait(5)
             fake.stdout.close()
+
+    def test_stills_swipe(self) -> None:
+        from PIL import Image
+
+        pics = []
+        for i, c in enumerate([(200, 40, 40), (40, 200, 40), (40, 40, 200)]):
+            f = self.tmp / f"still_{i + 1}.png"
+            Image.new("RGB", (800, 600), c).save(f)
+            pics.append(str(f))
+        r = subprocess.run([NODE, str(ROOT / "tests" / "pwa_stills.cjs"), self.base, *pics],
+                           capture_output=True, text=True, timeout=300, cwd=ROOT / "tests")
+        self.assertEqual(r.returncode, 0, r.stderr[-4000:])
+        res = json.loads(r.stdout)
+        self.assertEqual(res["log"], [])
+        # Left, left, left past the end (stays), right.
+        self.assertEqual(res["seq"], ["still_1.png", "still_2.png", "still_3.png", "still_3.png", "still_2.png"])
+        self.assertFalse(res["fullscreenPic"])  # a swipe is no tap
+        self.assertEqual(res["slid"], 3)  # each step: the old picture and the next one moved together (ppeek, pslideOut)
+        self.assertGreater(res["minVis"], 0.8)  # no empty screen between them
+        self.assertFalse(res["ghostLeft"])
+        self.assertEqual(res["zoomed"], "still_2.png")  # zoomed in: no step
 
     def test_touch(self) -> None:
         if not self.video:

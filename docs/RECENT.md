@@ -16,7 +16,7 @@ Entry format (heading must be exactly `## <version> — <YYYY-MM-DD> — <title>
 
 Add new entries directly below this line.
 
-## 0.193.0 — 2026-12-17 — Pictures in a sequence; Export notes of selected files
+## 0.195.0 — 2026-12-17 — Pictures in a sequence; Export notes of selected files
 - **What:** Sequence plays stills (images / PSD, mixed with videos or alone; Settings → Video → Still in sequence, 2 s); tile
   right-click / touch bar ⋯ / palette → *Export notes ▸* PDF / ZIP / web page / .srev for any selection.
 - **Where:** index.html `seqable`, `seqPic*` clock, `seqGo` / `showInLight` / `seqExportAll(kind, opts)`, `gridExportNotes`,
@@ -24,6 +24,57 @@ Add new entries directly below this line.
 - **Notes:** owner: batch export goes through the sequence (pictures need the viewer). Sequence button / Space still need 2+
   videos (`seqSelN`). 3D only in the .srev. Not done: phone stills (PLAN-mobile §9), server file names ("Sequence review").
   Pre-existing reds, not from this block: R0Look snapshot `help.compare`, R0Annotate `test_geometry_golden` (red on HEAD too).
+
+## 0.194.2 — 2026-12-16 — Phone app: swiped pictures move together, no empty screen
+- **What:** a swipe between pictures (full-screen viewer; a group of stills in the player) shows the next one beside the
+  dragged one as the finger moves (fading in as the old fades out); let go, both go on as one strip. Never the old alone.
+- **Where:** `mobile/js/app.js` `slideStrip` / `slideSpan` / `dragFade`; viewer `peekFor` / `placePeek` / `navigate`;
+  player `ppeekFor` / `ppeekPlace` / `pslideOut` / `pslideIn`; tests `pwa_stills.cjs` (`slid`, `minVis`).
+- **Notes:** the player's peek is the next review's `frames|img` (else its kept file), no drawings: the real stage swaps in
+  once the strip is still. Not ready at release → the old one waits where let go, then both slide. `test_touch`'s viewer
+  part has one picture per note (expects "1 / 2"): broken before, not looked into.
+
+## 0.194.1 — 2026-12-15 — Phone app: pictures slide as a strip
+- **What:** a swipe to the next / previous picture (full-screen viewer of notes; a group of stills in the player) is a
+  strip: the old one goes on fading out, the new one comes in right behind it (24 px gap) fading in, 420 ms.
+- **Where:** `mobile/js/app.js` `slideStrip` (shared), viewer `show`; player `pslideOut` / `pslideIn` (from `seqGo` /
+  `buildStage`), `.pslide` / `.svgone` in `mobile/index.html`; test `pwa_stills.cjs` (`slid`, `ghostLeft`).
+- **Notes:** the old `.sv` node is moved (not cloned: its blob URL is revoked) into a fixed clip, then into the new stage;
+  dropped after 1.5 s or on `renderHome` if no still arrives. The pswipe drag now follows the finger 1:1 toward a neighbour.
+
+## 0.194.0 — 2026-12-15 — Phone app: swipe sideways on a picture steps through its group
+- **What:** in a group (sequence) of stills, a one-finger (or mouse) swipe sideways on the picture goes to the next (left) /
+  previous (right) review, the picture following the finger a little; past the group's ends a toast, no wrap.
+- **Where:** `mobile/js/app.js` `bindStage` (mode `"pswipe"`, uses `seqGo`); test `tests/pwa_stills.cjs` (`test_pwa.test_stills_swipe`).
+- **Notes:** only for `kindNow() === "image"` at fit (`pvFitted`): zoomed in, a swipe does nothing (as before). Videos keep the
+  scrub (and scrub on across the cut), 3D keeps orbit. The title swipe (`bindTitleSwipe`) stays. `test_touch` fails before this
+  change too (`.click` on undefined) — not looked into.
+
+## 0.193.2 — 2026-12-14 — Author = the tracker user's name when signed in
+- **What:** on a file (Sight) / review (phone) linked to a tracker signed in with the user's own account, new notes,
+  replies and state changes carry the user's ShotGrid name; the typed-in name only for local reviews (owner).
+- **Where:** `shotgrid-core.js` `userName`; `annotate.js` `reviewer()` → `trkAuthor` / `trkMe` (`TRKCHK.linked`);
+  `mobile/js/trackers.js` `reviewAuthor`, the name stored at sign-in; `mobile/js/app.js` `author()`; tests
+  `test_sg_author_ui` + `sg_author_e2e.cjs`, `pwa_sg_signin.cjs`.
+- **Notes:** Sight knows a file is linked after `trkCheck` (~0.3 s after opening); a note written before that takes the
+  typed-in name. Exports of several reviews (the phone's bundle) keep the typed-in name.
+
+## 0.193.1 — 2026-12-14 — ShotGrid: who wrote a note, when signed in as the user
+- **What:** signed in with the user's own account (Sight and phone), notes / replies of that user go without a name (posted as
+  them); anyone else's carry their name in the subject / reply text. Before, a stored "Post as the reviewer" dropped the names.
+- **Where:** `shotgrid-core.js` `sync` (`o.me`, `named()`; one HumanUser search by login for the user's ShotGrid name),
+  `adapter.sync` (no sudo, `me` = the signed-in login); test `sg_unit`.
+- **Notes:** "theirs" = author equal to their ShotGrid name, their login, or a logins-table name mapped to their login
+  (logins in any letter case).
+
+## 0.193.0 — 2026-12-14 — Phone: ShotGrid sign-in with the user's own account
+- **What:** the phone's ShotGrid settings get *Sign in with: My ShotGrid account / API script* and *Sign in…* — the same
+  Autodesk sign-in as Sight (approve on ShotGrid's page, notes posted as you); a new connection offers it first.
+- **Where:** `shotgrid-core.js` (`deviceSignin`, createClient `session`, fields `auth`/`account` on both apps, `required` as a
+  function, `signin.keep`), `trackers-core.js` (`requiredOf`, phone `when` hiding), `mobile/js/trackers.js` (Sign in…, the
+  session kept with the site, Disconnect = signOut), mobile CSS; tests `pwa_sg_signin.cjs`, `sg_unit`, `test_trackers`, pwa_sg*.
+- **Notes:** no re-login window on the phone (an ended session errors with "sign in again"); a site that does not answer the app
+  needs the proxy for `internal_api` too. A first try with login + password was dropped (owner: ShotGrid signs in via Autodesk).
 
 ## 0.192.4 — 2026-12-14 — Lightbox: no RAM read-out beside the video bar
 - **What:** the "RAM used / limit MB" text right of the lightbox play bar is gone (owner: not needed there; maybe elsewhere later).
@@ -43,54 +94,3 @@ Add new entries directly below this line.
 - **Where:** `annotate.js` (`.an-syncov` markup; `.an-spin` CSS removed), `tests/sg_stale_e2e.cjs` checks `.ld`.
 - **Notes:** `.ld` is defined by the host page (index.html, mobile/index.html), not annotate.js; the exported review page has no
   tracker sync, so it needs none. LESSONS: no generic spinners anywhere.
-
-## 0.192.1 — 2026-12-14 — Outside links open in the default browser
-- **What:** tracker page links (SG ▾ Linked to, authors) and other outside links open in the system default browser, as a
-  tab of the running one — not as a bare Edge popup of Sight's --app profile.
-- **Where:** server.py `POST /api/open-url` (`_sg_guard`, http(s) only, `webbrowser.open`); index.html `openOutside`
-  (capture click / auxclick on any other-origin http(s) `<a>`).
-- **Notes:** only in the app window (local host + `?app`); a Sight tab in the user's own browser and phone / LAN pages keep
-  plain links. Failed call → `window.open`. `SIGHT_SIGNIN_OPEN=0` (tests) opens nothing. Verified on Windows only: on
-  macOS LaunchServices may hand the URL to Sight's own Chrome instance. Right-click → Open in new tab is not covered.
-
-## 0.192.0 — 2026-12-14 — Reviews → Open notes takes tracker notes of linked files
-- **What:** a downloaded tracker version (or any linked file) whose record has open notes on a connected tracker is in
-  Reviews → Open notes (count, filter, card badge) before it is opened — notes reach the DB only on the lightbox's sync.
-- **Where:** library.py `tracker_links.open_remote`, `_open_sql`, `set_tracker_open`, `_with_remote_open`, `live_trackers`
-  (server: `trk.connected()`); server.py `PUT /api/trackers/<key>/open`; index.html `trkOpenRefresh` / `trkOpenSoon` / `trkOpenStale`.
-- **Notes:** owner chose library files only — versions never downloaded stay out. Rule: local open notes OR `open_remote > 0`
-  under a connected, not paused key; a relink zeroes it. A failed tracker read sends nothing. Phone app has no such row.
-
-## 0.191.0 — 2026-12-14 — Tracker pages as links; lightbox title uses the bar's width
-- **What:** SG ▾ *Linked to* line: Version, its Shot / Asset and project open their ShotGrid pages; note / reply authors
-  link to their HumanUser page. Lightbox file name is cut only at the bar's buttons (the empty `#lightHint` spacer took 2/3).
-- **Where:** shotgrid-core.js `linkPages` / `userPages` (optional adapter methods, trackers-core.js), `linkOf` keeps
-  `entity.name`; annotate.js `extLink` / `authorHtml` / `trkResolveUsers`; mobile trackers.js `pageLink` / `authorPage`,
-  app.js `whoLine`; index.html `.light-hint`.
-- **Notes:** authors resolve only on notes with `data.sg.site` of a connected site (by name, then login; cached per
-  session, misses too; no connected site = not cached). A name not resolved yet is a span swapped
-  for the link in place — never a panel repaint (it dropped a reply being typed). Links made before 0.191 show `Shot #id` until relinked. Coreline has no pages: plain text.
-
-## 0.190.0 — 2026-12-14 — ShotGrid sync carries picture texts
-- **What:** a note's picture texts (`captions`) were dropped by the ShotGrid sync. Now they go under the Note's text as
-  blocks `— Frame 1012 —` / `— View 2 —` / `— Sheet 1 —` / `— Attached picture 1 —`, and a pull splits them back.
-- **Where:** shotgrid-core.js `contentOf` / `splitContent` / `viewNumbers` / `capPictures`, used in `sync` pull + push;
-  tests/sg_unit.cjs; SHOTGRID.md note row, FORMAT.md, MANUAL.
-- **Notes:** a note with no captions sends its text byte for byte (old baselines `s.txt` / `seen.txt` stay valid);
-  notes with captions synced before get one content update. Pull reads back only Frame / Picture blocks (same picture on
-  every client); View / Sheet / Attached picture numbers differ per client, so those texts stay Sight's. Baseline
-  `seen.loc` stops two clients rewriting the Note in turn (SHOTGRID.md note row). Phone shares the core.
-
-## 0.189.3 — 2026-12-14 — Tracker record download: an arc runs round its card
-- **What:** while a tracker record (ShotGrid version etc.) is fetched / synced into the cache, a bright arc runs round
-  its library card's frame; the card's content dims as before.
-- **Where:** index.html CSS `.card.trk-busy` (`@property --trk-a`, `trk-run`); class set by `openTrkItem` / card render.
-- **Notes:** the arc is the frame's `::after` (conic gradient masked to the border ring), so the dim goes on the
-  children, not the card. Checked in Edge via Playwright; no review (CSS only).
-
-## 0.189.2 — 2026-12-11 — Compare no longer sticks on "loading" after a jump (range responses capped)
-- **What:** with 8–9 large clips a jump (playhead to the start, loop wrap) held the clock on "loading" for 10 s+
-  although every RAM bar was green; playback also stalled every few seconds. Now it resumes at once.
-- **Where:** `server.py serve_video` (`VIDEO_RANGE_CAP` = 2 MiB per range response); `tests/test_video_range.py`.
-- **Notes:** cause = Chromium's 6 sockets per host held by paused players' open `bytes=N-` responses (backend.md
-  "Video range cap"). compare.js untouched. Repro: 1080p 30 Mbit/s 40 s clips; small clips buffer whole and pass.

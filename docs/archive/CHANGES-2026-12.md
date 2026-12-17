@@ -2,6 +2,57 @@
 
 Older entries moved out of RECENT.md; newest first. Append-only history.
 
+## 0.192.1 — 2026-12-14 — Outside links open in the default browser
+- **What:** tracker page links (SG ▾ Linked to, authors) and other outside links open in the system default browser, as a
+  tab of the running one — not as a bare Edge popup of Sight's --app profile.
+- **Where:** server.py `POST /api/open-url` (`_sg_guard`, http(s) only, `webbrowser.open`); index.html `openOutside`
+  (capture click / auxclick on any other-origin http(s) `<a>`).
+- **Notes:** only in the app window (local host + `?app`); a Sight tab in the user's own browser and phone / LAN pages keep
+  plain links. Failed call → `window.open`. `SIGHT_SIGNIN_OPEN=0` (tests) opens nothing. Verified on Windows only: on
+  macOS LaunchServices may hand the URL to Sight's own Chrome instance. Right-click → Open in new tab is not covered.
+
+## 0.192.0 — 2026-12-14 — Reviews → Open notes takes tracker notes of linked files
+- **What:** a downloaded tracker version (or any linked file) whose record has open notes on a connected tracker is in
+  Reviews → Open notes (count, filter, card badge) before it is opened — notes reach the DB only on the lightbox's sync.
+- **Where:** library.py `tracker_links.open_remote`, `_open_sql`, `set_tracker_open`, `_with_remote_open`, `live_trackers`
+  (server: `trk.connected()`); server.py `PUT /api/trackers/<key>/open`; index.html `trkOpenRefresh` / `trkOpenSoon` / `trkOpenStale`.
+- **Notes:** owner chose library files only — versions never downloaded stay out. Rule: local open notes OR `open_remote > 0`
+  under a connected, not paused key; a relink zeroes it. A failed tracker read sends nothing. Phone app has no such row.
+
+## 0.191.0 — 2026-12-14 — Tracker pages as links; lightbox title uses the bar's width
+- **What:** SG ▾ *Linked to* line: Version, its Shot / Asset and project open their ShotGrid pages; note / reply authors
+  link to their HumanUser page. Lightbox file name is cut only at the bar's buttons (the empty `#lightHint` spacer took 2/3).
+- **Where:** shotgrid-core.js `linkPages` / `userPages` (optional adapter methods, trackers-core.js), `linkOf` keeps
+  `entity.name`; annotate.js `extLink` / `authorHtml` / `trkResolveUsers`; mobile trackers.js `pageLink` / `authorPage`,
+  app.js `whoLine`; index.html `.light-hint`.
+- **Notes:** authors resolve only on notes with `data.sg.site` of a connected site (by name, then login; cached per
+  session, misses too; no connected site = not cached). A name not resolved yet is a span swapped
+  for the link in place — never a panel repaint (it dropped a reply being typed). Links made before 0.191 show `Shot #id` until relinked. Coreline has no pages: plain text.
+
+## 0.190.0 — 2026-12-14 — ShotGrid sync carries picture texts
+- **What:** a note's picture texts (`captions`) were dropped by the ShotGrid sync. Now they go under the Note's text as
+  blocks `— Frame 1012 —` / `— View 2 —` / `— Sheet 1 —` / `— Attached picture 1 —`, and a pull splits them back.
+- **Where:** shotgrid-core.js `contentOf` / `splitContent` / `viewNumbers` / `capPictures`, used in `sync` pull + push;
+  tests/sg_unit.cjs; SHOTGRID.md note row, FORMAT.md, MANUAL.
+- **Notes:** a note with no captions sends its text byte for byte (old baselines `s.txt` / `seen.txt` stay valid);
+  notes with captions synced before get one content update. Pull reads back only Frame / Picture blocks (same picture on
+  every client); View / Sheet / Attached picture numbers differ per client, so those texts stay Sight's. Baseline
+  `seen.loc` stops two clients rewriting the Note in turn (SHOTGRID.md note row). Phone shares the core.
+
+## 0.189.3 — 2026-12-14 — Tracker record download: an arc runs round its card
+- **What:** while a tracker record (ShotGrid version etc.) is fetched / synced into the cache, a bright arc runs round
+  its library card's frame; the card's content dims as before.
+- **Where:** index.html CSS `.card.trk-busy` (`@property --trk-a`, `trk-run`); class set by `openTrkItem` / card render.
+- **Notes:** the arc is the frame's `::after` (conic gradient masked to the border ring), so the dim goes on the
+  children, not the card. Checked in Edge via Playwright; no review (CSS only).
+
+## 0.189.2 — 2026-12-11 — Compare no longer sticks on "loading" after a jump (range responses capped)
+- **What:** with 8–9 large clips a jump (playhead to the start, loop wrap) held the clock on "loading" for 10 s+
+  although every RAM bar was green; playback also stalled every few seconds. Now it resumes at once.
+- **Where:** `server.py serve_video` (`VIDEO_RANGE_CAP` = 2 MiB per range response); `tests/test_video_range.py`.
+- **Notes:** cause = Chromium's 6 sockets per host held by paused players' open `bytes=N-` responses (backend.md
+  "Video range cap"). compare.js untouched. Repro: 1080p 30 Mbit/s 40 s clips; small clips buffer whole and pass.
+
 ## 0.189.1 — 2026-12-11 — ShotGrid Filter ▾ conditions refused (400)
 - **What:** every Filter ▾ condition on a ShotGrid view (seen on Created date) failed: "Missing logical operator".
 - **Where:** shotgrid-core.js `toConditions` (leaves now `[path, relation, value]`, two values as a list),

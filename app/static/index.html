@@ -6892,7 +6892,7 @@ function attachViewer(stage, a, src, opts = {}){
 // preloaded in a hidden muted <video> (seqPreload) and adopted by attachViewer at the cut (seqAdvance).
 // pendT / pendPlay: where a clip opened by seqGo lands once its metadata is in (pendT < 0 = from the end).
 // One pass over the items (assetById is a linear find; paintSelection runs on every marquee move).
-// A sequence takes videos and stills (pictures, PSD composites), mixed, in the given order (0.193). A still has no
+// A sequence takes videos and stills (pictures, PSD composites), mixed, in the given order (0.195). A still has no
 // player: it holds for Settings → Video → "Still in sequence" seconds on its own clock (light.seqPic, seqPicSet).
 // (declarations, not consts: the mode menu / selection paint may run before this line has)
 function seqable(x){ return !!x && x.status !== "missing" && (x.kind === "video" || x.kind === "image" || x.ext === ".psd"); }

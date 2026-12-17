@@ -1,4 +1,4 @@
-"""Pictures in a sequence and the library's Export notes (0.193). tests/seq_stills_e2e.cjs lists the checks.
+"""Pictures in a sequence and the library's Export notes (0.195). tests/seq_stills_e2e.cjs lists the checks.
 
     python -m unittest tests.test_seq_stills
 """

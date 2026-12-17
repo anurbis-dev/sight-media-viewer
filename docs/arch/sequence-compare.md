@@ -29,7 +29,7 @@ re-read when the player leaves them. `jumpMarker` with no marker left asks `host
 `seqProbe` loads each other clip's metadata once (hidden `<video preload=metadata>`) and POSTs a playback copy
 only for those without a picture — never for all (`start_playback_copy` transcodes anything without a copy).
 Touch selection mode (`state.touchSelect`, long-press) — see RECENT 0.66.0.
-Stills (0.193): `seqable` (video, image, PSD) / `seqIsStill`. A still has no player and no `light.video`: its clock is
+Stills (0.195): `seqable` (video, image, PSD) / `seqIsStill`. A still has no player and no `light.video`: its clock is
 `light.seqPic = {t, at, play, raf}` (`seqPicSet` / `seqPicTick` / `seqPicToggle`; `seqPlaying()` covers both kinds),
 `s.durs[k]` = `seqStillSec()` (theme `seqStillSec`, `seqStillSecChanged` on the slider). `showInLight` stops the
 clock first, then a still consumes `pendT` / `pendPlay` itself right after `fillStage` (default: play from 0, as a
