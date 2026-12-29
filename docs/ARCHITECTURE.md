@@ -35,7 +35,7 @@ annotate.js core: audio notes, toolbar prefs, the write queue, the host store, C
 
 Sections: "Annotations / review (lightbox)".
 
-Blocks: Audio files (notes only); Toolbar preferences; Saving (the write queue, `OB` in annotate.js); Annotator store (`host.store`, R0a of docs/PLAN-coreline.md); Before the rows arrive; CSS tokens; Narrow layout (R0d); Labels (R0e); Permissions (R0f); Compare host (`createCompare(host)`, R5 of docs/PLAN-coreline.md).
+Blocks: Audio files (notes only); Toolbar preferences; Saving (the write queue, `OB` in annotate.js); Annotator store (`host.store`, R0a of docs/PLAN-coreline.md); Before the rows arrive; CSS tokens; Narrow layout (R0d); Labels (R0e); Permissions (R0f); Compare host (`createCompare(host)`, R5 of docs/PLAN-coreline.md); Compare scrub sound and host marks.
 
 ## [annotations-notes.md](arch/annotations-notes.md) (~31 KB)
 

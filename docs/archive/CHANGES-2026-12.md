@@ -2,6 +2,12 @@
 
 Older entries moved out of RECENT.md; newest first. Append-only history.
 
+## 0.192.2 — 2026-12-14 — Tracker sync cover uses the Sight loading mark
+- **What:** the cover over the notes panel during a tracker sync showed a generic ring spinner; it is now the app mark `.ld ld-col`.
+- **Where:** `annotate.js` (`.an-syncov` markup; `.an-spin` CSS removed), `tests/sg_stale_e2e.cjs` checks `.ld`.
+- **Notes:** `.ld` is defined by the host page (index.html, mobile/index.html), not annotate.js; the exported review page has no
+  tracker sync, so it needs none. LESSONS: no generic spinners anywhere.
+
 ## 0.192.1 — 2026-12-14 — Outside links open in the default browser
 - **What:** tracker page links (SG ▾ Linked to, authors) and other outside links open in the system default browser, as a
   tab of the running one — not as a bare Edge popup of Sight's --app profile.

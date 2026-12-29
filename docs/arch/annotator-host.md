@@ -138,7 +138,8 @@ host's overlay title; key combos like `Shift+M` stay as they are), Sight passing
   rules cannot show them.
 - optional store calls: `convertForPlayback` (missing: no playback copy when the browser cannot decode a file, and no
   scrub copies), `video.scrubUrl` (missing: no scrub copies — a drag seeks the files), `video.focus` / `video.cache`
-  (missing: no RAM windows, no green on the lanes).
+  (missing: no RAM windows, no green on the lanes), `video.scrubAudio` (missing: no sound while scrubbing; the sound
+  button still sets volume / mute). See "Compare scrub sound and host marks" below.
 - `container` (an element, read at `open`): the `.cmp` overlay is appended to it as `.cmp.cmp-in`
   (`position: absolute; inset: 0`), so the host keeps its own top bar and gives the compare a positioned box of a
   definite size; a ResizeObserver on the container (and the stage) re-places the media. Without it: the fixed overlay
@@ -150,6 +151,34 @@ host's overlay title; key combos like `Shift+M` stay as they are), Sight passing
   Coreline's sync must take it too); it wraps: the track is `flex: 1 1 240px`, so when the buttons and the clock leave it less
   than 240 px (a phone, a narrow host frame — no media query, it follows the frame) it takes a row of its own.
 Tests: `tests/test_r5_compare_host.py` (`tests/r5_compare_host.html` served under `/vendor/sight/`, `/static/` blocked).
+**Compare scrub sound and host marks (0.196).** *Scrub sound:* compare imports `./viewers/scrub-audio.js` (and, through
+it, `./viewers/viewer.js`, `./labels.js`: Coreline's sync must take them). One clip is heard — `C.sound`, a chip's 🔈
+(at open the file compare was opened from) — in playback and while scrubbing: the lane playback plays is the lane a drag
+sounds like, so the user hears what they picked rather than the selected / top layer changing under them. A drag (the
+timeline or the picture: `scrubBegin` → `scrubPrepare`, `scrubTo` → `scrubHear(id, the clip's own time)`, `scrubEnd` →
+`scrubSilence`) plays it; nothing while that clip is hidden or the playhead is outside it; silenced when the sound clip
+changes or is removed and on close (`scrubAudioStop`). Store contract (the video bar's): `store.video.scrubAudio.status(id)`
+/ `start(id)` → a Response of JSON `{state, sr, duration, rev}` (`ready | silent | failed | working | none`; `working` /
+`none` are polled every 0.6 s), `range(id, rev, b0, b1)` → headerless s16le mono PCM bytes (206 with Content-Range, or
+200 from byte 0; 404 = gone, asked again). `id` is the layer's asset id. The settings are the lightbox's
+(`scrub-audio.js` `loadSound` / `saveSound`, localStorage `sight.vsnd` `{vol, muted, scrub}`, read again at each open
+by compare and by the video bar), and apply to compare's playback too (only the sound clip's full-size element is
+ever unmuted, at `vol`). The timeline's sound button (`.cmp-snd`, left of the loop) uses `pressGesture`: tap mutes,
+drag up / down = volume (`.cmp-vpop`), right-click / long press = sound while scrubbing (`.scrub`, the accent). Texts
+`compare.tl.sound[None]` / `.pct` / `.on` / `.off` / `.mute` / `.unmute`, toasts `compare.msg.scrubOn|Off`; the
+"Caching sound…" toast is scrub-audio.js's own `vbar.scrubCaching`.
+*Host marks:* `compare.setHostMarks(marks)` — any time, open or not (kept across open / close; each call replaces the
+list, `[]` clears it). A mark: `{ id, t, tEnd?, label?, lane?, color? }` — `t` / `tEnd` in seconds: the clip's own time
+when `lane` is a layer's asset id (the mark follows that clip's offset and is not drawn while it is hidden or not in the
+compare; default colour the lane's), else the shared timeline's (default colour the accent). `tEnd > t` draws a range.
+They sit in a band of their own (`.cmp-hmks`, 44 px, above the track inside `.cmp-trk`; shown only while a mark is
+drawn), never over Sight's ticks (`.cmp-mks`, inside the track). Each target is 44 px wide and tall, centred on the mark's start (a range's bar is drawn
+past it, `pointer-events: none`, so marks inside a range stay reachable); overlapping targets merge into one button with a
+count (`b`), its tooltip listing them. `color` must be a plain CSS colour (`CSS.supports`), else the default. `lane` is
+matched as a string (a host's numeric ids work). A tap / click seeks to the group's earliest mark, paused (a lane mark through `seekLayer`), then calls
+`host.onHostMark(marks)` — the host's own objects, earliest first. Re-merged on every timeline paint and when the track
+is resized (ResizeObserver). Stills-only comparisons have no timeline, so no marks. Texts `compare.hmark.one` /
+`.many`. Tests: `tests/r5_compare_sound_marks_e2e.cjs` (`tests.test_r5_compare_host`).
 
 Store members (`?` = optional: missing hides the control and skips the feature):
 - rows: `loadRows(scope "asset"|"board", id)` → rows; `writeRow(req, extra)` → a Response-like `{ok, status}`, with

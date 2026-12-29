@@ -908,7 +908,11 @@
     timeline, to line up clips that start or run differently. Each clip has a faint bar (a row of its own) showing where it
     sits on the timeline — past six clips the rows scroll inside the timeline (wheel or middle-drag over it; on
     touch an up / down swipe that starts on it), with a fade on the edge that has more; the green on that bar is the part of the file actually held in RAM (it grows as
-    the cache fills, from the playhead, and a gap stays a gap). 🔈 picks whose sound plays.
+    the cache fills, from the playhead, and a gap stays a gap). 🔈 picks whose sound plays — in playback and while
+    scrubbing. The sound button left of the loop button is the viewer's: click / tap mutes or unmutes, drag up / down
+    sets the volume, right-click / long press turns *sound while scrubbing* on / off (one setting with the viewer's
+    bar). With it on, a drag on the timeline or the picture plays the sound of the clip 🔈 picked (nothing while that
+    clip is hidden or the playhead is outside it).
   - The right end of the top bar is the viewer's: the notes button (`C`, reads the selected layer's notes),
     the eye (`Shift+H`, drawings stay on show while watching, on every file in the stack that has them on
     this frame; Swipe cuts them with that layer's video), the mode menu (*Single* / *Sequence* leave the comparison),

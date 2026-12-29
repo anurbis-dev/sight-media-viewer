@@ -54,11 +54,15 @@
 // called again. onPlaced() — pan / zoom / splits moved, onTime() — the playhead moved, onClose(), onAnnotButton() }.
 // open(ids, focusId, session) / close() / isOpen() / onKey(e) (true when the key was used) / session() — the
 // set to store with a note (FORMAT.md `compare`) / pause() / seekLayer(id, t) — the selected clip's local time.
+// setHostMarks([{ id, t, tEnd?, label?, lane?, color? }]) — a host's own marks on the shared timeline (a tap seeks and calls
+// host.onHostMark(marks)); store.video.scrubAudio (optional) — sound while scrubbing, the 🔈 clip's. Both:
+// ARCHITECTURE.md "Compare scrub sound and host marks".
 
 // (relative imports: Coreline vendors this file and its imports under /vendor/sight/, R5)
 import { hotkey, runHotkeys } from "./keys.js";
 import { cacheBarHtml } from "./video-cache-bar.js";
-import { LANE_COLORS, laneHtml, markHtml, paintLoop, bindRate, paintRate } from "./video-timeline.js";
+import { LANE_COLORS, laneHtml, markHtml, paintLoop, bindRate, paintRate, pressGesture } from "./video-timeline.js";
+import { createScrubAudio, loadSound, saveSound } from "./viewers/scrub-audio.js";
 import { attachViewerInput, dragButtons, FINE_SCRUB } from "./viewer-input.js";
 import { setCursor } from "./cursors.js";
 import { makeLabels } from "./labels.js";
@@ -84,6 +88,8 @@ const ICON = {
   // Cycle (X): two pictures, round arrows between them — the layer order turns round.
   // The layers panel (the files of the comparison, top of the stack first): three stacked sheets.
   layers: svg(`<path d="M12 3 3 7.5 12 12l9-4.5z"/><path d="M3 12l9 4.5 9-4.5"/><path d="M3 16.5 12 21l9-4.5"/>`),
+  snd: svg(`<path d="M4 9.5h3l5-4v13l-5-4H4z"/><path d="M15.5 9.2a4 4 0 0 1 0 5.6"/><path d="M18.4 6.6a7.6 7.6 0 0 1 0 10.8"/>`),
+  sndoff: svg(`<path d="M4 9.5h3l5-4v13l-5-4H4z"/><path d="m16 9.5 5 5M21 9.5l-5 5"/>`),
   cycle: svg(`<rect x="2.5" y="2.5" width="9" height="7.5" rx="1.3"/><rect x="12.5" y="14" width="9" height="7.5" rx="1.3"/><path d="M14.5 5.5h2.5a3 3 0 0 1 3 3v2.5"/><path d="M18 9.5l2 2 2-2"/><path d="M9.5 18.5H7a3 3 0 0 1-3-3V13"/><path d="M2 14.5l2-2 2 2"/>`),
 };
 const SWIPES = [["off", "compare.swipe.off", "swipeOff"], ["x", "compare.dir.x", "swipeX"], ["y", "compare.dir.y", "swipeY"]];
@@ -179,6 +185,177 @@ export function createCompare(host){
   const savePrefs = () => { try { const o = prefsToSave(); if (o.layout === "stack" && o.swipe) o.layout = "swipe"; host.putSetting(PREF_KEY, JSON.stringify(o)); } catch {} };
   let C = null; // the open session
 
+  // ---- sound ------------------------------------------------------------------------------------
+  // One clip is heard: C.sound, picked with a chip's 🔈 (the file compare was opened from, at first) — in playback and
+  // while scrubbing, so a drag sounds like the lane playback plays. The settings are the lightbox's (scrub-audio.js
+  // loadSound: localStorage "sight.vsnd", read again at each open): volume, mute, sound while scrubbing. The timeline's
+  // sound button is the video bar's: click mutes / unmutes, drag up / down = volume, right-click / long press = sound
+  // while scrubbing. A drag (timeline or picture) plays the sound clip's scrub audio at its own time
+  // (createScrubAudio, host.store.video.scrubAudio — without it no scrub sound); nothing while that clip is hidden or the
+  // playhead is outside it. Silenced when the drag ends, the sound clip changes or is removed, and on close.
+  let snd = loadSound();
+  const sndMuted = () => snd.muted || snd.vol < 0.02;
+  const sndLane = () => { const l = C?.sound ? layer(C.sound) : null; return l && l.vis && isVideo(l.a) ? l : null; };
+  // The sound clip's own time at the playhead, or null (no clip, or the playhead outside it).
+  function sndLocal(){
+    const l = sndLane();
+    if (!l) return null;
+    const t = C.T - l.start / C.fps;
+    return t < 0 || (l.dur > 0 && t > l.dur) ? null : t;
+  }
+  const sa = host.store?.video?.scrubAudio ? createScrubAudio({
+    ctl: () => C && { get scrubbing(){ return !!C?.scrub && sndLocal() != null; }, get scrubT(){ return C ? sndLocal() : null; } },
+    store: host.store, flash: (s) => toast(s, 2400), t: (k, v) => host.t?.(k, v), sound: () => snd, muted: sndMuted,
+  }) : null;
+  function scrubSound(){
+    if (!sa || !C) return;
+    const l = sndLane(), t = l ? sndLocal() : null;
+    if (t == null) sa.scrubSilence();
+    else sa.scrubHear(l.id, t);
+  }
+  // Volume / mute onto the clips: only the sound clip's full-size element is ever unmuted.
+  function applySnd(){
+    if (!C) return;
+    for (const l of C.layers) for (const m of l.media) if (m.tagName === "VIDEO"){
+      m.muted = !(m._primary && l.id === C.sound) || sndMuted();
+      try { m.volume = snd.vol; } catch {}
+    }
+    sa?.saApplyVol();
+  }
+  let vpopT = 0;
+  function paintSnd(show){
+    const box = C?.el.querySelector(".cmp-snd");
+    if (!box) return;
+    const b = box.querySelector("button"), pop = box.querySelector(".cmp-vpop");
+    const off = sndMuted(), pct = Math.round((off ? 0 : snd.vol) * 100), l = C.sound ? layer(C.sound) : null;
+    b.innerHTML = ICON[off ? "sndoff" : "snd"];
+    b.classList.toggle("scrub", snd.scrub);
+    b.title = T(l ? "compare.tl.sound" : "compare.tl.soundNone", {
+      name: l?.a.name || "", level: off ? T("compare.tl.off") : T("compare.tl.pct", { n: pct }),
+      action: T(off ? "compare.tl.unmute" : "compare.tl.mute"), scrub: T(snd.scrub ? "compare.tl.on" : "compare.tl.off"),
+    });
+    b.setAttribute("aria-label", b.title);
+    pop.querySelector("i").style.height = pct + "%";
+    pop.querySelector("b").textContent = String(pct);
+    if (show){
+      pop.hidden = false;
+      clearTimeout(vpopT);
+      vpopT = setTimeout(() => { pop.hidden = true; }, 900);
+    }
+  }
+  function setVol(x){
+    snd.vol = Math.round(clamp(x, 0, 1) * 100) / 100;
+    snd.muted = snd.vol < 0.02;
+    saveSound(snd); applySnd(); paintSnd(true);
+  }
+  function toggleMute(){
+    if (sndMuted()){ snd.muted = false; if (snd.vol < 0.02) snd.vol = 1; } else snd.muted = true;
+    saveSound(snd); applySnd(); paintSnd(true);
+  }
+  function toggleScrubSnd(){
+    snd.scrub = !snd.scrub;
+    saveSound(snd); paintSnd(false);
+    toast(T(snd.scrub ? "compare.msg.scrubOn" : "compare.msg.scrubOff"));
+    const l = sndLane();
+    if (snd.scrub && l) sa?.scrubPrepare(l.id, sndLocal() ?? 0);
+    else sa?.scrubAudioStop();
+  }
+  function bindSnd(){
+    const b = C.el.querySelector(".cmp-sndb");
+    let v0 = 1;
+    pressGesture(b, {
+      begin: () => { v0 = sndMuted() ? 0 : snd.vol; },
+      move: (dy) => setVol(v0 - dy / 110),
+      tap: () => toggleMute(),
+      ctx: () => toggleScrubSnd(),
+      wheel: (d) => setVol((sndMuted() ? 0 : snd.vol) + d * 0.05),
+    });
+    paintSnd(false);
+  }
+
+  // ---- host marks -------------------------------------------------------------------------------
+  // A host's own marks on the shared timeline (Coreline's notes with a frame or a frame range), set with
+  // setHostMarks([{ id, t, tEnd?, label?, lane?, color? }]) at any time (kept across open / close). t / tEnd: seconds —
+  // the clip's own time when `lane` names a layer (its asset id: the mark follows the clip's offset, hidden with it),
+  // else the shared timeline's. Drawn in a band of their own above the track (Sight's ticks stay in the track); each
+  // target is >= 44 px wide and tall, and marks closer than that merge into one button with a count. A tap seeks to the
+  // group's earliest mark (paused) and calls host.onHostMark(marks) with the host's own objects, earliest first.
+  let hostMarks = [];
+  function setHostMarks(list){
+    hostMarks = [];
+    for (const m of Array.isArray(list) ? list : []){
+      const t = Number(m?.t);
+      if (!m || !Number.isFinite(t)) continue;
+      const e = Number(m.tEnd);
+      const okColor = typeof m.color === "string" && !/[;{}<>"'\\]/.test(m.color) && (globalThis.CSS?.supports?.("color", m.color) ?? /^#[0-9a-f]{3,8}$/i.test(m.color));
+      hostMarks.push({ m, t, tEnd: Number.isFinite(e) && e > t ? e : null, lane: m.lane ?? null,
+        label: m.label != null ? String(m.label) : "", color: okColor ? m.color : "" });
+    }
+    if (C) paintHostMarks();
+  }
+  const FINGER = 44;
+  function paintHostMarks(){
+    const box = C?.el.querySelector(".cmp-hmks");
+    if (!box) return;
+    const W = C.el.querySelector(".cmp-track").clientWidth;
+    const [lo, hi] = range(), span = hi - lo;
+    const items = [];
+    if (span > 0 && W > 0 && vids().length) for (const h of hostMarks){
+      let off = 0, color = h.color;
+      if (h.lane != null){
+        const l = C.layers.find((x) => String(x.id) === String(h.lane)); // (a host's ids may be numbers)
+        if (!l || !l.vis || !isVideo(l.a)) continue;
+        off = l.start / C.fps; color = color || l.color;
+      }
+      const a = off + h.t, b = off + (h.tEnd ?? h.t);
+      if (b < lo - 1e-6 || a > hi + 1e-6) continue;
+      const x0 = (clamp(a, lo, hi) - lo) / span * W, x1 = (clamp(b, lo, hi) - lo) / span * W;
+      // the finger's target: ± 22 px about the mark's start (a range's bar is drawn on its own, so marks inside a
+      // range stay reachable)
+      items.push({ h, T: a, x0, x1, color, g0: x0 - FINGER / 2, g1: x0 + FINGER / 2 });
+    }
+    items.sort((p, q) => p.g0 - q.g0 || p.T - q.T);
+    const groups = [];
+    for (const it of items){
+      const g = groups[groups.length - 1];
+      if (g && it.g0 < g.g1){ g.items.push(it); g.g1 = Math.max(g.g1, it.g1); }
+      else groups.push({ items: [it], g0: it.g0, g1: it.g1 });
+    }
+    C.hmGroups = groups;
+    box.hidden = !groups.length;
+    C.el.querySelector(".cmp-tl").classList.toggle("hm", !!groups.length);
+    box.innerHTML = groups.map((g, i) => {
+      g.items.sort((p, q) => p.T - q.T);
+      // kept inside the band (a mark at the very start / end of the timeline)
+      const w = Math.min(g.g1 - g.g0, W), left = clamp(g.g0, 0, W - w);
+      const mk = (it) => (it.color ? ";--mk:" + esc(it.color) : "");
+      const pins = g.items.map((it) => (it.x1 - it.x0 >= 2 ? `<i class="rng" style="left:${(it.x0 - left).toFixed(1)}px;width:${(it.x1 - it.x0).toFixed(1)}px${mk(it)}"></i>` : "")
+        + `<i class="pin" style="left:${(it.x0 - left).toFixed(1)}px${mk(it)}"></i>`).join("");
+      const name = (it) => (it.h.label || it.h.m.id || "") + " — " + fmtT(it.h.t, C.fps);
+      const title = g.items.length > 1
+        ? T("compare.hmark.many", { n: g.items.length, list: g.items.map(name).join("\n") })
+        : T("compare.hmark.one", { label: g.items[0].h.label || String(g.items[0].h.m.id ?? ""), time: fmtT(g.items[0].h.t, C.fps) });
+      return `<button type="button" class="cmp-hmk" data-g="${i}" style="left:${left.toFixed(1)}px;width:${w.toFixed(1)}px" title="${esc(title)}" aria-label="${esc(title)}">${pins}${g.items.length > 1 ? `<b>${g.items.length}</b>` : ""}</button>`;
+    }).join("");
+  }
+  function hostMarkTap(i){
+    const g = C?.hmGroups?.[i];
+    if (!g) return;
+    const first = g.items[0].h;
+    const fl = first.lane != null ? C.layers.find((x) => String(x.id) === String(first.lane)) : null;
+    if (fl) seekLayer(fl.id, first.t);
+    else {
+      dropClick();
+      const [lo, hi] = range();
+      C.playing = false;
+      C.T = hi > lo ? clamp(first.t, lo, hi - 1e-3) : first.t;
+      C.syncNow = true;
+      C.focusDirty = true;
+      paintTime();
+    }
+    try { host.onHostMark?.(g.items.map((it) => it.h.m)); } catch (e) { console.warn("Sight: onHostMark", e); }
+  }
+
   // ---- open / close ----------------------------------------------------------------------------
   // session (optional): a comparison stored with a note — {ids, ref, sel, layout, blend, dir, starts: {id: frames}} (`ref` is ignored).
   // opts.layout: the layout to open in (the library's one Sequence / Compare button opens stills as Tiles); like a
@@ -231,7 +408,8 @@ export function createCompare(host){
           <button type="button" class="tl-ib cmp-lpb" data-a="lpan" title="${ea("compare.layers.title")}" aria-label="${ea("compare.layers.aria")}" aria-expanded="false">${ICON.layers}</button>
           <button type="button" class="tl-fps" data-a="rate"></button>
           <span class="cmp-time tl-time"></span>
-          <div class="cmp-track tline"><div class="cmp-spans"></div><div class="cmp-mks"></div><i class="cmp-head tl-head"></i></div>
+          <div class="cmp-trk"><div class="cmp-hmks" hidden></div><div class="cmp-track tline"><div class="cmp-spans"></div><div class="cmp-mks"></div><i class="cmp-head tl-head"></i></div></div>
+          <span class="cmp-snd" data-a="vol"><button type="button" class="tl-ib cmp-sndb"></button><span class="cmp-vpop" hidden><i></i><b></b></span></span>
           <button type="button" class="tl-ib" data-a="loop"></button>
         </div>
       </div>
@@ -263,6 +441,7 @@ export function createCompare(host){
     assets.forEach((a) => addLayer(a));
     const focus = C.layers.find((l) => l.a.id === focusId) || C.layers[0];
     C.sel = focus.a.id; C.sound = focus.a.id;
+    snd = loadSound(); // (the lightbox's sound button may have changed it)
     // A fresh compare puts the file it was opened from first: it sets the frame and is the top of a Stack, so the picture you came from stays what you see. A note's session
     // keeps its stored order (an old note's `ref` is ignored: the order is what the user arranged).
     if (!session) C.layers = [focus, ...C.layers.filter((l) => l !== focus)];
@@ -290,8 +469,9 @@ export function createCompare(host){
     loadCandidates(focus.a.id);
     // The panel opening / closing (annotating) or anything else that resizes the stage re-places the media.
     // (and the layers panel's height cap: the stage's own height, so a short window never puts it over the bar)
-    C.ro = new ResizeObserver(() => { if (C) C.el.style.setProperty("--cmp-stage-h", C.stage.clientHeight + "px"); place(); });
+    C.ro = new ResizeObserver(() => { if (C) C.el.style.setProperty("--cmp-stage-h", C.stage.clientHeight + "px"); place(); paintHostMarks(); });
     C.ro.observe(C.stage);
+    C.ro.observe(el.querySelector(".cmp-track")); // (host marks merge by px: a narrower track merges more)
     if (mount !== document.body) C.ro.observe(mount); // (a host's container resized: the stage follows it)
     if (cut) setTimeout(() => { if (C?.el === el) toast(T("compare.msg.limit", { n: fit, total: fit + cut }), 4000); }, 300);
     return true;
@@ -331,6 +511,7 @@ export function createCompare(host){
     C.input?.destroy(); // (ends a picture drag, forgets fingers still down: they never send a pointerup here)
     C.dropScrubListeners?.();
     C.scrub = null;
+    sa?.scrubAudioStop();
     closeDd();
     host.onClose?.();
     C.ro?.disconnect();
@@ -355,6 +536,7 @@ export function createCompare(host){
       const f = await host.store.fps(v.a); // (the video viewer's: the file's info rows)
       if (C && f > 0){ C.fps = f; C.fpsKnown = true; }
     } catch {}
+    paintHostMarks(); // (lane marks sit at the lane's offset in frames / fps)
     paintTime();
     paintRateBtn();
   }
@@ -382,7 +564,8 @@ export function createCompare(host){
       m = document.createElement("video");
       m.preload = "auto";
       m.playsInline = true;
-      m.muted = !(primary && C.sound === l.id);
+      m.muted = !(primary && C.sound === l.id) || sndMuted();
+      try { m.volume = snd.vol; } catch {}
       m.loop = false;
       m.src = host.mediaSrc(a);
       m.addEventListener("loadedmetadata", () => {
@@ -1374,6 +1557,8 @@ export function createCompare(host){
     const rows = Math.min(LANE_ROWS, Math.max(4, shown.length));
     C.el.querySelector(".cmp-track").style.height = (LANE_TOP * 2 + rows * LANE_PITCH) + "px";
     C.el.querySelector(".cmp-mks").innerHTML = mks;
+    paintHostMarks();
+    paintSnd(false);
     paintLaneFade();
     paintLoop(C.el.querySelector("[data-a=loop]"), P.loop, T(P.loop ? "compare.tl.loop" : "compare.tl.once"));
     paintRateBtn();
@@ -1614,14 +1799,16 @@ export function createCompare(host){
     C.layers = C.layers.filter((l) => l.id !== id);
     if (!visible().length) C.layers[0].vis = true;
     if (C.sel === id) C.sel = frameLayer().id; // (a visible one: the annotator keeps a viewer)
-    if (C.sound === id) C.sound = frameLayer().id;
+    if (C.sound === id){ C.sound = frameLayer().id; sa?.scrubSilence(); applySnd(); paintSnd(false); }
     C.focusDirty = true;
     retune();
   }
   function setSound(id){
     C.sound = C.sound === id ? null : id;
-    for (const l of C.layers) for (const m of l.media) if (m.tagName === "VIDEO") m.muted = !(m._primary && l.id === C.sound);
+    sa?.scrubSilence(); // (the lane heard changed: the next drag position starts the new one)
+    applySnd();
     paintLayers();
+    paintSnd(false);
   }
   function stashDraws(id){
     const pack = host.drawList?.();
@@ -1740,11 +1927,14 @@ export function createCompare(host){
       l.scrub._settleToken = (l.scrub._settleToken || 0) + 1; // drops a hand-off still waiting to hide it
     }
     C.scrub = { pid };
+    const sl = snd.scrub && sndLane();
+    if (sl && sa) sa.scrubPrepare(sl.id, sndLocal() ?? 0); // (the sound clip's PCM, fetched while the drag starts)
     return true;
   }
   function scrubTo(t){
     setT(t, true);
     C.T = snapT(C.T);
+    scrubSound();
   }
   // Ctrl held: the nearest annotated frame on any visible clip (the ticks), as the lightbox's
   // scrubSnap / seqSnap. Selected layer lands through the annotator (a quarter into the frame).
@@ -1771,6 +1961,7 @@ export function createCompare(host){
   }
   function scrubEnd(){
     C.scrub = null;
+    sa?.scrubSilence();
     queueRelease();
     // Hold the clock while a clip still has the release time queued behind a seek already in flight.
     C.wait = false;
@@ -1879,6 +2070,11 @@ export function createCompare(host){
     el.querySelector("#mirBtn").onclick = () => toggleMir("x");
     el.querySelector("#mirVBtn").onclick = () => toggleMir("y");
     el.querySelector("[data-a=loop]").addEventListener("click", () => setPref("loop", !P.loop));
+    bindSnd();
+    // Host marks: a tap seeks and tells the host (paintHostMarks). Not the track's scrub: the band sits above it.
+    const hm = el.querySelector(".cmp-hmks");
+    hm.addEventListener("pointerdown", (e) => { if (e.target.closest(".cmp-hmk")) e.stopPropagation(); });
+    hm.addEventListener("click", (e) => { const b = e.target.closest(".cmp-hmk"); if (b && C) hostMarkTap(Number(b.dataset.g)); });
     el.querySelector("[data-a=lpan]").addEventListener("click", () => setPref("lpan", !P.lpan));
     // Both scroll like the lightbox's panels: the wheel (native) and middle-drag (Sight's attachPanScroll).
     host.panScroll?.(el.querySelector(".cmp-lpan"));
@@ -2512,7 +2708,7 @@ export function createCompare(host){
     ];
   }
 
-  return { open, add, close, isOpen: () => !!C, onKey, helpGroups, session, pause, seekLayer, relayout, setMarks, setDraws, selectedId: () => C?.sel || null, wantsPress, captureView,
+  return { open, add, close, isOpen: () => !!C, onKey, helpGroups, session, pause, seekLayer, relayout, setMarks, setDraws, setHostMarks, selectedId: () => C?.sel || null, wantsPress, captureView,
     selTime, layersHaveDraws, syncDraws: paintDraws, isPlaying: () => !!C?.playing,
     ready: () => C?.fpsReady || Promise.resolve(), ddKey: (e) => !!C && ddKey(e) };
 }
@@ -2600,7 +2796,22 @@ function injectStyles(){
 .cmp-time { min-width: 150px; text-align: center; }
 /* The track, its lanes / marks / playhead, the clock text and the loop / speed buttons: video-timeline.js (.tline,
    .tl-*), the same as the lightbox's video bar. */
-.cmp-track { flex: 1 1 240px; }
+.cmp-trk { flex: 1 1 240px; min-width: 0; display: flex; flex-direction: column; }
+.cmp-tl.hm { align-items: flex-end; }
+/* host marks (setHostMarks): a band of its own above the track; each button a finger wide and tall */
+.cmp-hmks { position: relative; height: 44px; }
+.cmp-hmks[hidden] { display: none; }
+.cmp-hmk { position: absolute; top: 0; height: 44px; min-width: 44px; padding: 0; border: 0; background: transparent; cursor: pointer; touch-action: manipulation; }
+.cmp-hmk:hover, .cmp-hmk:focus-visible { background: rgb(255 255 255 / .06); border-radius: 6px; outline: none; }
+.cmp-hmk .pin { position: absolute; bottom: 0; width: 12px; height: 18px; margin-left: -6px; background: var(--mk, var(--accent, #4c9aff)); clip-path: polygon(0 0, 100% 0, 100% 62%, 50% 100%, 0 62%); }
+.cmp-hmk .rng { position: absolute; bottom: 0; height: 8px; pointer-events: none; /* (past the button: never a target) */ min-width: 2px; border-radius: 3px 3px 0 0; background: var(--mk, var(--accent, #4c9aff)); opacity: .85; }
+.cmp-hmk b { position: absolute; top: 2px; left: 50%; transform: translateX(-50%); min-width: 16px; padding: 0 4px; border-radius: 8px; font: 600 10px/16px var(--font, sans-serif); color: #111; background: var(--fg, #e9eaec); }
+.cmp-snd { position: relative; flex: none; display: inline-flex; }
+.cmp-sndb.scrub { color: var(--accent, #4c9aff); }
+.cmp-vpop { position: absolute; left: 50%; bottom: calc(100% + 8px); width: 30px; height: 112px; transform: translateX(-50%); border-radius: 8px; background: var(--surface-2, #26272c); border: 1px solid var(--border, #333); box-shadow: 0 8px 24px rgb(0 0 0 / .4); overflow: hidden; pointer-events: none; z-index: 5; }
+.cmp-vpop[hidden] { display: none; }
+.cmp-vpop i { position: absolute; left: 0; right: 0; bottom: 0; background: var(--accent, #4c9aff); opacity: .85; }
+.cmp-vpop b { position: absolute; left: 0; right: 0; top: 4px; text-align: center; font-size: 10px; font-weight: 500; color: var(--fg, #e9eaec); mix-blend-mode: difference; }
 /* The lanes scroll inside the track (paintTimeline sets each lane's top and the track's height); the marks and the
    playhead stay over the whole track. touch-action: none again — a scroller resets the inherited one (Chromium), and a
    finger's native pan would cancel the scrub; the touch lane scroll is the track's own (track pointerdown). No scrollbar (it would narrow the lanes): a fade on the edge with more. */

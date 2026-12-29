@@ -2823,6 +2823,7 @@ const cmp = createCompare({
     // Single opens the lightbox in the same task, which keeps the split.
     if (state.lightSplit && !light) queueMicrotask(() => { if (!light && !cmp.isOpen()) applyViewDom(); });
     if (light){
+      vbar.vReloadSnd(); // (the compare's sound button may have changed the shared sight.vsnd)
       guides.bind(light);
       const a = light.asset;
       const flat = a && (a.kind === "image" || a.kind === "video" || a.ext === ".psd");
