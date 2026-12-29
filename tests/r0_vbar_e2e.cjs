@@ -30,8 +30,8 @@ L.run(async (cfg, t) => {
   await p.keyboard.press("KeyK");
   await p.waitForSelector(".cmp .cmp-stage");
   await until(() => p.evaluate(() => [...document.querySelectorAll(".cmp video")].filter((v) => v.readyState >= 2).length >= 2), 15000);
-  const row = await p.evaluate(() => [...document.querySelector(".cmp .cmp-tl").children].map((c) => c.dataset.a || (c.classList.contains("cmp-track") ? "track" : c.classList.contains("cmp-time") ? "time" : c.className)));
-  t.eq("compare timeline: layers panel · speed · clock · track · loop, no play / start / frame buttons", row, ["lpan", "rate", "time", "track", "loop"]);
+  const row = await p.evaluate(() => [...document.querySelector(".cmp .cmp-tl").children].map((c) => c.dataset.a || (c.classList.contains("cmp-trk") ? "track" : c.classList.contains("cmp-time") ? "time" : c.className)));
+  t.eq("compare timeline: layers panel · speed · clock · track · sound · loop, no play / start / frame buttons", row, ["lpan", "rate", "time", "track", "vol", "loop"]);
   t.eq("…the shared look: thin lanes, the playhead", await p.evaluate(() => [!!document.querySelector(".cmp .cmp-track.tline"), document.querySelectorAll(".cmp .cmp-track .tl-lane").length, !!document.querySelector(".cmp .tl-head")]), [true, 2, true]);
   const loopIco = () => p.$eval(".cmp [data-a=loop]", (b) => [b.dataset.ico, b.classList.contains("on"), !!b.querySelector("svg")]);
   const l0 = await loopIco();

@@ -24,7 +24,7 @@
 //   seqLoopSet(on)                                                  a sequence's loop follows the button
 //   scrubSnapped(e), scrubSnap(t, tol), snapPx()                    Ctrl-scrub snap to an annotated frame
 import { paintCacheBars } from "./video-cache.js";
-import { createScrubAudio } from "./scrub-audio.js";
+import { createScrubAudio, loadSound } from "./scrub-audio.js";
 import { viewerT, escHtml } from "./viewer.js";
 import { paintLoop, pressGesture, bindRate, paintRate } from "../video-timeline.js";
 
@@ -121,6 +121,12 @@ export function createVideoBar(host){
   function vToggleMute(){
     if (vIsMuted()){ vsnd.muted = false; if (vsnd.vol < 0.02) vsnd.vol = 1; } else vsnd.muted = true;
     vsave("sight.vsnd", vsnd); vApplySnd(lt()?.video); vSndPaint(true);
+  }
+  // The shared setting changed elsewhere (the compare's sound button): take it, onto the video and the button.
+  function vReloadSnd(){
+    Object.assign(vsnd, loadSound());
+    if (lt()?.video) vApplySnd(lt().video);
+    vSndPaint(false);
   }
   function vToggleScrubSnd(){
     vsnd.scrub = !vsnd.scrub;
@@ -291,6 +297,7 @@ export function createVideoBar(host){
   function bindVBarUi(bar){
     const snd = bar.querySelector("[data-snd]"), loop = bar.querySelector("[data-loop]"), cur = bar.querySelector("[data-cur]");
     vrate = 1;   // (a new lightbox: the clip's own speed)
+    Object.assign(vsnd, loadSound());   // (the compare's sound button may have changed the shared setting)
     bindRate(bar.querySelector("[data-rate]"), {
       fps: () => vClipFps(vCurAsset(), true).fps,
       rate: () => vrate,
@@ -339,7 +346,7 @@ export function createVideoBar(host){
     };
   }
   return {
-    paintVBar, bindVBarUi, bindVBar, vApplySnd, vApplyLoop, vIsMuted, vClipFps, vMenuClose, vToggleLoop, vLoopOn: () => vloop.on,
+    paintVBar, bindVBarUi, bindVBar, vApplySnd, vReloadSnd, vApplyLoop, vIsMuted, vClipFps, vMenuClose, vToggleLoop, vLoopOn: () => vloop.on,
     scrubPrepare, scrubHear, scrubSilence, scrubAudioStop,
   };
 }

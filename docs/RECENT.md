@@ -16,6 +16,17 @@ Entry format (heading must be exactly `## <version> — <YYYY-MM-DD> — <title>
 
 Add new entries directly below this line.
 
+## 0.196.0 — 2026-12-29 — Compare: scrub sound, host marks on the timeline
+- **What:** compare plays the 🔈 clip's sound while scrubbing (timeline or picture) and has the viewer's sound button
+  (tap mute, drag volume, right-click / long press scrub sound; one `sight.vsnd` setting); hosts draw their own marks on
+  its timeline (`setHostMarks`, tap seeks + `host.onHostMark`), 44 px targets, close ones merged.
+- **Where:** compare.js (sound / host marks sections, `.cmp-trk` wraps the track, `.cmp-snd`); scrub-audio.js
+  `loadSound` / `saveSound` (video-bar re-reads at each open, `vReloadSnd` from index.html's compare `onClose`); labels `compare.tl.sound*`, `compare.hmark.*`;
+  annotator-host.md "Compare scrub sound and host marks"; tests `r5_compare_sound_marks_e2e.cjs`, `r0_vbar_e2e` row.
+- **Notes:** the scrub-sound lane is `C.sound` (what playback plays), not the selected / top layer — deliberate. Compare
+  now imports `./viewers/scrub-audio.js` (Coreline's sync must take `viewers/scrub-audio.js` + `viewers/viewer.js`).
+  Global mute / volume now apply to compare playback too. Stills-only compare: no timeline, no host marks.
+
 ## 0.195.0 — 2026-12-17 — Pictures in a sequence; Export notes of selected files
 - **What:** Sequence plays stills (images / PSD, mixed with videos or alone; Settings → Video → Still in sequence, 2 s); tile
   right-click / touch bar ⋯ / palette → *Export notes ▸* PDF / ZIP / web page / .srev for any selection.
@@ -88,9 +99,3 @@ Add new entries directly below this line.
   the tracker check); now the arc runs only while the media is fetched (first download or a newer upload).
 - **Where:** index.html `openTrkItem` (`fetching()`), `trkFetching` replaces `trkOpening` in the card render's `trk-busy`.
 - **Notes:** `trkOpening` still guards re-entry for the whole open, sync included.
-
-## 0.192.2 — 2026-12-14 — Tracker sync cover uses the Sight loading mark
-- **What:** the cover over the notes panel during a tracker sync showed a generic ring spinner; it is now the app mark `.ld ld-col`.
-- **Where:** `annotate.js` (`.an-syncov` markup; `.an-spin` CSS removed), `tests/sg_stale_e2e.cjs` checks `.ld`.
-- **Notes:** `.ld` is defined by the host page (index.html, mobile/index.html), not annotate.js; the exported review page has no
-  tracker sync, so it needs none. LESSONS: no generic spinners anywhere.
